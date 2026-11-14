@@ -3,10 +3,12 @@ The UI owns no data: it creates jobs and reads Atlas."""
 import json
 import os
 import re
+import signal
 from pathlib import Path
 
 from bson import ObjectId
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -89,16 +91,44 @@ def ideas():
     return _j(list(db().ideas.find()))
 
 
+_stopping = False
+
+
+@app.on_event("startup")
+def _stop_streams_on_ctrl_c():
+    """Open /stream connections would otherwise keep uvicorn 'shutting down' forever.
+    Chain onto uvicorn's own handlers: set a flag the streams watch, then let uvicorn proceed."""
+    def chain(sig):
+        previous = signal.getsignal(sig)
+
+        def handler(signum, frame):
+            global _stopping
+            _stopping = True
+            if callable(previous):
+                previous(signum, frame)
+        signal.signal(sig, handler)
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        chain(sig)
+
+
 @app.get("/stream")
-def stream():
+async def stream(request: Request):
     """Server-sent events from change streams on jobs + actions (needs Atlas / a replica set)."""
-    def gen():
+    async def gen():
         pipeline = [{"$match": {"ns.coll": {"$in": ["jobs", "actions"]}}}]
-        with db().watch(pipeline, full_document="updateLookup") as cs:
-            for ev in cs:
+        cs = await run_in_threadpool(lambda: db().watch(pipeline, full_document="updateLookup",
+                                                        max_await_time_ms=1000))
+        try:
+            while not _stopping and not await request.is_disconnected():
+                ev = await run_in_threadpool(cs.try_next)     # returns None after at most ~1s
+                if ev is None:
+                    yield ": keep-alive\n\n"
+                    continue
                 payload = {"coll": ev["ns"]["coll"], "op": ev["operationType"],
                            "doc": ev.get("fullDocument")}
                 yield f"data: {json.dumps(payload, default=str)}\n\n"
+        finally:
+            await run_in_threadpool(cs.close)
     return StreamingResponse(gen(), media_type="text/event-stream")
 
 
