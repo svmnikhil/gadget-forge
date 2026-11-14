@@ -129,7 +129,7 @@ function loadStl(id){if(!three)init3d();new STLLoader().load(`/jobs/${id}/model.
   const g=new THREE.Group();g.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x2f8f80,metalness:.25,roughness:.45,side:THREE.DoubleSide})));
   g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo,28),new THREE.LineBasicMaterial({color:0x16211f,transparent:true,opacity:.35})));
   g.rotation.y=Math.PI/2;three.scene.add(g);three.mesh=g;
-  geo.computeBoundingSphere();const R=geo.boundingSphere.radius;three.cam.position.set(R*1.9,R*1.1,R*2.3);three.ctl.target.set(0,0,0);three.ctl.update();$('nosim').hidden=curTab==='3d'})}
+  geo.computeBoundingSphere();const R=geo.boundingSphere.radius;three.cam.position.set(R*2.9,R*1.7,R*3.6);three.ctl.target.set(0,0,0);three.ctl.update();$('nosim').hidden=curTab==='3d'})}
 async function home(){try{const L=await (await fetch('/ideas?user='+USER)).json();
   $('lib').innerHTML=L.map(i=>`<button class="tile" onclick="location.hash='#/idea/${encodeURIComponent(i.slug)}'"><svg class="i cube" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><b>${esc(i.title)}</b><span class="rail mini">${(i.gates||[]).map(g=>`<i class="${mark(g)}"></i>`).join('')}</span><span class="st">${esc((i.status||'').replace('_',' '))}${i.jobs>1?` · ${i.jobs} runs`:''}</span></button>`).join('')}catch(e){}}
 async function tick(){try{if(slug){render(await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}&after=${after}`)).json())}
