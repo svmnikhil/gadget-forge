@@ -19,7 +19,7 @@ gates:
     # Real tool names from mixelpixx/KiCAD-MCP-Server v2.9 (docs/TOOL_INVENTORY.md)
     allowed_tools: [create_schematic, batch_add_and_connect, batch_add_components, batch_connect,
                     add_schematic_component, add_schematic_net_label, batch_add_no_connects,
-                    add_no_connect, list_symbol_pins, batch_list_symbol_pins, search_symbols,
+                    add_no_connect, list_symbol_pins, batch_list_symbol_pins,
                     list_schematic_components, delete_schematic_component, run_erc]
     steps:
       - {kind: tool_call, label: "create_schematic"}
