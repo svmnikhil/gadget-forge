@@ -153,6 +153,17 @@ async def _electrical(ctx):
             ctx["record"]("write", "phase-5/bom.json")
         except Exception:
             pass                                             # the gate fails on the missing BOM
+        # Draw visible wires for the label-connected nets (cosmetic, netlist-checked, rolled back if unsafe).
+        try:
+            from runner.wiring import draw_wires
+
+            async def quiet(tool, args):
+                return _text(await all_tools[tool].ainvoke(args))
+            note = await draw_wires(quiet, sch, parse_erc)
+        except Exception as e:
+            note = f"no wires drawn: {type(e).__name__}: {e}"[:200]
+        ctx["record"]("tool_call", "draw wires", result=note)
+        print(f"  [kicad] draw wires: {note}", flush=True)
         # Read-back by the runner, not the agent: this is what the gate trusts.
         erc = await call("run_erc", {"schematicPath": str(sch)})
         await call("export_schematic_pdf", {"schematicPath": str(sch), "outputPath": str(d / "schematic.pdf")})
