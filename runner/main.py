@@ -7,6 +7,7 @@ from langgraph.checkpoint.mongodb import MongoDBSaver
 from langgraph.types import Command
 from pymongo import MongoClient
 
+import forge
 from forge import ledger
 from runner.graph import build_graph
 from runner.roles import ROLES
@@ -35,6 +36,7 @@ def step(db, graph, runner_id):
 
 
 def main():
+    forge.require_config()
     client = MongoClient(os.environ["MONGODB_URI"])
     db = client[os.environ.get("MONGODB_DB", "forge")]
     graph = build_graph(db, ROLES, MongoDBSaver(client, db_name=db.name))

@@ -12,8 +12,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from pymongo import MongoClient
 
+import forge
 from forge import ledger
 
+forge.require_config()
 app = FastAPI(title="Gadget Forge runner API")
 _db = None
 
