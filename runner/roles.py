@@ -112,13 +112,14 @@ async def _electrical(ctx):
     async with client.session("kicad") as session:          # one server process for the whole attempt
         all_tools = {t.name: t for t in await load_mcp_tools(session)}
 
-        async def call(name, **args):                        # runner-side calls are ledgered too
-            out = _text(await all_tools[name].ainvoke(args))
-            ctx["record"]("tool_call", name if name != "run_erc" else "run_erc (read-back)",
+        async def call(tool, args):                          # runner-side calls are ledgered too
+            out = _text(await all_tools[tool].ainvoke(args))
+            ctx["record"]("tool_call", tool if tool != "run_erc" else "run_erc (read-back)",
                           result=out[:300])
+            print(f"  [kicad] {tool}: {out[:120]!r}", flush=True)
             return out
 
-        await call("create_schematic", name="design", path=str(d))
+        await call("create_schematic", {"name": "design", "path": str(d)})
         tools = [t for n, t in all_tools.items() if n in gate["allowed_tools"] and n != "create_schematic"]
         parts = [{k: p[k] for k in ("partId", "name", "kicadSymbol", "kicadFootprint")}
                  for p in load_catalogue().values() if p["v1Allowed"]]
@@ -138,6 +139,7 @@ async def _electrical(ctx):
         for m in result["messages"]:
             for tc in getattr(m, "tool_calls", None) or []:
                 ctx["record"]("tool_call", tc["name"], args=json.dumps(tc["args"])[:500])
+                print(f"  [agent] {tc['name']}", flush=True)
         try:
             text = _text(result["messages"][-1].content)
             bom = json.loads(text[text.index("["): text.rindex("]") + 1])
@@ -146,8 +148,8 @@ async def _electrical(ctx):
         except Exception:
             pass                                             # the gate fails on the missing BOM
         # Read-back by the runner, not the agent: this is what the gate trusts.
-        erc = await call("run_erc", schematicPath=str(sch))
-        await call("export_schematic_pdf", schematicPath=str(sch), outputPath=str(d / "schematic.pdf"))
+        erc = await call("run_erc", {"schematicPath": str(sch)})
+        await call("export_schematic_pdf", {"schematicPath": str(sch), "outputPath": str(d / "schematic.pdf")})
         return {"errors": parse_erc(erc)}
 
 

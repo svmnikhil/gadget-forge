@@ -76,6 +76,7 @@ def build_graph(db, roles, checkpointer):
             ledger.record_sent(db, job["_id"], gate["gateId"], kind, label, state["attempt"], **extra)
             ledger.renew(db, job["_id"], config["configurable"]["runner_id"])
 
+        print(f"[role] {gate['role']} working on {gate['gateId']} (attempt {state['attempt']})", flush=True)
         ctx = {"prompt": job["prompt"], "gate": gate, "attempt": state["attempt"],
                "recall": state.get("recall", []), "record": record,
                "design_dir": gitops.design_dir(job["createdBy"], job["ideaSlug"])}
@@ -97,6 +98,8 @@ def build_graph(db, roles, checkpointer):
             passed, output, paths = gate_checks.gate_physics(ddir)
         else:
             passed, output, paths = gate_checks.gate_electrical(ddir, state.get("drc"))
+        print(f"[gate] {gate['gateId']} attempt {state['attempt']}: "
+              f"{'VERIFIED' if passed else 'FAILED'} - {output[:200]}", flush=True)
         ledger.record_gate(db, job["_id"], gate["gateId"], gate["check"], state["attempt"], passed,
                            hashes.input_hash(paths), state["sys_hashes"], output)
         if not passed:
