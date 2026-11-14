@@ -13,3 +13,5 @@ mongomock
 python-dotenv
 langchain-anthropic
 langchain-openai
+python-multipart
+elevenlabs

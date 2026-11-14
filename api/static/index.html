@@ -10,6 +10,7 @@
   <span class="title" id="title"></span>
   <div class="rail" id="rail"></div>
   <span class="grow"></span>
+  <button id="voicebtn" class="btn ghost" onclick="Narrator.toggle()" title="Gadget Forge reads what took effect aloud (ElevenLabs)">🔊 Narration on</button>
   <span id="pill" class="pill"><i></i><span id="pilltxt">runner</span></span>
   <button id="killbtn" class="btn danger" onclick="runner('kill')">Kill runner</button>
   <button id="startbtn" class="btn go2" onclick="runner('start')" hidden>Restart runner</button>
@@ -18,7 +19,8 @@
 <section class="home" id="home">
   <h1>What do you want to build?</h1>
   <div class="ask"><textarea id="ask" placeholder="A simple flashlight with a toggle button, 500 lumens"></textarea>
-    <button class="go" onclick="newIdea()" aria-label="Forge"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+    <button class="go" id="forgebtn" onclick="newIdea()" aria-label="Forge"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+  <div class="row"><button class="mic" id="micbtn" onclick="VoiceForge.toggle()" title="Say the idea; ElevenLabs Scribe transcribes it"><i></i><span id="mictxt">🎙 Speak the idea</span></button><span class="hint" id="michint"></span></div>
   <div class="note" id="note"></div>
   <div class="lib" id="lib"></div>
 </section>
@@ -33,6 +35,7 @@
       <button aria-pressed="true" onclick="tab('3d')">3D model</button><button aria-pressed="false" onclick="tab('sch')">Schematic</button><button aria-pressed="false" onclick="tab('bom')">Parts</button></div></div>
   </div>
   <aside class="side">
+    <div class="narr" id="narr"><div class="ic">🔊</div><div class="body"><div class="now idle" id="narrnow">Gadget Forge narrates what took effect, spoken by ElevenLabs.</div><ul class="hist" id="narrhist"></ul></div></div>
     <div class="log" id="chat"></div>
     <div class="composer"><textarea id="steer" placeholder="Change this idea… (runs on a branch, you review the merge)"></textarea>
       <button class="send icon" onclick="steer()" aria-label="Send"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
@@ -87,6 +90,7 @@ function render(s){const r=s.runner,pill=$('pill');
   const T=s.jobs||[];if(!T.length)return;
   const cur=T[T.length-1].job;$('title').textContent=T[0].job.prompt;
   $('rail').innerHTML=cur.gates.map((g,i)=>`<button class="${mark((g.gateId==='merge_review'&&cur.status==='awaiting_merge')?'running':g.status)}" title="${esc(GATE[g.gateId]?.[0]||g.gateId)}: ${esc(g.status)}">${i+1}</button>`).join('');
+  try{Narrator.observe({job:cur,actions:T[T.length-1].actions,runner:r})}catch(e){console.warn('narrator',e)}
   let h='';
   if(r.supervised&&!r.alive){wasDead=true;resumed=false;h+=`<div class="banner dead">Runner process killed. The job, its checkpoint and every verified row are safe in MongoDB Atlas. Restart the runner to resume.</div>`}
   else if(wasDead&&r.alive){wasDead=false;resumed=true}
@@ -130,6 +134,81 @@ async function home(){try{const L=await (await fetch('/ideas?user='+USER)).json(
   $('lib').innerHTML=L.map(i=>`<button class="tile" onclick="location.hash='#/idea/${encodeURIComponent(i.slug)}'"><svg class="i cube" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><b>${esc(i.title)}</b><span class="rail mini">${(i.gates||[]).map(g=>`<i class="${mark(g)}"></i>`).join('')}</span><span class="st">${esc((i.status||'').replace('_',' '))}${i.jobs>1?` · ${i.jobs} runs`:''}</span></button>`).join('')}catch(e){}}
 async function tick(){try{if(slug){render(await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}&after=${after}`)).json())}
   else{const s=await (await fetch(`/state?after=${after}`)).json();render({runner:s.runner,log:s.log});home()}}catch(e){}}
+/* ---- Narrator: ledger transitions → /narrate (model summary) → ElevenLabs → the strip above the ledger ---- */
+const Narrator=window.Narrator=(()=>{
+  let on=localStorage.getItem('gf.voice')!=='off', pending=[], busy=false, prev=null, status=null, hist=[];
+  const NAME={physics_calcs:'Physics',electrical_drc:'Electrical',mechanical_fit:'3D model',merge_review:'merge review'};
+  const paint=()=>{const b=$('voicebtn');b.textContent=on?'🔊 Narration on':'🔇 Narration off';b.className='btn ghost'+(on?'':' off')};
+  function toggle(){on=!on;localStorage.setItem('gf.voice',on?'on':'off');paint();if(!on){pending=[];if(window.speechSynthesis)speechSynthesis.cancel()}}
+  function show(text,live){const n=$('narrnow');n.textContent=text;n.className='now'+(live?'':' idle');$('narr').className='narr'+(live?' live':'')}
+  function record(text,src){hist.unshift({t:new Date(),text,src});hist=hist.slice(0,6);
+    $('narrhist').innerHTML=hist.slice(1).map(h=>`<li><span class="t">${h.t.toTimeString().slice(0,8)}</span><span>${esc(h.text)}</span><span class="src">${esc(h.src)}</span></li>`).join('')}
+  async function speak(text){
+    if(status===null){try{status=await (await fetch('/voice/status')).json()}catch(e){status={enabled:false}}}
+    if(status.enabled){try{const r=await fetch('/voice?text='+encodeURIComponent(text));if(!r.ok)throw 0;
+      const url=URL.createObjectURL(await r.blob());
+      await new Promise((res,rej)=>{const a=new Audio(url);a.onended=res;a.onerror=rej;a.play().catch(rej)});URL.revokeObjectURL(url);return}catch(e){}}
+    if('speechSynthesis' in window)await new Promise(res=>{const u=new SpeechSynthesisUtterance(text);u.rate=1.05;u.onend=res;u.onerror=res;speechSynthesis.speak(u)})}
+  // Everything observed while a line is playing is merged into the NEXT request, so narration never lags the ledger.
+  async function pump(job){if(busy||!pending.length||!on)return;busy=true;const events=pending;pending=[];
+    try{const r=await post('/narrate',{events,job});if(r.text){show(r.text,true);record(r.text,r.source);await speak(r.text)}}
+    catch(e){console.warn('narrate',e)}
+    show(hist[0]?hist[0].text:'',false);busy=false;pump(job)}
+  const emit=e=>{pending.push(e)};
+  const evSummary=(g,row)=>{if(!row)return '';if(g==='physics_calcs'){try{const o=JSON.parse(row.output.replace(/^ok /,''));return `${o.led_current_a} A LED current, ${o.runtime_h} h runtime, ${o.junction_temp_c} C junction`}catch(e){}}
+    if(g==='electrical_drc')return 'KiCad rule check clean, schematic and BOM committed';if(g==='mechanical_fit')return 'enclosure fits the parts and is a closed, printable solid';return String(row.output||'').slice(0,80)};
+  function observe(s){
+    const A=s.actions||[], j=s.job;
+    const cur={jobId:j?j._id:null,status:j?j.status:null,run:j?(j.run||0):0,alive:s.runner.supervised?!!s.runner.alive:null,pid:s.runner.pid,
+      gates:Object.fromEntries((j?j.gates:[]).map(g=>[g.gateId,g.status])),
+      commits:new Set(A.filter(a=>a.kind==='commit'&&a.status==='verified'&&a.commitSha).map(a=>a.gateId+':'+a.commitSha)),
+      verifiedRows:A.filter(a=>a.status==='verified').length,
+      gateRows:Object.fromEntries(A.filter(a=>a.kind==='gate'&&a.output).map(a=>[a.gateId,a]))};
+    if(!prev){prev=cur;return}                              // first poll = baseline; never narrate history on reload
+    const p=prev;prev=cur;
+    if(cur.alive===false&&p.alive===true)emit({kind:'runner_killed',verifiedRows:cur.verifiedRows});
+    if(cur.alive===true&&p.alive===false)emit({kind:'runner_resumed',pid:cur.pid});
+    if(cur.jobId){
+      if(cur.jobId!==p.jobId)emit({kind:'job_queued',gates:Object.keys(cur.gates),prompt:j.prompt});
+      else{
+        if(cur.run>p.run)emit({kind:'reverify'});
+        for(const [g,st] of Object.entries(cur.gates)){const was=p.gates[g];if(st===was)continue;
+          if(st==='running'&&g!=='merge_review')emit({kind:'gate_running',gate:g,again:!!(cur.run>p.run||(p.run&&was==='verified')),held:Object.entries(cur.gates).filter(([k,v])=>v==='verified'&&k!==g).map(([k])=>k)});
+          else if(st==='verified')emit({kind:'gate_verified',gate:g,summary:evSummary(g,cur.gateRows[g])});
+          else if(st==='failed')emit({kind:'gate_failed',gate:g,reason:String((cur.gateRows[g]||{}).output||'').slice(0,160)})}
+        for(const c of cur.commits)if(!p.commits.has(c)){const [g,sha]=c.split(':');emit({kind:'commit',gate:g,sha})}
+        if(cur.status!==p.status&&['awaiting_merge','done','cancel','failed'].includes(cur.status))emit({kind:'status',from:p.status,to:cur.status})}}
+    if(pending.length)pump(j?{status:j.status,gates:j.gates.map(g=>({gate:g.gateId,status:g.status})),run:j.run||0}:{})}
+  paint();
+  return {toggle,observe,say:t=>{pending.push({kind:'note',text:t});pump({})}};
+})();
+
+/* ---- Voice forge: microphone → /stt (ElevenLabs Scribe) → idea box ---- */
+const VoiceForge=window.VoiceForge=(()=>{
+  let rec=null, chunks=[], t0=0, timer=null;
+  const btn=()=>$('micbtn'), hint=(t,ok)=>{$('michint').textContent=t;$('michint').className='hint'+(ok?' ok':'')};
+  async function start(){
+    try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const mime=['audio/webm;codecs=opus','audio/webm','audio/mp4'].find(m=>MediaRecorder.isTypeSupported(m))||'';
+      rec=new MediaRecorder(stream,mime?{mimeType:mime}:{});chunks=[];
+      rec.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+      rec.onstop=()=>{stream.getTracks().forEach(t=>t.stop());send(new Blob(chunks,{type:rec.mimeType||'audio/webm'}))};
+      rec.start();t0=Date.now();btn().className='mic rec';$('mictxt').textContent='Listening… tap to stop';
+      timer=setInterval(()=>{$('mictxt').textContent=`Listening ${((Date.now()-t0)/1000).toFixed(0)}s · tap to stop`;if(Date.now()-t0>30000)stop()},250);hint('')}
+    catch(e){hint('Microphone blocked — allow it in the browser, or type the idea.')}}
+  function stop(){if(rec&&rec.state!=='inactive')rec.stop();clearInterval(timer);btn().className='mic busy';$('mictxt').textContent='Transcribing…'}
+  async function send(blob){
+    try{const fd=new FormData();fd.append('file',blob,'clip.webm');
+      const r=await fetch('/stt',{method:'POST',body:fd});const j=await r.json();
+      if(!r.ok||!j.text)throw new Error(j.detail||'empty transcript');
+      const ta=$('ask');ta.value=j.text;ta.className='fromvoice';setTimeout(()=>ta.className='',2500);
+      hint('Heard it. Review, then Forge.',true);$('forgebtn').focus()}
+    catch(e){hint('Could not transcribe: '+(e.message||e)+'. Type the idea instead.')}
+    finally{btn().className='mic';$('mictxt').textContent='🎙 Speak the idea'}}
+  function toggle(){if(rec&&rec.state==='recording')stop();else if(!btn().classList.contains('busy'))start()}
+  if(!navigator.mediaDevices||!window.MediaRecorder)setTimeout(()=>{btn().style.display='none'},0);
+  return {toggle};
+})();
 $('ask').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();newIdea()}});
 $('steer').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();steer()}});
 route();setInterval(tick,1000);

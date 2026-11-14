@@ -7,3 +7,4 @@ ideas-repo/
 .env.bak
 vendor/
 .loop/
+api/static/voice/
