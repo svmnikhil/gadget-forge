@@ -32,10 +32,10 @@ def main():
             db.create_collection(name, validator=VALIDATORS.get(name, {}))
         elif name in VALIDATORS:
             db.command("collMod", name, validator=VALIDATORS[name])
-    db.jobs.create_index([("status", ASCENDING), ("leaseUntil", ASCENDING), ("createdAt", ASCENDING)])
-    db.actions.create_index([("jobId", ASCENDING), ("gateId", ASCENDING), ("attempt", ASCENDING)])
-    db.actions.create_index([("jobId", ASCENDING), ("kind", ASCENDING), ("ts", ASCENDING)])
-    db.learnings.create_index("ttlAt", expireAfterSeconds=0)
+    db.jobs.create_index([("status", ASCENDING), ("leaseUntil", ASCENDING), ("createdAt", ASCENDING)], name="lease_queue")
+    db.actions.create_index([("jobId", ASCENDING), ("gateId", ASCENDING), ("attempt", ASCENDING)], name="job_gate_attempt")
+    db.actions.create_index([("jobId", ASCENDING), ("kind", ASCENDING), ("ts", ASCENDING)], name="job_kind_ts")
+    db.learnings.create_index("ttlAt", expireAfterSeconds=0, name="ttl")
     if "learnings_vector" not in [i["name"] for i in db.learnings.list_search_indexes()]:
         db.learnings.create_search_index(SearchIndexModel(name="learnings_vector", type="vectorSearch",
             definition={"fields": [
