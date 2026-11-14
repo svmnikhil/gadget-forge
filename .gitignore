@@ -6,3 +6,4 @@ ideas-repo/
 .venv/
 .env.bak
 vendor/
+.loop/
