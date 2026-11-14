@@ -17,7 +17,8 @@ MongoDB Atlas holds the queue, the ledger, the checkpoints and the experience me
 ## Run
 ```
 pip install -r requirements.txt
-cp .env.example .env   # fill in, then export the variables
+cp .env.example .env
+# edit .env (it is loaded automatically; no `source` needed)
 python -m scripts.setup_atlas          # collections, validators, indexes
 uvicorn api.app:app --port 8000        # UI + API
 python -m runner.main                  # the runner; kill and restart it freely

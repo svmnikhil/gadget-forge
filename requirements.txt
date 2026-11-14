@@ -10,3 +10,6 @@ fastapi
 uvicorn
 pytest
 mongomock
+python-dotenv
+langchain-anthropic
+langchain-openai

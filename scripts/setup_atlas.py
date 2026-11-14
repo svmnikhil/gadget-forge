@@ -2,6 +2,8 @@
 (The same can be done through the Atlas MCP server; this file is the source of truth.)"""
 import os
 
+import forge  # noqa: F401  (loads .env)
+
 from pymongo import ASCENDING, MongoClient
 from pymongo.operations import SearchIndexModel
 
