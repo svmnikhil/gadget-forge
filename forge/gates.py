@@ -39,7 +39,8 @@ def gate_physics(design_dir):
             problems.append(f"junction {r['junction_temp_c']:.0f}C > {t['max_junction_c']}C")
         stated = [float(x) for x in re.findall(r"-?\d+\.?\d*", assumptions.read_text())]
         for k in ("led_current_a", "runtime_h"):
-            if not any(abs(s - r[k]) <= t["parity_tol"] * abs(r[k]) for s in stated):
+            scales = (1, 1000) if k == "led_current_a" else (1, 60)      # A or mA; hours or minutes
+            if not any(abs(s - r[k] * m) <= t["parity_tol"] * abs(r[k] * m) for s in stated for m in scales):
                 problems.append(f"assumptions.md does not state {k}={r[k]:.2f} (parity)")
     return (not problems), ("; ".join(problems) or f"ok {json.dumps(r)}"), paths
 

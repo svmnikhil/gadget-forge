@@ -33,8 +33,10 @@ def _role_prompt(name, ctx):
 class PhysicsFiles(BaseModel):
     calcs_py: str = Field(description="Standalone Python, stdlib only. Its LAST printed line must be "
                           "JSON with numeric keys led_current_a, power_w, runtime_h, junction_temp_c.")
-    assumptions_md: str = Field(description="Markdown stating the LED, battery, efficiency and the "
-                                "same led_current_a and runtime_h numbers the script prints.")
+    assumptions_md: str = Field(description="Markdown stating the LED, battery and efficiency. It MUST end "
+                                "with the line 'Results: led_current_a = X A, runtime_h = Y h' where X and Y "
+                                "are exactly the numbers the script prints (work them out by hand first; the "
+                                "script must use fixed constants so its output is those same numbers).")
 
 
 def physics(ctx):
