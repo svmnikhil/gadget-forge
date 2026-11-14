@@ -86,6 +86,10 @@ async def _electrical(ctx):
 
     gate = next(g for g in load_method()["gates"] if g["gateId"] == "electrical_drc")
     env = {**os.environ}
+    kpy = "/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3"
+    if "KICAD_PYTHON" not in env and Path(kpy).exists():     # never let the server pick the venv's Python
+        env["KICAD_PYTHON"] = kpy
+    env.pop("VIRTUAL_ENV", None)
     if os.environ.get("KICAD_PYTHONPATH") and not os.environ["KICAD_PYTHONPATH"].startswith("/path/to"):
         env["PYTHONPATH"] = os.environ["KICAD_PYTHONPATH"]
     client = MultiServerMCPClient({"kicad": {"command": "node", "args": [kicad_server_path()],
