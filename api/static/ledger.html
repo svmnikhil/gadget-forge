@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ledger · Gadget Forge</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/forge.css"></head><body>
+<header class="bar"><button class="brand" onclick="location.href='/'"><i></i>Gadget Forge</button><span class="title">Action ledger · MongoDB Atlas</span><span class="grow"></span><a id="back" href="/">Back to the idea</a></header>
+<main><section class="ledger"><h1 id="h"></h1><p class="sub" id="sub"></p><div class="facts" id="facts"></div><table id="t"></table></section></main>
+<script>
+const id=new URLSearchParams(location.search).get('job'),$=i=>document.getElementById(i);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const NAME={physics_calcs:'Physics',electrical_drc:'Electrical',mechanical_fit:'3D model',merge_review:'Merge review'};
+const open=new Set();window.tog=(k,el)=>{el.open?open.add(k):open.delete(k)};let last='';
+async function load(){const d=await (await fetch('/jobs/'+id)).json(),j=d.job,A=d.actions;
+  $('h').textContent=j.prompt;$('back').href='/#/idea/'+encodeURIComponent(j.ideaSlug);
+  $('sub').innerHTML=`Job <code>${esc(j._id)}</code> · ${j.kind==='evolve'?'change to an existing idea':'new idea'} · branch <code>${esc(j.branch)}</code> · status <b>${esc(j.status)}</b> · runner <code>${esc(j.runnerId||'-')}</code>`;
+  const c=s=>A.filter(a=>a.status===s&&!a.superseded).length,dead=A.filter(a=>a.superseded&&a.status==='sent').length;
+  $('facts').innerHTML=[['verified',c('verified')],['sent, unproven',c('sent')],['sent, never verified',dead],['failed',c('failed')],['pending',c('pending')],['commits',A.filter(a=>a.commitSha).length]].map(([l,v])=>`<div><b>${v}</b>${l}</div>`).join('');
+  let h='<tr><th>Time</th><th>Kind</th><th>Action</th><th>Try</th><th>Run id</th><th>Status</th><th>Evidence and detail</th></tr>',g=null;
+  for(const a of A){const k=a.gateId||'job';if(k!==g){g=k;h+=`<tr class="gh"><td colspan="7">${esc(NAME[k]||'Job')}</td></tr>`}
+    const d=a.superseded&&a.status==='sent';const det={};for(const f of ['output','result','args','inputHash','systemHashes','commitSha','passed','evidence','planned','superseded'])if(a[f]!==undefined&&a[f]!==null)det[f]=a[f];
+    const head=a.commitSha?('commit '+a.commitSha.slice(0,12)):(a.output||a.result||'');
+    h+=`<tr class="${d?'dead':''}"><td class="mono">${esc((a.ts||'').slice(11,19))}</td><td>${esc(a.kind)}</td><td class="mono">${esc(a.label)}</td><td>${a.attempt||1}</td><td class="mono">${esc(a.execId||'')}</td><td><span class="tag ${d?'warn':esc(a.status)}">${d?'sent · never verified':esc(a.status)}</span></td><td>${esc(String(head).slice(0,140))}${Object.keys(det).length?`<details ${open.has(a._id)?'open':''} ontoggle="tog('${a._id}',this)"><summary>detail</summary><pre>${esc(JSON.stringify(det,null,1))}</pre></details>`:''}</td></tr>`}
+  if(h!==last){$('t').innerHTML=h;last=h}}
+load();setInterval(load,2000);
+</script></body></html>

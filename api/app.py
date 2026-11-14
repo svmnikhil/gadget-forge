@@ -44,8 +44,18 @@ class Forge(BaseModel):
 
 @app.post("/jobs")
 def create_job(body: Forge):
-    slug = body.slug or re.sub(r"[^a-z0-9]+", "-", body.prompt.lower())[:32].strip("-")
-    return {"jobId": str(ledger.create_job(db(), slug, body.prompt, body.user))}
+    """No slug: a new idea (its own folder, lands on main when its gates pass).
+    With the slug of an existing idea: a change on a branch of that idea, ending in a merge review."""
+    if body.slug and db().jobs.find_one({"createdBy": body.user, "ideaSlug": body.slug}):
+        slug, evolve = body.slug, True
+    else:
+        base = re.sub(r"[^a-z0-9]+", "-", body.prompt.lower())[:32].strip("-") or "idea"
+        slug, n = base, 2
+        while db().jobs.find_one({"createdBy": body.user, "ideaSlug": slug}):
+            slug, n = f"{base}-{n}", n + 1
+        evolve = False
+    job_id = ledger.create_job(db(), slug, body.prompt, body.user, evolve=evolve)
+    return {"jobId": str(job_id), "slug": slug, "kind": "evolve" if evolve else "new"}
 
 
 @app.get("/jobs")
@@ -74,7 +84,7 @@ def _transition(job_id, from_status, to_status, extra=None):
 
 @app.post("/jobs/{job_id}/cancel")
 def cancel(job_id: str):
-    return _transition(job_id, ["queued", "running"], "cancel")
+    return _transition(job_id, ["queued", "running", "awaiting_merge"], "cancel")
 
 
 @app.post("/jobs/{job_id}/merge")
@@ -161,8 +171,40 @@ def bom(job_id: str):
 
 
 @app.get("/ideas")
-def ideas():
-    return _j(list(db().ideas.find()))
+def ideas(user: str = "demo"):
+    """One entry per idea folder, newest first, with the state of its latest job."""
+    out = {}
+    for j in db().jobs.find({"createdBy": user}).sort("createdAt", 1):
+        e = out.setdefault(j["ideaSlug"], {"slug": j["ideaSlug"], "title": j["prompt"], "jobs": 0})
+        e["jobs"] += 1
+        e["status"] = j["status"]
+        e["gates"] = [g["status"] for g in j["gates"]]
+        e["updated"] = j["createdAt"]
+    on_main = {i["slug"] for i in db().ideas.find({"userId": user})}
+    for e in out.values():
+        e["onMain"] = e["slug"] in on_main
+    return _j(sorted(out.values(), key=lambda e: e["updated"], reverse=True))
+
+
+@app.get("/thread")
+def thread(slug: str, user: str = "demo", after: int = 0):
+    """Everything the idea screen needs in one poll: every job on this idea with its ledger."""
+    jobs = []
+    for j in db().jobs.find({"createdBy": user, "ideaSlug": slug}).sort("createdAt", 1):
+        jobs.append({"job": j, "actions": list(db().actions.find({"jobId": j["_id"]}).sort("ts", 1))})
+    return _j({"runner": supervisor.status() if os.environ.get("GF_SUPERVISE") == "1"
+               else {"supervised": False, "alive": None},
+               "log": supervisor.tail(after), "jobs": jobs})
+
+
+@app.get("/jobs/{job_id}/model.stl")
+def model_stl(job_id: str):
+    return Response(_design_file(job_id, "phase-6/enclosure.stl"), media_type="model/stl")
+
+
+@app.get("/jobs/{job_id}/enclosure")
+def enclosure(job_id: str):
+    return json.loads(_design_file(job_id, "phase-6/enclosure.json"))
 
 
 _stopping = False

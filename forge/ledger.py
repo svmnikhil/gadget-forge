@@ -18,13 +18,20 @@ def _aware(dt):
 
 
 # ---- job creation (called by the API, before any runner moves) -------------------------------
-def create_job(db, idea_slug, prompt, user, scope=None, steps_override=None):
+def create_job(db, idea_slug, prompt, user, scope=None, steps_override=None, evolve=None):
+    """A new idea goes straight to main once its gates pass (it IS the idea's first commit).
+    A change to an existing idea runs on a branch and needs a human merge review."""
+    if evolve is None:
+        evolve = db.ideas.find_one({"userId": user, "slug": idea_slug}) is not None
     gates, steps = plan_gates(scope)
+    if not evolve:
+        gates = [g for g in gates if g["check"] != "human"]
     if steps_override:
         steps.update(steps_override)
     job = {"ideaSlug": idea_slug, "branch": None, "prompt": prompt, "createdBy": user,
            "createdAt": now(), "status": "queued", "leaseUntil": None, "leaseStart": None,
-           "runnerId": None, "requeues": 0, "gates": gates}
+           "runnerId": None, "requeues": 0, "gates": gates,
+           "kind": "evolve" if evolve else "new"}
     job_id = db.jobs.insert_one(job).inserted_id
     db.jobs.update_one({"_id": job_id}, {"$set": {"branch": f"{idea_slug}/{job_id}"}})
     rows = []

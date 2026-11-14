@@ -175,4 +175,41 @@ async def _electrical(ctx):
         return {"errors": parse_erc(erc)}
 
 
-ROLES = {"Physics": physics, "Electrical": electrical}
+class Enclosure(BaseModel):
+    body_outer_d_mm: float = Field(description="Outer diameter of the body tube")
+    head_outer_d_mm: float = Field(description="Outer diameter of the head; not smaller than the body")
+    wall_mm: float = Field(description="Wall thickness, 3D-printable")
+    body_len_mm: float = Field(description="Length of the body tube including the closed tail wall")
+    head_len_mm: float = Field(description="Length of the head section")
+    rationale: str = Field(description="One or two sentences on the choices")
+
+
+def mechanical(ctx):
+    from forge import mech
+    from forge.plan import load_catalogue, load_method
+    d = Path(ctx["design_dir"])
+    bom_file = d / "phase-5" / "bom.json"
+    bom = json.loads(bom_file.read_text()) if bom_file.exists() else []
+    need = mech.requirements(bom, load_catalogue())
+    t = next(g for g in load_method()["gates"] if g["gateId"] == "mechanical_fit")["thresholds"]
+    task = (_role_prompt("Mechanical", ctx) +
+            "\nDesign a 3D-printable cylindrical enclosure: a body tube with a closed tail and a wider "
+            "open head, all parts stacked along the axis. Parts to hold (diameter d, length l, mm, and "
+            f"which zone they sit in):\n{json.dumps(need['parts'])}\nRules the gate will check: {json.dumps(t)}. "
+            "Inner diameter = outer diameter - 2 x wall. Body inner length = body length - wall and must "
+            "fit the summed body part lengths plus the body margin; the head must fit its parts plus the "
+            "head margin. Keep it compact.")
+    out = _model().with_structured_output(Enclosure).invoke(task, _trace(ctx, "Mechanical"))
+    out_dir = d / "phase-6"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    params = out.model_dump()
+    (out_dir / "enclosure.json").write_text(json.dumps(params, indent=1))
+    ctx["record"]("write", "phase-6/enclosure.json", result=json.dumps(params)[:300])
+    n = mech.write_stl(params, out_dir / "enclosure.stl")
+    ctx["record"]("write", "phase-6/enclosure.stl", result=f"{n} triangles")
+    print(f"  [mech] enclosure {params['body_outer_d_mm']} x {params['body_len_mm']} mm body, "
+          f"{params['head_outer_d_mm']} mm head, {n} triangles", flush=True)
+    return None
+
+
+ROLES = {"Physics": physics, "Electrical": electrical, "Mechanical": mechanical}

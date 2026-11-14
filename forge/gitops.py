@@ -35,7 +35,11 @@ def ensure_branch(branch, user, slug, prompt):
     git("checkout", "-q", "-b", branch, "main")
     d = design_dir(user, slug)
     d.mkdir(parents=True, exist_ok=True)
-    (d / "idea.md").write_text(prompt + "\n")
+    idea = d / "idea.md"
+    if idea.exists():                      # existing idea: this branch is a requested change to it
+        idea.write_text(idea.read_text().rstrip() + f"\n\nChange request: {prompt}\n")
+        return commit(f"{slug}: change request (c0)")
+    idea.write_text(prompt + "\n")
     return commit(f"{slug}: idea (c0)")
 
 
@@ -47,5 +51,5 @@ def commit(message):
 
 def merge_to_main(branch):
     git("checkout", "-q", "main")
-    git("merge", "-q", "--ff-only", branch)
+    git("merge", "-q", "--no-edit", "-X", "theirs", branch)
     return git("rev-parse", "HEAD")

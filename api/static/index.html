@@ -1,158 +1,136 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GadgetForge</title>
-<style>
-:root{--bg:#f4f1ea;--card:#fffdf8;--ink:#1d1c1a;--mute:#6b675e;--line:#ddd7c9;--ok:#0d7a45;--okbg:#e2f3e8;
---warn:#a35f00;--warnbg:#fbeed3;--bad:#b3261e;--badbg:#fbe4e1;--idle:#8a857a;--idlebg:#ece8de;--accent:#1f4fd8}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
-header{display:flex;align-items:center;gap:16px;padding:14px 28px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
-header h1{font-size:20px;margin:0;letter-spacing:-.3px}header h1 span{color:var(--accent)}
-header .tag{color:var(--mute);font-size:13px;flex:1}
-.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid var(--line);background:var(--idlebg);color:var(--idle)}
-.pill i{width:9px;height:9px;border-radius:50%;background:currentColor;display:inline-block}
-.pill.alive{background:var(--okbg);color:var(--ok);border-color:#b9dfc7}.pill.alive i{animation:pulse 1.4s infinite}
-.pill.dead{background:var(--badbg);color:var(--bad);border-color:#f0bdb8}
-@keyframes pulse{50%{opacity:.35}}
-button{font:inherit;font-weight:600;border:1px solid var(--ink);background:var(--ink);color:#fff;padding:8px 16px;border-radius:8px;cursor:pointer}
-button:hover{opacity:.88}button:disabled{opacity:.35;cursor:default}
-button.ghost{background:transparent;color:var(--ink)}button.danger{background:var(--bad);border-color:var(--bad)}button.go{background:var(--ok);border-color:var(--ok)}
-main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;padding:20px 28px;max-width:1500px;margin:0 auto}
-@media(max-width:1000px){main{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:20px}
-.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:0 0 10px;font-weight:700}
-textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;resize:vertical;min-height:58px}
-.row{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}.row .sp{flex:1}
-.jobline{color:var(--mute);font-size:13px}.jobline b{color:var(--ink)}
-.gates{display:grid;grid-template-columns:1fr 22px 1fr 22px 1fr;align-items:stretch}
-.gate{border:1.5px solid var(--line);border-radius:10px;padding:12px;background:#fff;min-height:104px;transition:all .25s}
-.gate .n{font-weight:700}.gate .r{font-size:12px;color:var(--mute)}.gate .s{margin-top:8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
-.gate .e{font-size:12px;color:var(--mute);margin-top:4px;word-break:break-word}
-.gate.verified{border-color:var(--ok);background:var(--okbg)}.gate.verified .s{color:var(--ok)}
-.gate.running{border-color:var(--warn);background:var(--warnbg)}.gate.running .s{color:var(--warn)}
-.gate.failed{border-color:var(--bad);background:var(--badbg)}.gate.failed .s{color:var(--bad)}
-.gate.pending .s{color:var(--idle)}.arrow{display:flex;align-items:center;justify-content:center;color:var(--idle)}
-.banner{display:none;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px;font-weight:600}
-.banner.dead{display:block;background:var(--badbg);color:var(--bad);border:1px solid #f0bdb8}
-.banner.resumed{display:block;background:var(--okbg);color:var(--ok);border:1px solid #b9dfc7}
-table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--mute);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:4px 8px;border-bottom:1px solid var(--line)}
-td{padding:5px 8px;border-bottom:1px solid #ece7db;vertical-align:top}td.m,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
-tr.gh td{background:#f1ede3;font-weight:700;font-size:12px;letter-spacing:.03em}
-.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
-.chip.pending{background:var(--idlebg);color:var(--idle)}.chip.sent{background:var(--warnbg);color:var(--warn)}
-.chip.verified{background:var(--okbg);color:var(--ok)}.chip.failed{background:var(--badbg);color:var(--bad)}
-tr.dead td{color:#9a958a}tr.dead td.lbl{text-decoration:line-through}tr.dead .chip{background:#fff;border:1px dashed var(--warn);color:var(--warn)}
-.ev{color:var(--mute);max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sch{background:#fff;border:1px solid var(--line);border-radius:8px;min-height:230px;display:flex;align-items:center;justify-content:center;color:var(--idle);overflow:hidden}
-.sch svg{width:100%;display:block}.card{overflow-x:auto}
-.log{background:#17181a;color:#d6d3cb;border-radius:8px;padding:10px 12px;height:250px;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
-.log .k{color:#ff8a80;font-weight:700}.log .g{color:#7ee2a8;font-weight:700}.log .r{color:#8ab4ff}.log .f{color:#ffb86b}
-.legend{font-size:12px;color:var(--mute);margin-top:8px}
-</style></head><body>
-<header>
-  <h1>Gadget<span>Forge</span></h1>
-  <div class="tag">Idea → gated design. Agents do the work; code and KiCad decide; MongoDB Atlas remembers.</div>
-  <span id="pill" class="pill"><i></i><span id="pilltxt">runner …</span></span>
-  <button id="killbtn" class="danger" onclick="runner('kill')">Kill runner (kill -9)</button>
-  <button id="startbtn" class="go" onclick="runner('start')" style="display:none">Restart runner</button>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gadget Forge</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/forge.css">
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+</head><body>
+<header class="bar">
+  <button class="brand" onclick="location.hash=''"><i></i>Gadget Forge</button>
+  <span class="title" id="title"></span>
+  <div class="rail" id="rail"></div>
+  <span class="grow"></span>
+  <span id="pill" class="pill"><i></i><span id="pilltxt">runner</span></span>
+  <button id="killbtn" class="btn danger" onclick="runner('kill')">Kill runner</button>
+  <button id="startbtn" class="btn go2" onclick="runner('start')" hidden>Restart runner</button>
 </header>
 <main>
-<section>
-  <div class="card">
-    <h2>Idea</h2>
-    <textarea id="prompt">A simple flashlight with a toggle button to click ON/OFF. 500 lumens.</textarea>
-    <div class="row"><button onclick="forge()">Forge</button>
-      <span class="jobline" id="jobline">No job yet.</span><span class="sp"></span>
-      <button class="ghost" id="cancelbtn" onclick="act('cancel')" disabled>Cancel</button>
-      <button class="go" id="mergebtn" onclick="act('merge')" disabled>Merge to main</button></div>
-  </div>
-  <div id="banner" class="banner"></div>
-  <div class="card"><h2>Gates — what must be proven</h2><div class="gates" id="gates"></div></div>
-  <div class="card"><h2>Action ledger — MongoDB Atlas</h2>
-    <table id="ledger"></table>
-    <div class="legend"><span class="chip pending">pending</span> planned ·
-      <span class="chip sent">sent</span> the agent did it, unproven ·
-      <span class="chip verified">verified</span> a code gate passed and a commit landed ·
-      <span class="chip" style="border:1px dashed var(--warn);color:var(--warn)">sent · never verified</span> work from a killed or failed attempt</div>
-  </div>
+<section class="home" id="home">
+  <h1>What do you want to build?</h1>
+  <div class="ask"><textarea id="ask" placeholder="A simple flashlight with a toggle button, 500 lumens"></textarea>
+    <button class="go" onclick="newIdea()" aria-label="Forge"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+  <div class="note" id="note"></div>
+  <div class="lib" id="lib"></div>
 </section>
-<section>
-  <div class="card"><h2>Verified schematic — KiCad</h2><div class="sch" id="sch">Appears when the Electrical gate verifies.</div>
-    <div class="row" id="schlinks" style="display:none"><a id="pdflink" target="_blank">Open PDF</a></div></div>
-  <div class="card"><h2>Bill of materials — off-the-shelf parts only</h2><table id="bom"><tr><td style="color:var(--idle)">Appears with the schematic.</td></tr></table></div>
-  <div class="card"><h2>Runner process — live output</h2><div class="log" id="log"></div></div>
+<section class="idea" id="idea" hidden>
+  <div class="stage">
+    <div id="view3d" class="pane"></div>
+    <div id="viewsch" class="pane sch" hidden></div>
+    <div id="viewbom" class="pane bom" hidden></div>
+    <div class="nosim" id="nosim"><div><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><p>Appears when its gate verifies.</p></div></div>
+    <div class="readouts" id="readouts"></div>
+    <div class="steps"><div class="seg" id="tabs">
+      <button aria-pressed="true" onclick="tab('3d')">3D model</button><button aria-pressed="false" onclick="tab('sch')">Schematic</button><button aria-pressed="false" onclick="tab('bom')">Parts</button></div></div>
+  </div>
+  <aside class="side">
+    <div class="log" id="chat"></div>
+    <div class="composer"><textarea id="steer" placeholder="Change this idea… (runs on a branch, you review the merge)"></textarea>
+      <button class="send icon" onclick="steer()" aria-label="Send"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+  </aside>
 </section>
 </main>
-<script>
-let jobId=null, after=0, shownFor=null, wasDead=false, resumedAt=0;
-const $=id=>document.getElementById(id);
+<script type="module">
+import * as THREE from 'three';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const $=id=>document.getElementById(id), USER='demo';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const GATE={physics_calcs:['Physics','Calcs pass tests + parity'],electrical_drc:['Electrical','KiCad rule check + V1 parts'],merge_review:['Merge review','Human approves to main']};
-async function post(u,b){return (await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null})).json()}
-async function forge(){const r=await post('/jobs',{prompt:$('prompt').value});jobId=r.jobId;shownFor=null;resetDesign();tick()}
-async function act(a){if(jobId){await post(`/jobs/${jobId}/${a}`);tick()}}
-async function runner(a){await post('/runner/'+a);tick()}
-function resetDesign(){$('sch').textContent='Appears when the Electrical gate verifies.';$('schlinks').style.display='none';$('bom').innerHTML='<tr><td style="color:var(--idle)">Appears with the schematic.</td></tr>'}
-function gateEvidence(g,actions){const row=actions.filter(a=>a.gateId===g.gateId&&a.kind==='gate').pop();if(!row||!row.output)return '';
-  if(g.gateId==='physics_calcs'&&row.passed){try{const o=JSON.parse(row.output.replace(/^ok /,''));return `${o.led_current_a} A · ${o.runtime_h} h runtime · ${o.junction_temp_c} °C junction`}catch(e){}}
-  return row.output.slice(0,110)}
-function render(s){
-  const r=s.runner, pill=$('pill');
-  if(!r.supervised){pill.className='pill';$('pilltxt').textContent='runner: external';$('killbtn').style.display='none';$('startbtn').style.display='none'}
-  else{pill.className='pill '+(r.alive?'alive':'dead');$('pilltxt').textContent=r.alive?`runner alive · pid ${r.pid}`:'runner DEAD';
-    $('killbtn').style.display=r.alive?'':'none';$('startbtn').style.display=r.alive?'none':''}
-  for(const l of s.log){after=Math.max(after,l.seq);const d=document.createElement('div');d.textContent=l.text;
-    d.className=/SIGKILL|exited/.test(l.text)?'k':/VERIFIED|resum|started/.test(l.text)?'g':/\[role\]|\[kicad\]|\[agent\]/.test(l.text)?'r':/FAILED/.test(l.text)?'f':'';
-    $('log').appendChild(d);$('log').scrollTop=1e9}
-  const j=s.job, A=s.actions||[];
-  if(!j){return}
-  if(!jobId)jobId=j._id;
-  const ver=j.gates.filter(g=>g.status==='verified').length;
-  $('jobline').innerHTML=`Job <b class="mono">${esc(j._id.slice(-8))}</b> · <b>${esc(j.status.replace('_',' '))}</b> · ${ver}/${j.gates.length} gates verified · branch <span class="mono">${esc(j.branch||'')}</span>`;
-  $('cancelbtn').disabled=!['queued','running'].includes(j.status);$('mergebtn').disabled=j.status!=='awaiting_merge';
-  $('gates').innerHTML=j.gates.map((g,i)=>{const [n,d]=GATE[g.gateId]||[g.gateId,''];const st=(g.gateId==='merge_review'&&j.status==='awaiting_merge')?'running':g.status;
-    const lab=st==='running'?(g.gateId==='merge_review'?'waiting for you':'in progress'):st;
-    return `<div class="gate ${st}"><div class="n">${esc(n)}</div><div class="r">${esc(d)}</div><div class="s">${esc(lab)}</div><div class="e">${esc(gateEvidence(g,A))}</div></div>`+(i<j.gates.length-1?'<div class="arrow">→</div>':'')}).join('');
-  const dead=A.filter(a=>a.superseded&&a.status==='sent').length;
-  const b=$('banner');
-  if(r.supervised&&!r.alive){wasDead=true;b.className='banner dead';
-    b.textContent=`Runner process is dead. Nothing is lost: the job, its checkpoint and ${A.filter(a=>a.status==='verified').length} verified ledger rows are in Atlas. Restart the runner to resume.`}
-  else if(wasDead&&r.alive){wasDead=false;resumedAt=Date.now();}
-  if(r.alive&&resumedAt){b.className='banner resumed';
-    b.textContent=`New runner (pid ${r.pid}) resumed the job from its Atlas checkpoint. Verified gates were not re-run`+(dead?`; ${dead} row(s) from the killed attempt stay "sent, never verified".`:'.')}
-  else if(r.alive||!r.supervised){b.className='banner'}
-  let h='<tr><th>Kind</th><th>Action</th><th>Try</th><th>Status</th><th>Evidence</th></tr>',last=null;
-  for(const a of A){const gk=a.gateId||'job';if(gk!==last){last=gk;h+=`<tr class="gh"><td colspan="5">${esc((GATE[gk]||['Job setup'])[0])}</td></tr>`}
-    const isDead=a.superseded&&a.status==='sent';const ev=a.commitSha?('commit '+a.commitSha.slice(0,10)):(a.output||a.result||'');
-    h+=`<tr class="${isDead?'dead':''}"><td>${esc(a.kind)}</td><td class="m lbl">${esc(a.label)}</td><td>${a.attempt||1}</td><td><span class="chip ${esc(a.status)}">${isDead?'sent · never verified':esc(a.status)}</span></td><td class="m ev" title="${esc(ev)}">${esc(ev)}</td></tr>`}
-  $('ledger').innerHTML=h;
-  const eg=j.gates.find(g=>g.gateId==='electrical_drc');
-  const committed=A.some(a=>a.gateId==='electrical_drc'&&a.kind==='commit'&&a.status==='verified');
-  if(eg&&eg.status==='verified'&&committed&&shownFor!==j._id){shownFor=j._id;showDesign(j._id)}
-  if(shownFor&&shownFor!==j._id){shownFor=null;resetDesign()}
+const GATE={physics_calcs:['Physics','Calculations pass their tests'],electrical_drc:['Electrical','KiCad rule check, off-the-shelf parts'],
+  mechanical_fit:['3D model','Enclosure fits the parts, printable, closed solid'],merge_review:['Merge review','You approve the change onto main']};
+const KEY={'3d':'stl',sch:'sch',bom:'bom'};
+let slug=null, after=0, logLines=[], open=new Set(), lastHtml='', shown={stl:null,sch:null,bom:null}, wasDead=false, resumed=false, curTab='3d';
+const post=async(u,b)=>(await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null})).json();
+window.runner=a=>post('/runner/'+a).then(tick);
+window.act=(id,a)=>post(`/jobs/${id}/${a}`).then(tick);
+window.newIdea=async()=>{const p=$('ask').value.trim()||$('ask').placeholder;const r=await post('/jobs',{prompt:p,user:USER});$('ask').value='';location.hash='#/idea/'+r.slug};
+window.steer=async()=>{const p=$('steer').value.trim();if(!p||!slug)return;await post('/jobs',{prompt:p,user:USER,slug});$('steer').value='';tick()};
+window.tab=t=>{curTab=t;for(const [k,el] of [['3d','view3d'],['sch','viewsch'],['bom','viewbom']])$(el).hidden=k!==t;
+  [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',['3d','sch','bom'][i]===t));$('nosim').hidden=!!shown[KEY[t]]};
+window.tog=(k,el)=>{el.open?open.add(k):open.delete(k)};
+function route(){const m=location.hash.match(/^#\/idea\/(.+)$/);slug=m?decodeURIComponent(m[1]):null;$('home').hidden=!!slug;$('idea').hidden=!slug;
+  $('title').textContent='';$('rail').innerHTML='';lastHtml='';$('chat').innerHTML='';shown={stl:null,sch:null,bom:null};clear3d();$('viewsch').innerHTML='';$('viewbom').innerHTML='';$('readouts').innerHTML='';$('nosim').hidden=false;tick()}
+addEventListener('hashchange',route);
+const mark=s=>s==='verified'?'done':s==='running'?'open':s==='failed'?'fail':'';
+const ev=a=>a.commitSha?('commit '+a.commitSha.slice(0,10)):(a.output||a.result||'');
+function gateLine(g,A){const r=A.filter(a=>a.gateId===g.gateId&&a.kind==='gate').pop();if(!r||!r.output)return GATE[g.gateId]?.[1]||'';
+  if(g.gateId==='physics_calcs'&&r.passed){try{const o=JSON.parse(r.output.replace(/^ok /,''));return `${o.led_current_a} A · ${o.runtime_h} h runtime · ${o.junction_temp_c} °C`}catch(e){}}
+  return r.output.replace(/^ok: /,'')}
+function renderJob(t){const j=t.job,A=t.actions,id=j._id;let h=`<div class="msg user">${esc(j.prompt)}</div><div class="msg assistant wide">`;
+  h+=`<div class="kind">${j.kind==='evolve'?`Change on branch <code>${esc(j.branch)}</code>. It reaches main only after your merge review.`:`New idea. Its folder lands on main once every gate verifies.`}</div>`;
+  const awaiting=j.status==='awaiting_merge';
+  for(const g of j.gates){const st=(g.gateId==='merge_review'&&awaiting)?'running':g.status,k=id+g.gateId,rows=A.filter(a=>a.gateId===g.gateId);
+    const dead=rows.filter(a=>a.superseded&&a.status==='sent').length;
+    h+=`<details class="gate ${mark(st)}" ${open.has(k)?'open':''} ontoggle="tog('${k}',this)"><summary><i class="m"></i><b>${esc(GATE[g.gateId]?.[0]||g.gateId)}</b><span class="gl">${esc(st==='running'?(g.gateId==='merge_review'?'waiting for you':'working…'):gateLine(g,A))}</span>${dead?`<span class="tag warn">${dead} sent, never verified</span>`:''}<svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary><div class="trace">`+
+      rows.map(a=>{const d=a.superseded&&a.status==='sent';return `<div class="tr ${d?'dead':''}"><span class="k">${esc(a.kind)}</span><span class="l">${esc(a.label)}</span><span class="tag ${d?'warn':esc(a.status)}">${d?'sent · never verified':esc(a.status)}</span><span class="e" title="${esc(ev(a))}">${esc(ev(a))}</span></div>`}).join('')+`</div></details>`}
+  const land=A.filter(a=>a.kind==='commit'&&!a.gateId&&a.label!=='c0').pop();
+  if(awaiting)h+=`<div class="review"><b>Ready for merge review.</b> Every gate verified on the branch. Merge this change into the idea on main?<div class="row"><button class="btn go2" onclick="act('${id}','merge')">Merge to main</button><button class="btn ghost" onclick="act('${id}','cancel')">Discard</button></div></div>`;
+  else if(j.status==='done'&&land)h+=`<div class="landed">On main at <code>${esc(land.commitSha.slice(0,10))}</code> · ${esc(land.label)}</div>`;
+  else if(j.status==='failed')h+=`<div class="landed bad">Stopped: a gate failed three times. Nothing reached main.</div>`;
+  else if(j.status==='cancel')h+=`<div class="landed bad">Discarded. Main is unchanged.</div>`;
+  else if(['queued','running','merge_approved','merging'].includes(j.status))h+=`<div class="row"><span class="working"><i></i>${j.status==='queued'?'queued':j.status==='running'?'working':'merging'}</span>${['queued','running'].includes(j.status)?`<button class="btn ghost sm" onclick="act('${id}','cancel')">Cancel</button>`:''}</div>`;
+  h+=`<div class="links"><a href="/ledger.html?job=${id}" target="_blank">Full ledger ↗</a></div></div>`;return h}
+function render(s){const r=s.runner,pill=$('pill');
+  if(!r.supervised){pill.className='pill';$('pilltxt').textContent='runner external';$('killbtn').hidden=true;$('startbtn').hidden=true}
+  else{pill.className='pill '+(r.alive?'alive':'dead');$('pilltxt').textContent=r.alive?`runner alive · pid ${r.pid}`:'runner dead';$('killbtn').hidden=!r.alive;$('startbtn').hidden=r.alive}
+  for(const l of s.log){after=Math.max(after,l.seq);logLines.push(l.text);if(logLines.length>300)logLines.shift()}
+  if(!slug)return;
+  const T=s.jobs||[];if(!T.length)return;
+  const cur=T[T.length-1].job;$('title').textContent=T[0].job.prompt;
+  $('rail').innerHTML=cur.gates.map((g,i)=>`<button class="${mark((g.gateId==='merge_review'&&cur.status==='awaiting_merge')?'running':g.status)}" title="${esc(GATE[g.gateId]?.[0]||g.gateId)}: ${esc(g.status)}">${i+1}</button>`).join('');
+  let h='';
+  if(r.supervised&&!r.alive){wasDead=true;resumed=false;h+=`<div class="banner dead">Runner process killed. The job, its checkpoint and every verified row are safe in MongoDB Atlas. Restart the runner to resume.</div>`}
+  else if(wasDead&&r.alive){wasDead=false;resumed=true}
+  if(resumed&&r.alive)h+=`<div class="banner ok">New runner (pid ${r.pid}) resumed from the Atlas checkpoint. Verified gates were not re-run.</div>`;
+  h+=T.map(renderJob).join('');
+  const lk='runnerlog';h+=`<details class="gate runlog" ${open.has(lk)?'open':''} ontoggle="tog('${lk}',this)"><summary><i class="m sq"></i><b>Runner trace</b><span class="gl">live process output</span><svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary><pre class="term">${logLines.slice(-80).map(t=>`<span class="${/SIGKILL|exited/.test(t)?'k':/VERIFIED|resum|started|\[main\]/.test(t)?'g':/FAILED/.test(t)?'f':''}">${esc(t)}</span>`).join('\n')}</pre></details>`;
+  if(h!==lastHtml){const c=$('chat'),stick=c.scrollTop+c.clientHeight>=c.scrollHeight-80;c.innerHTML=h;lastHtml=h;if(stick)c.scrollTop=c.scrollHeight;const np=c.querySelector('.term');if(np)np.scrollTop=np.scrollHeight}
+  const has=gate=>[...T].reverse().find(t=>t.actions.some(a=>a.gateId===gate&&a.kind==='commit'&&a.status==='verified'));
+  const m=has('mechanical_fit');if(m&&shown.stl!==m.job._id){shown.stl=m.job._id;loadStl(m.job._id)}
+  const e=has('electrical_drc');if(e&&shown.sch!==e.job._id){shown.sch=e.job._id;shown.bom=e.job._id;loadSch(e.job._id);loadBom(e.job._id)}
+  const p=[...T].reverse().find(t=>t.actions.some(a=>a.gateId==='physics_calcs'&&a.kind==='gate'&&a.passed));
+  if(p){try{const o=JSON.parse(p.actions.filter(a=>a.gateId==='physics_calcs'&&a.kind==='gate'&&a.passed).pop().output.replace(/^ok /,''));
+    $('readouts').innerHTML=[['led_current_a','A','LED current'],['runtime_h','h','runtime'],['junction_temp_c','°C','junction']].map(([k,u,l])=>`<div class="ro"><span class="v">${o[k]}<small>${u}</small></span><span class="l"><i></i>${l} · verified</span></div>`).join('')}catch(x){}}
+  $('nosim').hidden=!!shown[KEY[curTab]];
 }
-async function showDesign(id){
-  try{const r=await fetch(`/jobs/${id}/schematic.svg?t=${Date.now()}`);if(!r.ok)throw 0;
-    $('sch').innerHTML=await r.text();const svg=$('sch').querySelector('svg');
-    svg.removeAttribute('width');svg.removeAttribute('height');svg.style.width='100%';svg.style.display='block';
-    cropToCircuit(svg)}
-  catch(e){$('sch').innerHTML=`<iframe src="/jobs/${id}/schematic.pdf#toolbar=0" style="width:100%;height:420px;border:0"></iframe>`}
-  $('pdflink').href=`/jobs/${id}/schematic.pdf`;$('schlinks').style.display='';
-  try{const b=await (await fetch(`/jobs/${id}/bom`)).json();
-    $('bom').innerHTML='<tr><th>Part</th><th>Vendor</th><th>Qty</th><th style="text-align:right">Cost (qty 1)</th></tr>'+b.lines.map(l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.vendor)}</td><td>${l.qty}</td><td style="text-align:right" class="m">$${l.cost.toFixed(2)}</td></tr>`).join('')+`<tr><td colspan="3"><b>Total</b></td><td style="text-align:right" class="m"><b>$${b.total.toFixed(2)}</b></td></tr>`}catch(e){}
-}
-function cropToCircuit(svg){   // zoom from the full A4 sheet to just the drawn circuit
-  const vb=svg.viewBox.baseVal;if(!vb||!vb.width)return;const R=svg.getBoundingClientRect();if(!R.width)return;
-  let x0=1,y0=1,x1=0,y1=0;
-  for(const el of svg.querySelectorAll('path,text,circle,rect,polyline,polygon,line')){
-    const b=el.getBoundingClientRect();if(!b.width&&!b.height)continue;
-    const fx0=(b.left-R.left)/R.width,fx1=(b.right-R.left)/R.width,fy0=(b.top-R.top)/R.height,fy1=(b.bottom-R.top)/R.height;
-    if(fx1-fx0>.5||fy1-fy0>.5)continue;                       // sheet frame
-    if(fx0>.57&&fy0>.76)continue;                              // title block
-    if(fx0<.045||fx1>.955||fy0<.06||fy1>.94)continue;          // border rulers
-    x0=Math.min(x0,fx0);y0=Math.min(y0,fy0);x1=Math.max(x1,fx1);y1=Math.max(y1,fy1)}
-  if(x1<=x0||y1<=y0)return;const px=.05,py=.07;
-  x0=Math.max(0,x0-px);y0=Math.max(0,y0-py);x1=Math.min(1,x1+px);y1=Math.min(1,y1+py);
+async function loadSch(id){const v=$('viewsch'),was=v.hidden;try{const r=await fetch(`/jobs/${id}/schematic.svg?t=${Date.now()}`);if(!r.ok)throw 0;v.hidden=false;v.innerHTML=await r.text();const svg=v.querySelector('svg');
+  svg.removeAttribute('width');svg.removeAttribute('height');crop(svg);v.hidden=was}catch(e){v.hidden=was;v.innerHTML=`<iframe src="/jobs/${id}/schematic.pdf#toolbar=0"></iframe>`}}
+function crop(svg){const vb=svg.viewBox.baseVal,R=svg.getBoundingClientRect();if(!vb||!vb.width||!R.width)return;let x0=1,y0=1,x1=0,y1=0;
+  for(const el of svg.querySelectorAll('path,text,circle,rect,polyline,polygon,line')){const b=el.getBoundingClientRect();if(!b.width&&!b.height)continue;
+    const a=(b.left-R.left)/R.width,c=(b.right-R.left)/R.width,d=(b.top-R.top)/R.height,e=(b.bottom-R.top)/R.height;
+    if(c-a>.5||e-d>.5||(a>.57&&d>.76)||a<.045||c>.955||d<.06||e>.94)continue;x0=Math.min(x0,a);y0=Math.min(y0,d);x1=Math.max(x1,c);y1=Math.max(y1,e)}
+  if(x1<=x0||y1<=y0)return;x0=Math.max(0,x0-.04);y0=Math.max(0,y0-.06);x1=Math.min(1,x1+.04);y1=Math.min(1,y1+.06);
   svg.setAttribute('viewBox',`${vb.x+x0*vb.width} ${vb.y+y0*vb.height} ${(x1-x0)*vb.width} ${(y1-y0)*vb.height}`)}
-async function tick(){try{const s=await (await fetch(`/state?after=${after}`+(jobId?`&job=${jobId}`:''))).json();render(s)}catch(e){}}
-tick();setInterval(tick,1000);
+async function loadBom(id){try{const b=await (await fetch(`/jobs/${id}/bom`)).json();
+  $('viewbom').innerHTML=`<table><tr><th>Part</th><th>Vendor</th><th>Qty</th><th class="r">Cost</th></tr>`+b.lines.map(l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.vendor)}</td><td>${l.qty}</td><td class="r mono">$${l.cost.toFixed(2)}</td></tr>`).join('')+`<tr class="tot"><td colspan="3">Total, off-the-shelf parts only</td><td class="r mono">$${b.total.toFixed(2)}</td></tr></table>`}catch(e){}}
+let three=null;
+function init3d(){const el=$('view3d'),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(35,1,1,5000);
+  const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});ren.setPixelRatio(devicePixelRatio);el.appendChild(ren.domElement);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x8a9a96,1.15));const d=new THREE.DirectionalLight(0xffffff,1.4);d.position.set(120,180,160);scene.add(d);
+  const ctl=new OrbitControls(cam,ren.domElement);ctl.enableDamping=true;ctl.autoRotate=true;ctl.autoRotateSpeed=1.4;
+  const fit=()=>{const w=el.clientWidth||600,h=el.clientHeight||400;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
+  new ResizeObserver(fit).observe(el);fit();(function loop(){requestAnimationFrame(loop);ctl.update();ren.render(scene,cam)})();
+  three={scene,cam,ctl,mesh:null}}
+function clear3d(){if(three&&three.mesh){three.scene.remove(three.mesh);three.mesh=null}}
+function loadStl(id){if(!three)init3d();new STLLoader().load(`/jobs/${id}/model.stl?t=${Date.now()}`,geo=>{clear3d();geo.computeVertexNormals();geo.center();
+  const g=new THREE.Group();g.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x2f8f80,metalness:.25,roughness:.45,side:THREE.DoubleSide})));
+  g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo,28),new THREE.LineBasicMaterial({color:0x16211f,transparent:true,opacity:.35})));
+  g.rotation.y=Math.PI/2;three.scene.add(g);three.mesh=g;
+  geo.computeBoundingSphere();const R=geo.boundingSphere.radius;three.cam.position.set(R*1.9,R*1.1,R*2.3);three.ctl.target.set(0,0,0);three.ctl.update();$('nosim').hidden=curTab==='3d'})}
+async function home(){try{const L=await (await fetch('/ideas?user='+USER)).json();
+  $('lib').innerHTML=L.map(i=>`<button class="tile" onclick="location.hash='#/idea/${encodeURIComponent(i.slug)}'"><svg class="i cube" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><b>${esc(i.title)}</b><span class="rail mini">${(i.gates||[]).map(g=>`<i class="${mark(g)}"></i>`).join('')}</span><span class="st">${esc((i.status||'').replace('_',' '))}${i.jobs>1?` · ${i.jobs} runs`:''}</span></button>`).join('')}catch(e){}}
+async function tick(){try{if(slug){render(await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}&after=${after}`)).json())}
+  else{const s=await (await fetch(`/state?after=${after}`)).json();render({runner:s.runner,log:s.log});home()}}catch(e){}}
+$('ask').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();newIdea()}});
+$('steer').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();steer()}});
+route();setInterval(tick,1000);
 </script></body></html>

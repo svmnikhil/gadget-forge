@@ -24,6 +24,17 @@ def fake_physics(ctx):
     ctx["record"]("write", "phase-3/assumptions.md")
 
 
+def fake_mechanical(ctx):
+    from forge import mech
+    d = Path(ctx["design_dir"]) / "phase-6"
+    d.mkdir(parents=True, exist_ok=True)
+    p = {"body_outer_d_mm": 24, "head_outer_d_mm": 28, "wall_mm": 2, "body_len_mm": 96, "head_len_mm": 14}
+    (d / "enclosure.json").write_text(json.dumps(p))
+    ctx["record"]("write", "phase-6/enclosure.json")
+    mech.write_stl(p, d / "enclosure.stl")
+    ctx["record"]("write", "phase-6/enclosure.stl")
+
+
 def make_electrical(crash_on_attempt=None):
     def fake_electrical(ctx):
         if ctx["attempt"] == crash_on_attempt:
@@ -67,26 +78,32 @@ def test_plan_validator_enforces_v1_rule():
 def test_full_run_with_retry_and_merge(env):
     db, saver = env
     job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-    assert db.actions.count_documents({"jobId": job_id, "status": "pending"}) == 12   # plan exists first
-    graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical()}, saver)
+    assert db.actions.count_documents({"jobId": job_id, "status": "pending"}) == 15   # plan exists first
+    graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical(), "Mechanical": fake_mechanical}, saver)
 
     assert step(db, graph, "R1")
     job = db.jobs.find_one({"_id": job_id})
-    assert job["status"] == "awaiting_merge"
-    assert [g["status"] for g in job["gates"]] == ["verified", "verified", "pending"]
+    assert job["kind"] == "new" and job["status"] == "done"                            # new idea: straight to main
+    assert [g["gateId"] for g in job["gates"]] == ["physics_calcs", "electrical_drc", "mechanical_fit"]
+    assert all(g["status"] == "verified" for g in job["gates"])
     gates = list(db.actions.find({"jobId": job_id, "gateId": "electrical_drc", "kind": "gate"}).sort("attempt", 1))
     assert [(g["attempt"], g["passed"]) for g in gates] == [(1, False), (2, True)]
     assert db.learnings.count_documents({"gate": "electrical_drc"}) == 1               # failure became a lesson
-    assert db.actions.count_documents({"jobId": job_id, "attempt": 1, "gateId": "electrical_drc",
-                                       "status": "sent"}) == 5                         # attempt 1 never verified
-    assert gitops.git("rev-parse", "main") != gitops.git("rev-parse", job["branch"])   # main untouched
-
-    db.jobs.update_one({"_id": job_id}, {"$set": {"status": "merge_approved"}})        # UI merge button
-    assert step(db, graph, "R1")
-    job = db.jobs.find_one({"_id": job_id})
-    assert job["status"] == "done"
-    assert db.ideas.find_one({"slug": "flashlight-500"})["mainSha"] == gitops.git("rev-parse", "main")
+    main1 = gitops.git("rev-parse", "main")
+    assert db.ideas.find_one({"slug": "flashlight-500"})["mainSha"] == main1
     assert not db.actions.count_documents({"jobId": job_id, "status": "pending"})
+
+    # A change to the existing idea: runs on a branch and waits for a human merge review.
+    job2 = ledger.create_job(db, "flashlight-500", "Make it 800 lumens", "nikhil")
+    assert step(db, graph, "R1")
+    j2 = db.jobs.find_one({"_id": job2})
+    assert j2["kind"] == "evolve" and j2["status"] == "awaiting_merge"
+    assert gitops.git("rev-parse", "main") == main1                                    # main untouched until merge
+    assert "Change request: Make it 800 lumens" in gitops.git("show", f"{j2['branch']}:ideas/nikhil/flashlight-500/idea.md")
+    db.jobs.update_one({"_id": job2}, {"$set": {"status": "merge_approved"}})          # UI merge button
+    assert step(db, graph, "R1")
+    assert db.jobs.find_one({"_id": job2})["status"] == "done"
+    assert gitops.git("rev-parse", "main") != main1
 
 
 def test_crash_mid_electrical_resumes_without_replaying_physics(env):
@@ -94,16 +111,16 @@ def test_crash_mid_electrical_resumes_without_replaying_physics(env):
     job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
     calls = []
     physics = lambda ctx: (calls.append("physics"), fake_physics(ctx))
-    crashing = build_graph(db, {"Physics": physics, "Electrical": make_electrical(crash_on_attempt=1)}, saver)
+    crashing = build_graph(db, {"Physics": physics, "Electrical": make_electrical(crash_on_attempt=1), "Mechanical": fake_mechanical}, saver)
     with pytest.raises(KeyboardInterrupt):
         step(db, crashing, "R1")
     assert db.jobs.find_one({"_id": job_id})["status"] == "running"                    # dead runner, live lease
 
     db.jobs.update_one({"_id": job_id}, {"$set": {"leaseUntil": ledger.now().replace(year=2000)}})  # lease expires
-    healthy = build_graph(db, {"Physics": physics, "Electrical": make_electrical()}, saver)
+    healthy = build_graph(db, {"Physics": physics, "Electrical": make_electrical(), "Mechanical": fake_mechanical}, saver)
     assert step(db, healthy, "R2")
     job = db.jobs.find_one({"_id": job_id})
-    assert job["status"] == "awaiting_merge" and job["runnerId"] == "R2"
+    assert job["status"] == "done" and job["runnerId"] == "R2"
     assert calls == ["physics"]                                                        # Physics ran once only
     dead = list(db.actions.find({"jobId": job_id, "superseded": True}))
     assert dead and all(d["status"] == "sent" for d in dead)                          # sent, never verified
@@ -116,7 +133,7 @@ def test_reverify_reruns_only_gates_whose_system_changed(env, monkeypatch):
     job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
     calls = []
     roles = {"Physics": lambda c: (calls.append("P"), fake_physics(c)),
-             "Electrical": lambda c: (calls.append("E"), make_electrical()(c))[1]}
+             "Electrical": lambda c: (calls.append("E"), make_electrical()(c))[1], "Mechanical": fake_mechanical}
     graph = build_graph(db, roles, saver)
     step(db, graph, "R1")
     calls.clear()
@@ -124,13 +141,13 @@ def test_reverify_reruns_only_gates_whose_system_changed(env, monkeypatch):
     db.jobs.update_one({"_id": job_id}, {"$set": {"status": "queued"}, "$inc": {"run": 1}})
     step(db, graph, "R1")
     assert calls == ["E"]                                                              # Physics stayed verified
-    assert db.jobs.find_one({"_id": job_id})["status"] == "awaiting_merge"
+    assert db.jobs.find_one({"_id": job_id})["status"] == "done"
 
 
 def test_cancel_halts_before_work(env):
     db, saver = env
     job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-    graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical()}, saver)
+    graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical(), "Mechanical": fake_mechanical}, saver)
     job = ledger.lease(db, "R1")
     db.jobs.update_one({"_id": job_id}, {"$set": {"status": "cancel"}})
     out = graph.invoke({"job_id": str(job_id)}, {"configurable": {"thread_id": "t", "runner_id": "R1"}})
@@ -144,7 +161,7 @@ def test_role_crash_fails_the_gate_but_not_the_runner(env):
 
     def broken(ctx):
         raise RuntimeError("KiCad MCP server not found")
-    graph = build_graph(db, {"Physics": fake_physics, "Electrical": broken}, saver)
+    graph = build_graph(db, {"Physics": fake_physics, "Electrical": broken, "Mechanical": fake_mechanical}, saver)
     assert step(db, graph, "R1")                                                       # no exception escapes
     job = db.jobs.find_one({"_id": job_id})
     assert job["status"] == "failed" and job["gates"][0]["status"] == "verified"

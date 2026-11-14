@@ -51,6 +51,8 @@ def build_graph(db, roles, checkpointer):
                 return {"route": "halt", "halt_reason": "cancelled"}
             if not ledger.renew(db, jid, config["configurable"]["runner_id"]):
                 return {"route": "halt", "halt_reason": "lease lost"}
+            if idx >= len(job["gates"]):
+                return {"gate_idx": idx, "route": "finish"}
             gate = job["gates"][idx]
             if gate["check"] == "human":
                 return {"gate_idx": idx, "route": "merge"}
@@ -83,7 +85,8 @@ def build_graph(db, roles, checkpointer):
             ledger.renew(db, job["_id"], config["configurable"]["runner_id"])
 
         print(f"[role] {gate['role']} working on {gate['gateId']} (attempt {state['attempt']})", flush=True)
-        ctx = {"prompt": job["prompt"], "gate": gate, "attempt": state["attempt"],
+        idea_file = gitops.design_dir(job["createdBy"], job["ideaSlug"]) / "idea.md"
+        ctx = {"prompt": idea_file.read_text().strip() if idea_file.exists() else job["prompt"], "gate": gate, "attempt": state["attempt"],
                "recall": state.get("recall", []), "record": record,
                "design_dir": gitops.design_dir(job["createdBy"], job["ideaSlug"])}
         try:
@@ -103,6 +106,8 @@ def build_graph(db, roles, checkpointer):
             passed, output, paths = False, state["role_error"], []
         elif gate["check"] == "gate_physics":
             passed, output, paths = gate_checks.gate_physics(ddir)
+        elif gate["check"] == "gate_mechanical":
+            passed, output, paths = gate_checks.gate_mechanical(ddir)
         else:
             passed, output, paths = gate_checks.gate_electrical(ddir, state.get("drc"))
         print(f"[gate] {gate['gateId']} attempt {state['attempt']}: "
@@ -121,29 +126,44 @@ def build_graph(db, roles, checkpointer):
         ledger.record_commit(db, job["_id"], gate["gateId"], sha)
         return {"gate_idx": state["gate_idx"] + 1}
 
+    def _land_on_main(job, note):
+        sha = gitops.merge_to_main(job["branch"])
+        db.actions.insert_one({"jobId": job["_id"], "gateId": None, "kind": "commit", "label": note,
+                               "status": "verified", "commitSha": sha, "attempt": 1, "planned": False,
+                               "ts": ledger.now()})
+        first = db.jobs.find_one({"createdBy": job["createdBy"], "ideaSlug": job["ideaSlug"]},
+                                 sort=[("createdAt", 1)])
+        db.ideas.update_one({"userId": job["createdBy"], "slug": job["ideaSlug"]},
+                            {"$set": {"mainSha": sha, "status": "verified", "summary": first["prompt"]}},
+                            upsert=True)
+        ledger.set_job(db, job["_id"], status="done")
+        print(f"[main] {job['ideaSlug']} is on main at {sha[:10]} ({note})", flush=True)
+
     def await_merge(state):
         job = job_of(state)
         ledger.set_job(db, job["_id"], status="awaiting_merge")
         interrupt({"jobId": state["job_id"]})          # resumes when the UI approves the merge
-        sha = gitops.merge_to_main(job["branch"])
-        ledger.record_gate(db, job["_id"], "merge_review", "human", 1, True, sha, {}, "merged by user")
-        db.ideas.update_one({"userId": job["createdBy"], "slug": job["ideaSlug"]},
-                            {"$set": {"mainSha": sha, "status": "verified", "summary": job["prompt"]}},
-                            upsert=True)
-        ledger.set_job(db, job["_id"], status="done")
+        ledger.record_gate(db, job["_id"], "merge_review", "human", 1, True, "approved", {}, "merged by user")
+        _land_on_main(job, "merged into the idea on main")
+        return {"route": "halt", "halt_reason": "done"}
+
+    def finish(state):                                  # a new idea: all gates passed, no review needed
+        _land_on_main(job_of(state), "new idea created on main")
         return {"route": "halt", "halt_reason": "done"}
 
     g = StateGraph(State)
     for name, fn in [("pick_job", pick_job), ("load_context", load_context), ("role_agent", role_agent),
-                     ("run_gate", run_gate), ("commit", commit), ("await_merge", await_merge)]:
+                     ("run_gate", run_gate), ("commit", commit), ("await_merge", await_merge),
+                     ("finish", finish)]:
         g.add_node(name, fn)
     g.add_edge(START, "pick_job")
     g.add_edge("pick_job", "load_context")
     g.add_conditional_edges("load_context", lambda s: s["route"],
-                            {"work": "role_agent", "merge": "await_merge", "halt": END})
+                            {"work": "role_agent", "merge": "await_merge", "finish": "finish", "halt": END})
     g.add_edge("role_agent", "run_gate")
     g.add_conditional_edges("run_gate", lambda s: s["route"],
                             {"commit": "commit", "retry": "load_context"})
     g.add_edge("commit", "load_context")
     g.add_edge("await_merge", END)
+    g.add_edge("finish", END)
     return g.compile(checkpointer=checkpointer)

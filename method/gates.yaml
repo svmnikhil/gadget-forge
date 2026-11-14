@@ -26,6 +26,16 @@ gates:
       - {kind: tool_call, label: "run_erc (read-back)"}
       - {kind: tool_call, label: "export_schematic_pdf"}
       - {kind: write, label: "phase-5/bom.json"}
+  - gateId: mechanical_fit
+    role: Mechanical
+    check: gate_mechanical
+    dependsOn: [method]
+    # The enclosure must hold the verified BOM, be printable, and be a closed solid.
+    thresholds: {min_wall_mm: 1.2, max_wall_mm: 4.0, clearance_mm: 0.5, body_margin_mm: 2.0,
+                 head_margin_mm: 6.0, max_total_len_mm: 220}
+    steps:
+      - {kind: write, label: "phase-6/enclosure.json"}
+      - {kind: write, label: "phase-6/enclosure.stl"}
   - gateId: merge_review
     role: null
     check: human

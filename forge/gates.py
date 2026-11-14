@@ -81,3 +81,28 @@ def gate_electrical(design_dir, rules):
             problems.append(f"BOM cost {cost:.2f} > {t['max_cost_qty1']}")
     paths = [p for p in d.rglob("*") if p.is_file() and p.suffix in (".kicad_sch", ".kicad_pcb", ".json")]
     return (not problems), ("; ".join(problems) or "ok: rule check clean, PDF exported, BOM within V1"), paths
+
+
+def gate_mechanical(design_dir):
+    """Enclosure parameters must fit the verified BOM; the STL on disk must be a closed solid that
+    matches those parameters."""
+    from . import mech
+    t = _thresholds("mechanical_fit")
+    d = Path(design_dir) / "phase-6"
+    pfile, stl = d / "enclosure.json", d / "enclosure.stl"
+    paths = [pfile, stl]
+    if not pfile.exists() or not stl.exists():
+        return False, "missing enclosure.json or enclosure.stl", paths
+    p = json.loads(pfile.read_text())
+    bom_file = Path(design_dir) / "phase-5" / "bom.json"
+    bom = json.loads(bom_file.read_text()) if bom_file.exists() else []
+    need = mech.requirements(bom, load_catalogue())
+    problems, total = mech.check(p, need, t)
+    tris = mech.read_stl(stl)
+    if not mech.watertight(tris):
+        problems.append("STL is not a closed solid")
+    if len(tris) != len(mech.triangles(p)):
+        problems.append("STL does not match enclosure.json")
+    ok = (f"ok: holds {len(need['parts'])} parts, wall {p['wall_mm']} mm, {total} mm long, "
+          f"closed solid ({len(tris)} triangles)")
+    return (not problems), ("; ".join(problems) or ok), paths
