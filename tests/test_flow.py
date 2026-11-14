@@ -185,7 +185,7 @@ def test_role_crash_fails_the_gate_but_not_the_runner(env):
     job = db.jobs.find_one({"_id": job_id})
     assert job["status"] == "failed" and job["gates"][0]["status"] == "verified"
     fails = list(db.actions.find({"jobId": job_id, "gateId": "electrical_drc", "kind": "gate"}))
-    assert len(fails) == 3 and "KiCad MCP server not found" in fails[0]["output"]
+    assert len(fails) == 4 and "KiCad MCP server not found" in fails[0]["output"]
 
 
 def test_parse_erc():

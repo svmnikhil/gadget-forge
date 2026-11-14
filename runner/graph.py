@@ -12,7 +12,7 @@ from langgraph.types import interrupt
 from forge import gates as gate_checks
 from forge import gitops, hashes, learnings, ledger
 
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 4
 ATTEMPT_LIMIT_S = 300       # one gate attempt may run this long, then it fails and is retried
 
 

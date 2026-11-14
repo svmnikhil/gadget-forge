@@ -78,7 +78,7 @@ function renderJob(t){const j=t.job,A=t.actions,id=j._id;let h=`<div class="msg 
   const land=A.filter(a=>a.kind==='commit'&&!a.gateId&&a.label!=='c0').pop();
   if(awaiting)h+=`<div class="review"><b>Ready for merge review.</b> Every gate verified on the branch. Merge this change into the idea on main?<div class="row"><button class="btn go2" onclick="act('${id}','merge')">Merge to main</button><button class="btn ghost" onclick="act('${id}','cancel')">Discard</button></div></div>`;
   else if(j.status==='done'&&land)h+=`<div class="landed">On main at <code>${esc(land.commitSha.slice(0,10))}</code> · ${esc(land.label)}</div>`;
-  else if(j.status==='failed')h+=`<div class="landed bad">Stopped: a gate failed three times. Nothing reached main.</div>`;
+  else if(j.status==='failed')h+=`<div class="landed bad">Stopped: a gate failed four times. Nothing reached main.</div>`;
   else if(j.status==='cancel')h+=`<div class="landed bad">Discarded. Main is unchanged.</div>`;
   else if(['queued','running','merge_approved','merging'].includes(j.status))h+=`<div class="row"><span class="working"><i></i>${j.status==='queued'?'queued':j.status==='running'?'working':'merging'}</span>${['queued','running'].includes(j.status)?`<button class="btn ghost sm" onclick="act('${id}','cancel')">Cancel</button>`:''}</div>`;
   h+=`<div class="links"><a href="/ledger.html?job=${id}" target="_blank">Full ledger ↗</a></div></div>`;return h}

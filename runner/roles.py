@@ -36,7 +36,7 @@ class Scenario(BaseModel):
     name: str = Field(description="short name, e.g. 'switch on' or 'dark room'")
     switch: str | None = Field(None, description="'on' or 'off' if the gadget has a power switch, else null")
     light: str | None = Field(None, description="'dark' or 'bright' if it senses ambient light, else null")
-    knob: float | None = Field(None, description="0.0 to 1.0 if it has a dimmer knob, else null")
+    knob: float | None = Field(None, description="if it has a dimmer knob: 0.0 = turned fully down, 1.0 = fully up; else null")
     expect_led: str = Field(description="'on' or 'off': what the light must do in this situation")
 
 
