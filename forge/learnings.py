@@ -26,8 +26,8 @@ def embed(text, input_type):
     return out["data"][0]["embedding"]
 
 
-def write_learning(db, user, slug, gate_id, text, ttl_days=30):
-    doc = {"userId": user, "ideaSlug": slug, "gate": gate_id, "text": text,
+def write_learning(db, user, slug, gate_id, text, ttl_days=30, kind="failure"):
+    doc = {"userId": user, "ideaSlug": slug, "gate": gate_id, "text": text, "kind": kind, "ts": now(),
            "ttlAt": now() + timedelta(days=ttl_days)}
     try:
         doc["embedding"] = embed(text, "document")

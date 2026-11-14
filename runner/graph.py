@@ -1,6 +1,7 @@
 """The headless runner as a LangGraph StateGraph.
 pick_job -> load_context -> role_agent -> run_gate -> commit -> (loop) ... -> await_merge
 A checkpoint is written after every node; thread_id = "<jobId>:<run>"."""
+import time
 import uuid
 from typing import Optional, TypedDict
 
@@ -12,6 +13,7 @@ from forge import gates as gate_checks
 from forge import gitops, hashes, learnings, ledger
 
 MAX_ATTEMPTS = 3
+ATTEMPT_LIMIT_S = 300       # one gate attempt may run this long, then it fails and is retried
 
 
 class State(TypedDict, total=False):
@@ -27,7 +29,7 @@ class State(TypedDict, total=False):
     halt_reason: str
 
 
-def build_graph(db, roles, checkpointer):
+def build_graph(db, roles, checkpointer, reflect=None):
     """roles: {"Physics": fn, "Electrical": fn}; fn(ctx) does the work through ctx.record()."""
 
     def job_of(state):
@@ -69,10 +71,16 @@ def build_graph(db, roles, checkpointer):
             ledger.set_gate_status(db, jid, gate["gateId"], "running")
             recalled = learnings.recall(db, job["createdBy"], gate["gateId"],
                                         f"{gate['gateId']}: {job['prompt']}")
+            # Self-learning: lessons written after earlier failures of this gate (this job first,
+            # then other jobs), plus the raw failure from the ledger.
+            lessons = ledger.recent_lessons(db, job["createdBy"], gate["gateId"])
+            recalled = [f"LESSON from an earlier failed attempt: {t}" for t in lessons] + recalled
             last_fail = db.actions.find_one({"jobId": jid, "gateId": gate["gateId"], "kind": "gate",
                                              "passed": False}, sort=[("ts", -1)])
-            if last_fail and last_fail.get("output"):       # the ledger itself is the first memory
+            if last_fail and last_fail.get("output"):
                 recalled = [f"Your previous attempt at this gate FAILED the check: {last_fail['output']}"] + recalled
+            if recalled:
+                print(f"[learn] {gate['gateId']} attempt {attempt} starts with {len(recalled)} recalled note(s)", flush=True)
             return {"gate_idx": idx, "attempt": attempt, "recall": recalled, "sys_hashes": sysh,
                     "route": "work", "drc": None}
 
@@ -92,6 +100,7 @@ def build_graph(db, roles, checkpointer):
         idea_file = gitops.design_dir(job["createdBy"], job["ideaSlug"]) / "idea.md"
         ctx = {"prompt": idea_file.read_text().strip() if idea_file.exists() else job["prompt"], "gate": gate, "attempt": state["attempt"],
                "recall": state.get("recall", []), "record": record,
+               "deadline": time.time() + ATTEMPT_LIMIT_S,
                "design_dir": gitops.design_dir(job["createdBy"], job["ideaSlug"])}
         try:
             return {"drc": roles[gate["role"]](ctx), "role_error": None, "exec_id": exec_id}
@@ -121,6 +130,22 @@ def build_graph(db, roles, checkpointer):
                            state.get("exec_id"))
         if not passed:
             learnings.write_learning(db, job["createdBy"], job["ideaSlug"], gate["gateId"], output)
+            if reflect:      # observability: turn the failure and its trace into a lesson for the retry
+                trace = [f"{a['kind']} {a['label']}: {str(a.get('args') or '')[:160]} -> {str(a.get('result') or '')[:200]}"
+                         for a in db.actions.find({"jobId": job["_id"], "gateId": gate["gateId"],
+                                                   "execId": state.get("exec_id")}).sort("ts", 1)][-25:]
+                try:
+                    lesson = reflect(gate["gateId"], job["prompt"], output, trace)
+                except Exception as e:
+                    lesson = None
+                    print(f"[learn] reflection failed: {e}", flush=True)
+                if lesson:
+                    learnings.write_learning(db, job["createdBy"], job["ideaSlug"], gate["gateId"], lesson,
+                                             kind="lesson")
+                    db.actions.insert_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "plan",
+                                           "label": "lesson learned", "status": "verified", "attempt": state["attempt"],
+                                           "planned": False, "ts": ledger.now(), "result": lesson})
+                    print(f"[learn] lesson: {lesson[:220]}", flush=True)
         return {"route": "commit" if passed else "retry"}
 
     def commit(state):

@@ -1,7 +1,9 @@
 """Role agents. Each takes ctx (prompt, gate, attempt, recall, record, design_dir).
 Physics is model-only. Electrical drives KiCad over MCP and returns the DRC read-back."""
 import asyncio
+import time
 import json
+import re
 import os
 from pathlib import Path
 
@@ -147,14 +149,31 @@ async def _electrical(ctx):
                         print(f"  [agent] {tc['name']}", flush=True)
                     if getattr(m, "type", "") == "ai":
                         last_ai = m
+            if time.time() > ctx.get("deadline", 1e18):
+                raise TimeoutError("attempt exceeded its 5 minute limit while still editing the schematic; "
+                                   "build it in one batch_add_and_connect call and stop")
         result = {"messages": [last_ai]}
-        try:
-            text = _text(result["messages"][-1].content)
-            bom = json.loads(text[text.index("["): text.rindex("]") + 1])
-            (d / "bom.json").write_text(json.dumps(bom, indent=1))
-            ctx["record"]("write", "phase-5/bom.json")
-        except Exception:
-            pass                                             # the gate fails on the missing BOM
+        # The BOM is derived from what is actually on the schematic, by code, not from the agent's claim.
+        notes = []
+        netlist = _text(await all_tools["generate_netlist"].ainvoke({"schematicPath": str(sch)}))
+        by_fp = {p["kicadFootprint"]: p["partId"] for p in load_catalogue().values()}
+        counts, unknown = {}, []
+        for ref, value, fp in re.findall(r"^\s+(\S+): (.*?) \((.*?)\)\s*$", netlist.split("Nets (")[0], re.M):
+            if fp in by_fp:
+                counts[by_fp[fp]] = counts.get(by_fp[fp], 0) + 1
+            else:
+                unknown.append(f"{ref} ({value}, footprint '{fp}')")
+                counts[f"UNKNOWN:{ref}"] = 1
+        if counts:
+            (d / "bom.json").write_text(json.dumps([{"partId": k, "qty": v} for k, v in counts.items()], indent=1))
+            ctx["record"]("write", "phase-5/bom.json", result=f"{sum(counts.values())} parts read from the schematic")
+        else:
+            notes.append("the schematic has no components")
+        if unknown:
+            notes.append("components not in the catalogue (use only catalogue symbols AND footprints): " + ", ".join(unknown[:6]))
+        said = _text(getattr(last_ai, "content", "") or "").strip()
+        if said and not counts:
+            notes.append("agent's last message: " + said[:300])
         # Draw visible wires for the label-connected nets (cosmetic, netlist-checked, rolled back if unsafe).
         try:
             from runner.wiring import draw_wires
@@ -174,7 +193,10 @@ async def _electrical(ctx):
                 {"schematicPath": str(sch), "outputPath": str(d / "schematic.svg")})
         except Exception:
             pass
-        return {"errors": parse_erc(erc)}
+        warn = [ln.strip() for ln in erc.splitlines() if "[warning]" in ln.lower()][:4]
+        if warn:
+            notes.append("ERC warnings: " + " | ".join(warn))
+        return {"errors": parse_erc(erc), "notes": notes}
 
 
 class Enclosure(BaseModel):
@@ -217,6 +239,17 @@ def mechanical(ctx):
     print(f"  [mech] enclosure {params['body_outer_d_mm']} x {params['body_len_mm']} mm body, "
           f"{params['head_outer_d_mm']} mm head, {n} triangles", flush=True)
     return None
+
+
+def reflect(gate_id, idea, failure, trace):
+    """One short lesson from a failed gate: the root cause and what to do differently next time."""
+    msg = (f"A design agent failed the '{gate_id}' gate for the idea: {idea}\n\nThe code check said: {failure}\n\n"
+           "What the agent did, in order:\n" + "\n".join(trace) +
+           "\n\nIn at most 3 sentences, state the most likely root cause and the concrete thing the agent "
+           "must do differently on the next attempt. Be specific (part ids, tools, pin numbers, numbers). "
+           "No preamble.")
+    out = _model().invoke(msg, {"run_name": f"Reflect · {gate_id}", "tags": ["reflection", gate_id]})
+    return _text(out.content).strip()[:700]
 
 
 ROLES = {"Physics": physics, "Electrical": electrical, "Mechanical": mechanical}

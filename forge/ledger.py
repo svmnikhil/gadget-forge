@@ -62,21 +62,16 @@ def lease(db, runner_id):
 
 
 def renew(db, job_id, runner_id):
-    """Call per node and per tool call. Returns False when the lease is lost or the cap is hit."""
-    job = db.jobs.find_one({"_id": job_id, "runnerId": runner_id, "status": "running"})
-    if not job:
-        return False
-    t = now()
-    cap = _aware(job["leaseStart"]) + timedelta(seconds=LEASE_CAP_S)
-    if t >= cap:
-        requeue = job.get("requeues", 0) < 1
-        db.jobs.update_one({"_id": job_id}, {"$set": {"status": "queued" if requeue else "failed"},
-                                             "$inc": {"requeues": 1}})
-        db.actions.insert_one(_row(job_id, None, "gate", "lease_expired", status="failed"))
-        return False
-    db.jobs.update_one({"_id": job_id},
-                       {"$set": {"leaseUntil": min(t + timedelta(seconds=LEASE_STEP_S), cap)}})
-    return True
+    """Call per node and per tool call. Returns False when another runner has taken the job."""
+    r = db.jobs.update_one({"_id": job_id, "runnerId": runner_id, "status": "running"},
+                           {"$set": {"leaseUntil": now() + timedelta(seconds=LEASE_STEP_S)}})
+    return bool(r.matched_count)
+
+
+def recent_lessons(db, user, gate_id, limit=3):
+    """Lessons from earlier failures of this gate, newest first. Works without embeddings."""
+    return [d["text"] for d in db.learnings.find({"userId": user, "gate": gate_id, "kind": "lesson"})
+            .sort("ts", -1).limit(limit)]
 
 
 def cancelled(db, job_id):

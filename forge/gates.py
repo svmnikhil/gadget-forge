@@ -71,7 +71,7 @@ def gate_electrical(design_dir, rules):
         for line in lines:
             part = cat.get(line.get("partId"))
             if part is None:
-                problems.append(f"{line.get('partId')} not in catalogue")
+                problems.append(f"{line.get('partId')} is not a catalogue part")
             elif not part["v1Allowed"]:
                 problems.append(f"{line['partId']} violates the V1 rule")
             else:
@@ -81,6 +81,8 @@ def gate_electrical(design_dir, rules):
         if cost > t["max_cost_qty1"]:
             problems.append(f"BOM cost {cost:.2f} > {t['max_cost_qty1']}")
     paths = [p for p in d.rglob("*") if p.is_file() and p.suffix in (".kicad_sch", ".kicad_pcb", ".json")]
+    if problems and rules and rules.get("notes"):
+        problems.append("diagnostics: " + " ; ".join(rules["notes"]))
     return (not problems), ("; ".join(problems) or "ok: rule check clean, PDF exported, BOM within V1"), paths
 
 

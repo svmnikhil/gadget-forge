@@ -175,3 +175,21 @@ def test_parse_erc():
     assert parse_erc("ERC result: 2 violation(s)\n  Errors: 0  Warnings: 2  Info: 0\n\n1. [warning] x") == []
     assert len(parse_erc("ERC result: 1 violation(s)\n  Errors: 1  Warnings: 0\n\n1. [error] Pin not connected @ (1, 2)")) == 1
     assert parse_erc("Failed to run ERC: kicad-cli not found")
+
+
+def test_failed_gate_becomes_a_lesson_for_the_retry_and_for_later_jobs(env):
+    db, saver = env
+    seen = []
+    def electrical(ctx):
+        seen.append(list(ctx["recall"]))
+        return make_electrical()(ctx)
+    reflect = lambda gate, idea, failure, trace: f"lesson: keep 0.2 mm clearance ({len(trace)} steps seen)"
+    graph = build_graph(db, {"Physics": fake_physics, "Electrical": electrical, "Mechanical": fake_mechanical},
+                        saver, reflect=reflect)
+    ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
+    step(db, graph, "R1")
+    assert seen[0] == [] and any("LESSON" in r for r in seen[1]) and any("FAILED the check" in r for r in seen[1])
+    assert db.actions.count_documents({"label": "lesson learned"}) == 1
+    ledger.create_job(db, "another-light", "A desk lamp", "nikhil")                    # a different idea, later
+    step(db, graph, "R1")
+    assert any("LESSON" in r for r in seen[2])                                         # starts with the lesson
