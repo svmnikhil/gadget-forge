@@ -110,7 +110,7 @@ async def _electrical(ctx):
     d = Path(ctx["design_dir"]) / "phase-5"
     d.mkdir(parents=True, exist_ok=True)
     sch = d / "design.kicad_sch"
-    for stale in [sch, d / "schematic.pdf", d / "schematic.svg", d / "bom.json"]:
+    for stale in [sch, d / "schematic.pdf", d / "schematic.svg", d / "bom.json", d / "netlist.txt"]:
         stale.unlink(missing_ok=True)
 
     async with client.session("kicad") as session:          # one server process for the whole attempt
@@ -156,6 +156,7 @@ async def _electrical(ctx):
         # The BOM is derived from what is actually on the schematic, by code, not from the agent's claim.
         notes = []
         netlist = _text(await all_tools["generate_netlist"].ainvoke({"schematicPath": str(sch)}))
+        (d / "netlist.txt").write_text(netlist)              # committed: what is actually connected
         by_fp = {p["kicadFootprint"]: p["partId"] for p in load_catalogue().values()}
         counts, unknown = {}, []
         for ref, value, fp in re.findall(r"^\s+(\S+): (.*?) \((.*?)\)\s*$", netlist.split("Nets (")[0], re.M):
