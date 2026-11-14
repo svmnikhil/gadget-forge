@@ -100,3 +100,132 @@ def check(p, need, t):
     if p["head_outer_d_mm"] < p["body_outer_d_mm"]:
         problems.append("head narrower than body")
     return problems, round(total, 1)
+
+
+# ---- General enclosures: a hollow main body (tube or open box) plus solid features -------------
+def _quad(a, b, c, d):
+    return [(a, b, c), (a, c, d)]
+
+
+def _box(w, d, h):
+    """Solid box, base centred on the origin, z from 0 to h."""
+    x, y = w / 2, d / 2
+    v = [(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0), (-x, -y, h), (x, -y, h), (x, y, h), (-x, y, h)]
+    f = [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)]
+    return [t for q in f for t in _quad(*[v[i] for i in q])]
+
+
+def _open_box(w, d, h, wall):
+    """Hollow box open at the top: the cavity the parts sit in."""
+    x, y, xi, yi = w / 2, d / 2, w / 2 - wall, d / 2 - wall
+    o = [(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0), (-x, -y, h), (x, -y, h), (x, y, h), (-x, y, h)]
+    i = [(-xi, -yi, wall), (xi, -yi, wall), (xi, yi, wall), (-xi, yi, wall), (-xi, -yi, h), (xi, -yi, h), (xi, yi, h), (-xi, yi, h)]
+    t = _quad(o[0], o[3], o[2], o[1]) + _quad(i[0], i[1], i[2], i[3])
+    for a, b in ((0, 1), (1, 2), (2, 3), (3, 0)):
+        t += _quad(o[a], o[b], o[b + 4], o[a + 4]) + _quad(i[b], i[a], i[a + 4], i[b + 4])
+        t += _quad(o[a + 4], o[b + 4], i[b + 4], i[a + 4])
+    return t
+
+
+def _lathe(prof, seg=48):
+    tris = []
+    for k in range(seg):
+        a0, a1 = 2 * math.pi * k / seg, 2 * math.pi * (k + 1) / seg
+        for (r0, z0), (r1, z1) in zip(prof, prof[1:] + prof[:1]):
+            P0, P1 = (r0 * math.cos(a0), r0 * math.sin(a0), z0), (r0 * math.cos(a1), r0 * math.sin(a1), z0)
+            Q0, Q1 = (r1 * math.cos(a0), r1 * math.sin(a0), z1), (r1 * math.cos(a1), r1 * math.sin(a1), z1)
+            if r0 > 0 and r1 > 0:
+                tris += [(P0, Q0, Q1), (P0, Q1, P1)]
+            elif r1 > 0:
+                tris.append((P0, Q0, Q1))
+            elif r0 > 0:
+                tris.append((P0, Q0, P1))
+    return tris
+
+
+def _feature(f):
+    shape = f["shape"]
+    if shape == "box":
+        t = _box(f["w"], f["d"], f["h"])
+    elif shape == "cylinder":
+        r = f["d"] / 2
+        t = _lathe([(0, 0), (r, 0), (r, f["h"]), (0, f["h"])])
+    elif shape == "dome":
+        r, n = f["d"] / 2, 10
+        t = _lathe([(0, 0)] + [(r * math.cos(math.pi / 2 * k / n), r * math.sin(math.pi / 2 * k / n)) for k in range(n)] + [(0, r)])
+    else:
+        raise ValueError(f"unknown shape {shape}")
+    axis, sign = f.get("axis", "z"), -1 if f.get("flip") else 1
+    def place(v):
+        u, w_, h_ = v[0], v[1], v[2] * sign
+        x, y, z = {"z": (u, w_, h_), "y": (u, h_, w_), "x": (h_, u, w_)}[axis]
+        return (x + f.get("x", 0), y + f.get("y", 0), z + f.get("z", 0))
+    return [tuple(place(v) for v in tri) for tri in t]
+
+
+def solids(p):
+    """List of (label, triangles): the main body first, then each feature."""
+    if "main" not in p:                                   # original flashlight-tube parameters
+        return [("body", triangles(p))]
+    m = p["main"]
+    if m["kind"] == "tube":
+        body = triangles({"body_outer_d_mm": m["outer_d_mm"], "head_outer_d_mm": m.get("head_outer_d_mm", m["outer_d_mm"]),
+                          "wall_mm": m["wall_mm"], "body_len_mm": m["len_mm"], "head_len_mm": m.get("head_len_mm", 0.01)})
+    else:
+        body = _open_box(m["w_mm"], m["d_mm"], m["h_mm"], m["wall_mm"])
+    return [("body", body)] + [(f.get("label", f["shape"]), _feature(f)) for f in p.get("features", [])]
+
+
+def write_stl_solids(p, path):
+    tris = [t for _, ts in solids(p) for t in ts]
+    with open(path, "wb") as f:
+        f.write(b"GadgetForge enclosure".ljust(80, b" "))
+        f.write(struct.pack("<I", len(tris)))
+        for a, b, c in tris:
+            f.write(struct.pack("<12fH", 0, 0, 0, *a, *b, *c, 0))
+    return len(tris)
+
+
+def bbox(tris):
+    xs = [v for t in tris for v in t]
+    return [min(v[i] for v in xs) for i in range(3)], [max(v[i] for v in xs) for i in range(3)]
+
+
+def check_general(p, bom, catalogue, t):
+    """Fit, printability and attachment checks for a 'main + features' enclosure."""
+    m, problems = p["main"], []
+    parts = [(catalogue.get(l.get("partId")) or {}).get("dims") for l in bom for _ in range(l.get("qty", 1))]
+    parts = [d for d in parts if d]
+    w = m["wall_mm"]
+    if not (t["min_wall_mm"] <= w <= t["max_wall_mm"]):
+        problems.append(f"wall {w} mm outside {t['min_wall_mm']}-{t['max_wall_mm']} mm (printable)")
+    if m["kind"] == "tube":
+        need = requirements(bom, catalogue)
+        old = {"body_outer_d_mm": m["outer_d_mm"], "head_outer_d_mm": m.get("head_outer_d_mm", m["outer_d_mm"]), "wall_mm": w,
+               "body_len_mm": m["len_mm"], "head_len_mm": m.get("head_len_mm", 0)}
+        problems += [x for x in check(old, need, t)[0] if "wall" not in x]
+    else:
+        inner = sorted([m["w_mm"] - 2 * w, m["d_mm"] - 2 * w, m["h_mm"] - w], reverse=True)
+        if parts:
+            longest, widest = max(d["l"] for d in parts), max(d["d"] for d in parts)
+            vol = sum(d["d"] * d["d"] * max(d["l"], 1) for d in parts)
+            if inner[0] < max(longest, widest) + t["clearance_mm"]:
+                problems.append(f"cavity longest side {inner[0]:.1f} mm < {max(longest, widest) + t['clearance_mm']:.1f} mm needed")
+            if inner[2] < min(widest, 6) + t["clearance_mm"]:
+                problems.append(f"cavity shortest side {inner[2]:.1f} mm is too shallow for the parts")
+            if inner[0] * inner[1] * inner[2] < 1.6 * vol:
+                problems.append(f"cavity volume {inner[0]*inner[1]*inner[2]/1000:.1f} cm3 < {1.6*vol/1000:.1f} cm3 needed for {len(parts)} parts")
+    all_solids = solids(p)
+    for label, tris in all_solids:
+        if not watertight(tris):
+            problems.append(f"{label} is not a closed solid")
+    lo, hi = bbox(all_solids[0][1])
+    for label, tris in all_solids[1:]:
+        flo, fhi = bbox(tris)
+        if any(flo[i] > hi[i] + 1 or fhi[i] < lo[i] - 1 for i in range(3)):
+            problems.append(f"feature '{label}' floats away from the body")
+    glo, ghi = bbox([t for _, ts in all_solids for t in ts])
+    size = [round(ghi[i] - glo[i], 1) for i in range(3)]
+    if max(size) > t["max_total_len_mm"]:
+        problems.append(f"overall size {size} mm exceeds the {t['max_total_len_mm']} mm print bed")
+    return problems, size, len(parts)

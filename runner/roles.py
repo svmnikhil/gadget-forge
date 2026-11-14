@@ -199,13 +199,35 @@ async def _electrical(ctx):
         return {"errors": parse_erc(erc), "notes": notes}
 
 
+class Main(BaseModel):
+    kind: str = Field(description="'tube' for long cylindrical gadgets (torch, pen); 'box' for everything else")
+    wall_mm: float
+    outer_d_mm: float | None = Field(None, description="tube: outer diameter")
+    len_mm: float | None = Field(None, description="tube: body length along z, including the closed end")
+    head_outer_d_mm: float | None = Field(None, description="tube: optional wider head diameter")
+    head_len_mm: float | None = Field(None, description="tube: optional head length")
+    w_mm: float | None = Field(None, description="box: width (x)")
+    d_mm: float | None = Field(None, description="box: depth (y)")
+    h_mm: float | None = Field(None, description="box: height (z); the box is open at the top (z = h)")
+
+
+class Feature(BaseModel):
+    label: str = Field(description="what it is, e.g. 'plug prong', 'diffuser dome', 'button'")
+    shape: str = Field(description="'box', 'cylinder' or 'dome'")
+    w: float | None = None
+    d: float | None = Field(None, description="box depth, or diameter for cylinder/dome")
+    h: float | None = None
+    x: float = 0
+    y: float = 0
+    z: float = 0
+    axis: str = Field("z", description="direction the feature extends from its base point: 'x', 'y' or 'z'")
+    flip: bool = Field(False, description="true to extend in the negative direction of the axis")
+
+
 class Enclosure(BaseModel):
-    body_outer_d_mm: float = Field(description="Outer diameter of the body tube")
-    head_outer_d_mm: float = Field(description="Outer diameter of the head; not smaller than the body")
-    wall_mm: float = Field(description="Wall thickness, 3D-printable")
-    body_len_mm: float = Field(description="Length of the body tube including the closed tail wall")
-    head_len_mm: float = Field(description="Length of the head section")
-    rationale: str = Field(description="One or two sentences on the choices")
+    main: Main
+    features: list[Feature] = Field(description="2 to 6 solid features that give the gadget its recognisable form")
+    rationale: str
 
 
 def mechanical(ctx):
@@ -214,30 +236,34 @@ def mechanical(ctx):
     d = Path(ctx["design_dir"])
     bom_file = d / "phase-5" / "bom.json"
     bom = json.loads(bom_file.read_text()) if bom_file.exists() else []
-    need = mech.requirements(bom, load_catalogue())
+    cat = load_catalogue()
+    parts = [{"part": cat[l["partId"]]["name"], **cat[l["partId"]]["dims"]} for l in bom
+             if l.get("partId") in cat and cat[l["partId"]].get("dims")]
     t = next(g for g in load_method()["gates"] if g["gateId"] == "mechanical_fit")["thresholds"]
     task = (_role_prompt("Mechanical", ctx) +
-            "\nDesign a 3D-printable cylindrical enclosure: a body tube with a closed tail and a wider "
-            "open head, all parts stacked along the axis. Parts to hold (diameter d, length l, mm, and "
-            f"which zone they sit in):\n{json.dumps(need['parts'])}\nRules the gate will check: {json.dumps(t)}. "
-            "Inner diameter = outer diameter - 2 x wall. Body inner length = body length - wall and must "
-            "fit the summed body part lengths plus the body margin; the head must fit its parts plus the "
-            "head margin. Keep it compact.\n"
-            f"Minimums computed from the parts, for the wall thickness w you choose: "
-            f"body_outer_d >= {need['body_d'] + t['clearance_mm']:.1f} + 2w; "
-            f"head_outer_d >= {need['head_d'] + t['clearance_mm']:.1f} + 2w; "
-            f"body_len >= {need['body_l'] + t['body_margin_mm']:.1f} + w; "
-            f"head_len >= {need['head_l'] + t['head_margin_mm']:.1f}. Add about 1 mm of slack to each.")
+            "\nDesign the enclosure so that it LOOKS like this kind of gadget, not a generic container. "
+            "Think about how the real product is shaped and used (a wall nightlight is a small box that sits "
+            "flat against the outlet with two prongs on its back and a translucent dome or panel on the front; "
+            "a torch is a tube with a wider head; a desk gadget is a low box with a button on top).\n"
+            "Coordinates in mm. The main body is hollow and holds the parts: a 'box' is centred on x=0,y=0 "
+            "with its base at z=0 and its open top at z=h_mm; a 'tube' runs along z from 0. Features are solid "
+            "shapes placed by the x,y,z of their base centre and extend along 'axis' (use flip for the negative "
+            "direction); they must touch the body. For a tube with a wider head, set head_outer_d_mm and "
+            "head_len_mm on the main body instead of adding a feature.\n"
+            f"Parts that must fit inside (d = widest cross-section, l = length, mm): {json.dumps(parts)}\n"
+            f"Rules the gate checks: {json.dumps(t)}; the cavity is the body minus the walls; for a box its "
+            "volume must be at least 1.6x the parts' volume and its longest inner side longer than the longest "
+            "part plus clearance; for a tube the inner diameter must exceed the widest part plus clearance and "
+            "the length must fit the parts stacked end to end plus the margins.")
     out = _model().with_structured_output(Enclosure).invoke(task, _trace(ctx, "Mechanical"))
     out_dir = d / "phase-6"
     out_dir.mkdir(parents=True, exist_ok=True)
-    params = out.model_dump()
+    params = out.model_dump(exclude_none=True)
     (out_dir / "enclosure.json").write_text(json.dumps(params, indent=1))
-    ctx["record"]("write", "phase-6/enclosure.json", result=json.dumps(params)[:300])
-    n = mech.write_stl(params, out_dir / "enclosure.stl")
+    ctx["record"]("write", "phase-6/enclosure.json", result=json.dumps(params)[:400])
+    n = mech.write_stl_solids(params, out_dir / "enclosure.stl")
     ctx["record"]("write", "phase-6/enclosure.stl", result=f"{n} triangles")
-    print(f"  [mech] enclosure {params['body_outer_d_mm']} x {params['body_len_mm']} mm body, "
-          f"{params['head_outer_d_mm']} mm head, {n} triangles", flush=True)
+    print(f"  [mech] {params['main']['kind']} body + {[f['label'] for f in params.get('features', [])]}, {n} triangles", flush=True)
     return None
 
 

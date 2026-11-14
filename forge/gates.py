@@ -99,6 +99,18 @@ def gate_mechanical(design_dir):
     p = json.loads(pfile.read_text())
     bom_file = Path(design_dir) / "phase-5" / "bom.json"
     bom = json.loads(bom_file.read_text()) if bom_file.exists() else []
+    if "main" in p:                                        # general form: main body + features
+        try:
+            problems, size, nparts = mech.check_general(p, bom, load_catalogue(), t)
+            expect = sum(len(ts) for _, ts in mech.solids(p))
+        except Exception as e:
+            return False, f"enclosure.json is not a valid design: {type(e).__name__}: {e}", paths
+        tris = mech.read_stl(stl)
+        if len(tris) != expect:
+            problems.append("STL does not match enclosure.json")
+        ok = (f"ok: {p['main']['kind']} body + {len(p.get('features', []))} features, holds {nparts} parts, "
+              f"wall {p['main']['wall_mm']} mm, {size[0]} x {size[1]} x {size[2]} mm, all solids closed")
+        return (not problems), ("; ".join(problems) or ok), paths
     need = mech.requirements(bom, load_catalogue())
     problems, total = mech.check(p, need, t)
     tris = mech.read_stl(stl)
