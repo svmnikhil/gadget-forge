@@ -42,6 +42,17 @@ def gate_physics(design_dir):
             scales = (1, 1000) if k == "led_current_a" else (1, 60)      # A or mA; hours or minutes
             if not any(abs(s - r[k] * m) <= t["parity_tol"] * abs(r[k] * m) for s in stated for m in scales):
                 problems.append(f"assumptions.md does not state {k}={r[k]:.2f} (parity)")
+    beh = d / "behaviour.json"
+    paths.append(beh)
+    try:
+        sc = json.loads(beh.read_text())
+        if len(sc) < 2 or not {"on", "off"} <= {x.get("expect_led") for x in sc}:
+            problems.append("behaviour.json needs at least one scenario expecting the LED on and one expecting it off")
+        for x in sc:
+            if x.get("switch") not in (None, "on", "off") or x.get("light") not in (None, "dark", "bright"):
+                problems.append(f"behaviour scenario '{x.get('name')}' uses an unknown condition")
+    except Exception:
+        problems.append("behaviour.json missing or not valid JSON")
     return (not problems), ("; ".join(problems) or f"ok {json.dumps(r)}"), paths
 
 
@@ -80,10 +91,27 @@ def gate_electrical(design_dir, rules):
             problems.append("BOM is empty")
         if cost > t["max_cost_qty1"]:
             problems.append(f"BOM cost {cost:.2f} > {t['max_cost_qty1']}")
+    # Functional check: simulate the committed netlist against the acceptance scenarios from Physics.
+    sim_note = ""
+    beh, netfile = Path(design_dir) / "phase-3" / "behaviour.json", d / "netlist.txt"
+    if beh.exists() and netfile.exists():
+        from . import sim
+        from runner.wiring import parse_netlist
+        text = netfile.read_text()
+        try:
+            sim_problems, results = sim.run_scenarios(parse_netlist(text), sim.parse_components(text), cat,
+                                                      json.loads(beh.read_text()))
+        except Exception as e:
+            sim_problems, results = [f"simulation crashed: {type(e).__name__}: {e}"], []
+        (d / "sim.json").write_text(json.dumps(results, indent=1, default=float))
+        problems += sim_problems
+        sim_note = f", {len(results)}/{len(results)} behaviours simulated correctly"
+    elif beh.exists():
+        problems.append("no netlist to simulate")
     paths = [p for p in d.rglob("*") if p.is_file() and p.suffix in (".kicad_sch", ".kicad_pcb", ".json")]
     if problems and rules and rules.get("notes"):
         problems.append("diagnostics: " + " ; ".join(rules["notes"]))
-    return (not problems), ("; ".join(problems) or "ok: rule check clean, PDF exported, BOM within V1"), paths
+    return (not problems), ("; ".join(problems) or f"ok: rule check clean{sim_note}, BOM within V1"), paths
 
 
 def gate_mechanical(design_dir):

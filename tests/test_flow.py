@@ -12,6 +12,21 @@ from runner.graph import build_graph
 from runner.main import step
 
 PROMPT = "A simple flashlight with a toggle button to click ON/OFF. 500 lumens."
+NETLIST = '''Components (5):
+  BAT1: 18650 (Battery:BatteryHolder_Keystone_1042_1x18650)
+  D1: XP-L (LED_SMD:LED_Cree-XP)
+  F1: 2A (Fuse:Fuse_1812_4532Metric)
+  SW1: Latching (Button_Switch_THT:SW_PUSH_6mm)
+  U1: Driver (Connector_PinHeader_2.54mm:PinHeader_1x04_P2.54mm_Vertical)
+
+Nets (6):
+  /BAT+: BAT1/1, F1/1
+  /FUSE_OUT: F1/2, SW1/1
+  /GND: BAT1/2, U1/2
+  /LED+: D1/2, U1/3
+  /LED-: D1/1, U1/4
+  /SW_OUT: SW1/2, U1/1
+'''
 CALCS = 'import json\nprint(json.dumps({"led_current_a":1.4,"power_w":4.3,"runtime_h":2.0,"junction_temp_c":85}))\n'
 
 
@@ -22,6 +37,9 @@ def fake_physics(ctx):
     ctx["record"]("write", "phase-3/calcs.py")
     (d / "assumptions.md").write_text("LED current 1.4 A, runtime 2.0 h on one 18650.")
     ctx["record"]("write", "phase-3/assumptions.md")
+    (d / "behaviour.json").write_text(json.dumps([{"name": "switch on", "switch": "on", "expect_led": "on"},
+                                                  {"name": "switch off", "switch": "off", "expect_led": "off"}]))
+    ctx["record"]("write", "phase-3/behaviour.json")
 
 
 def fake_mechanical(ctx):
@@ -49,6 +67,7 @@ def make_electrical(crash_on_attempt=None):
         (d / "bom.json").write_text(json.dumps([{"partId": p, "qty": 1} for p in
             ["led-xpl-hi", "drv-cc-1a5", "sw-latch-8mm", "bat-18650-holder", "fuse-poly-2a"]]))
         ctx["record"]("write", "phase-5/bom.json")
+        (d / "netlist.txt").write_text(NETLIST)
         if ctx["attempt"] == 1:
             return {"errors": ["clearance LED pad / BAT+ 0.15 < 0.20 mm", "unconnected net SW1.2"]}
         return {"errors": []}
@@ -78,7 +97,7 @@ def test_plan_validator_enforces_v1_rule():
 def test_full_run_with_retry_and_merge(env):
     db, saver = env
     job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-    assert db.actions.count_documents({"jobId": job_id, "status": "pending"}) == 15   # plan exists first
+    assert db.actions.count_documents({"jobId": job_id, "status": "pending"}) == 16   # plan exists first
     graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical(), "Mechanical": fake_mechanical}, saver)
 
     assert step(db, graph, "R1")
@@ -193,3 +212,20 @@ def test_failed_gate_becomes_a_lesson_for_the_retry_and_for_later_jobs(env):
     ledger.create_job(db, "another-light", "A desk lamp", "nikhil")                    # a different idea, later
     step(db, graph, "R1")
     assert any("LESSON" in r for r in seen[2])                                         # starts with the lesson
+
+
+def test_simulation_catches_a_circuit_that_passes_erc_but_does_the_wrong_thing(tmp_path):
+    from forge import gates
+    (tmp_path / "phase-3").mkdir(); (tmp_path / "phase-5").mkdir()
+    (tmp_path / "phase-3" / "behaviour.json").write_text(json.dumps(
+        [{"name": "on", "switch": "on", "expect_led": "on"}, {"name": "off", "switch": "off", "expect_led": "off"}]))
+    d = tmp_path / "phase-5"
+    for f in ["x.kicad_sch", "schematic.pdf"]:
+        (d / f).write_text("x")
+    (d / "bom.json").write_text(json.dumps([{"partId": "led-xpl-hi", "qty": 1}]))
+    (d / "netlist.txt").write_text(NETLIST)
+    assert gates.gate_electrical(tmp_path, {"errors": []})[0]
+    reversed_led = NETLIST.replace("/LED+: D1/2, U1/3", "/LED+: D1/1, U1/3").replace("/LED-: D1/1, U1/4", "/LED-: D1/2, U1/4")
+    (d / "netlist.txt").write_text(reversed_led)
+    ok, out, _ = gates.gate_electrical(tmp_path, {"errors": []})
+    assert not ok and "LED expected on, simulated off" in out

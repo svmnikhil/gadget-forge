@@ -32,9 +32,21 @@ def _role_prompt(name, ctx):
             f"Attempt {ctx['attempt']}. Lessons recalled from earlier failed gates:\n{lessons}\n")
 
 
+class Scenario(BaseModel):
+    name: str = Field(description="short name, e.g. 'switch on' or 'dark room'")
+    switch: str | None = Field(None, description="'on' or 'off' if the gadget has a power switch, else null")
+    light: str | None = Field(None, description="'dark' or 'bright' if it senses ambient light, else null")
+    knob: float | None = Field(None, description="0.0 to 1.0 if it has a dimmer knob, else null")
+    expect_led: str = Field(description="'on' or 'off': what the light must do in this situation")
+
+
 class PhysicsFiles(BaseModel):
     calcs_py: str = Field(description="Standalone Python, stdlib only. Its LAST printed line must be "
                           "JSON with numeric keys led_current_a, power_w, runtime_h, junction_temp_c.")
+    behaviour: list[Scenario] = Field(description="2 to 4 acceptance scenarios taken from the idea: the situations "
+                                      "the gadget will be in and whether its light must be on or off in each. "
+                                      "Include at least one 'on' and one 'off'. The circuit will be simulated "
+                                      "against these.")
     assumptions_md: str = Field(description="Markdown stating the LED, battery and efficiency. It MUST end "
                                 "with the line 'Results: led_current_a = X A, runtime_h = Y h' where X and Y "
                                 "are exactly the numbers the script prints (work them out by hand first; the "
@@ -49,6 +61,8 @@ def physics(ctx):
     ctx["record"]("write", "phase-3/calcs.py")
     (d / "assumptions.md").write_text(out.assumptions_md)
     ctx["record"]("write", "phase-3/assumptions.md")
+    (d / "behaviour.json").write_text(json.dumps([b.model_dump(exclude_none=True) for b in out.behaviour], indent=1))
+    ctx["record"]("write", "phase-3/behaviour.json", result="; ".join(f"{b.name}: LED {b.expect_led}" for b in out.behaviour))
     return None
 
 
@@ -125,8 +139,10 @@ async def _electrical(ctx):
 
         await call("create_schematic", {"name": "design", "path": str(d)})
         tools = [t for n, t in all_tools.items() if n in gate["allowed_tools"] and n != "create_schematic"]
-        parts = [{k: p[k] for k in ("partId", "name", "kicadSymbol", "kicadFootprint")}
+        parts = [{k: p[k] for k in ("partId", "name", "kicadSymbol", "kicadFootprint", "pins") if k in p}
                  for p in load_catalogue().values() if p["v1Allowed"]]
+        beh_file = Path(ctx["design_dir"]) / "phase-3" / "behaviour.json"
+        behaviour = beh_file.read_text() if beh_file.exists() else "[]"
         task = (_role_prompt("Electrical", ctx) +
                 f"\nThe empty schematic already exists at: {sch}\n"
                 f"Use ONLY these parts (symbol = kicadSymbol, footprint = kicadFootprint):\n{json.dumps(parts)}\n"
@@ -134,7 +150,12 @@ async def _electrical(ctx):
                 "reference, value, footprint, a position on a 2.54 mm grid about 25 mm apart, and a "
                 "nets map {pinNumber: netName} so that EVERY pin of every component is on a named net "
                 "(use list_symbol_pins first if unsure of pin numbers). Use plain net labels such as "
-                "BAT+, GND, SW_OUT, LED+; do not add power symbols. Then call run_erc and fix any "
+                "BAT+, GND, SW_OUT, LED+; do not add power symbols. Name the return net GND. Respect the "
+                "pin roles listed under 'pins' for each part, and give every resistor its resistance as its "
+                "value (e.g. 10k). After you finish, code will SIMULATE your circuit in each of these "
+                f"situations and check whether the LED is lit:\n{behaviour}\n"
+                "Work the voltages out before you wire: for a light sensor driving a transistor, the base "
+                "must rise above 0.7 V only in the situation where the LED must be on. Then call run_erc and fix any "
                 "[error] items. When ERC shows 0 errors, reply with ONLY a JSON list of BOM lines, "
                 'e.g. [{"partId": "led-xpl-hi", "qty": 1}].')
         agent = create_react_agent(_model(), tools)

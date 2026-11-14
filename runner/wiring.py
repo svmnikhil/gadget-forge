@@ -30,35 +30,79 @@ def parse_pins(text):
             for m in re.findall(r"Pin (\S+) \(.*?\): x=(-?[\d.]+), y=(-?[\d.]+)", text)}
 
 
+def _on_segment(pt, a, b, eps=0.05):
+    (x, y), (x1, y1), (x2, y2) = pt, a, b
+    if abs(x1 - x2) < eps:
+        return abs(x - x1) < eps and min(y1, y2) - eps <= y <= max(y1, y2) + eps
+    if abs(y1 - y2) < eps:
+        return abs(y - y1) < eps and min(x1, x2) - eps <= x <= max(x1, x2) + eps
+    return False
+
+
+def _clean(path):
+    out = [path[0]]
+    for pt in path[1:]:
+        if abs(pt[0] - out[-1][0]) > 1e-6 or abs(pt[1] - out[-1][1]) > 1e-6:
+            out.append(pt)
+    return [[round(x, 2), round(y, 2)] for x, y in out]
+
+
 def plan_wires(nets, locs):
-    """locs: {ref: {pin: (x, y)}}. Returns a list of waypoint lists.
-    Neighbouring pins get a direct (or one-jog) wire; anything further goes via a rail below."""
-    allpins = [(x, y, ref) for ref, pins in locs.items() for (x, y) in pins.values()]
-    floor = max(y for _, y, _ in allpins) + 3 * GRID
+    """locs: {ref: {pin: (x, y)}}. Returns (wires, skipped).
+    Every net becomes a chain of pin-to-pin wires. A wire is accepted only if none of its segments
+    touches a pin of another net or a corner of another net's wire, so it cannot create a short."""
+    pin_net = {(r, p): name for name, pins in nets.items() for r, p in pins}
+    allpins = [(x, y, ref, pin) for ref, pins in locs.items() for pin, (x, y) in pins.items()]
     centre = {ref: sum(x for x, _ in pins.values()) / len(pins) for ref, pins in locs.items()}
-    wires, rail, jog = [], 0, {}
+    floor = max(y for _, y, _, _ in allpins) + 3 * GRID
+    accepted, rails, skipped = [], 0, 0          # accepted: (net, path)
+
+    def ok(net, path):
+        segs = list(zip(path, path[1:]))
+        for x, y, ref, pin in allpins:
+            if pin_net.get((ref, pin)) == net:
+                continue
+            if any(_on_segment((x, y), a, b) for a, b in segs):
+                return False
+        for other, opath in accepted:
+            if other == net:
+                continue
+            osegs = list(zip(opath, opath[1:]))
+            if any(_on_segment(c, a, b) for c in opath for a, b in segs):
+                return False
+            if any(_on_segment(c, a, b) for c in path for a, b in osegs):
+                return False
+        return True
+
     for name in sorted(nets):
         pts = sorted((locs[r][p] + (r,) for r, p in nets[name] if r in locs and p in locs[r]))
         for (ax, ay, ar), (bx, by, br) in zip(pts, pts[1:]):
-            between = [1 for x, y, ref in allpins if ax < x < bx and ref not in (ar, br)]
-            facing = ax >= centre[ar] and bx <= centre[br]     # each pin is reached from its open side
-            if facing and not between and bx - ax >= GRID:
-                if ay == by:
-                    wires.append([[ax, ay], [bx, by]])
-                else:
-                    mx = round(((ax + bx) / 2) / GRID) * GRID
-                    wires.append([[ax, ay], [mx, ay], [mx, by], [bx, by]])
-                continue
-            yr = floor + rail * GRID
-            rail += 1
-
-            def out(x, ref, other_x):          # step sideways off the pin before dropping to the rail
-                side = -1 if x < centre[ref] else 1 if x > centre[ref] else (1 if other_x > x else -1)
-                jog[(ref, side)] = jog.get((ref, side), 0) + 1
-                return x + side * GRID * jog[(ref, side)]
-            jx_a, jx_b = out(ax, ar, bx), out(bx, br, ax)
-            wires.append([[ax, ay], [jx_a, ay], [jx_a, yr], [jx_b, yr], [jx_b, by], [bx, by]])
-    return wires
+            cands = []
+            if ax >= centre[ar] and bx <= centre[br] and bx - ax >= GRID:          # pins face each other
+                mx = round(((ax + bx) / 2) / GRID) * GRID
+                cands.append([[ax, ay], [mx, ay], [mx, by], [bx, by]])
+            for k in range(1, 5):                                   # C-shape beside the two pins
+                for side in ((1, -1) if ax >= centre[ar] else (-1, 1)):
+                    j = (max(ax, bx) if side > 0 else min(ax, bx)) + side * GRID * k
+                    cands.append([[ax, ay], [j, ay], [j, by], [bx, by]])
+            sides_a = [1, -1] if ax >= centre[ar] else [-1, 1]
+            sides_b = [-1, 1] if bx <= centre[br] else [1, -1]
+            for k in range(1, 6):
+                for sa in sides_a:
+                    for sb in sides_b:
+                        ja, jb = ax + sa * GRID * k, bx + sb * GRID * k
+                        yr = floor + rails * GRID
+                        cands.append([[ax, ay], [ja, ay], [ja, yr], [jb, yr], [jb, by], [bx, by]])
+            for path in cands:
+                path = _clean(path)
+                if len(path) >= 2 and ok(name, path):
+                    accepted.append((name, path))
+                    if len(path) > 4:
+                        rails += 1
+                    break
+            else:
+                skipped += 1
+    return [p for _, p in accepted], skipped
 
 
 async def draw_wires(tool, sch_path, parse_erc):
@@ -75,7 +119,7 @@ async def draw_wires(tool, sch_path, parse_erc):
     if not nets or not locs:
         return "no wires drawn: netlist or pin locations unavailable"
     backup = sch_path.read_bytes()
-    wires = plan_wires(nets, locs)
+    wires, skipped = plan_wires(nets, locs)
     for w in wires:
         await tool("add_schematic_wire", {"schematicPath": str(sch_path), "waypoints": w})
     after = parse_netlist(await tool("generate_netlist", {"schematicPath": str(sch_path)}))
@@ -83,4 +127,5 @@ async def draw_wires(tool, sch_path, parse_erc):
     if connectivity(after) != connectivity(nets) or erc:
         sch_path.write_bytes(backup)
         return f"wires rolled back: they changed connectivity or ERC ({len(erc)} errors); labels kept"
-    return f"{len(wires)} wires drawn; netlist identical before and after"
+    return (f"{len(wires)} wires drawn; netlist identical before and after"
+            + (f" ({skipped} connection(s) left as labels)" if skipped else ""))

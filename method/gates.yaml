@@ -9,6 +9,7 @@ gates:
     steps:
       - {kind: write, label: "phase-3/calcs.py"}
       - {kind: write, label: "phase-3/assumptions.md"}
+      - {kind: write, label: "phase-3/behaviour.json"}
   - gateId: electrical_drc
     role: Electrical
     check: gate_electrical

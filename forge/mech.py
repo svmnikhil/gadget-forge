@@ -219,11 +219,17 @@ def check_general(p, bom, catalogue, t):
     for label, tris in all_solids:
         if not watertight(tris):
             problems.append(f"{label} is not a closed solid")
-    lo, hi = bbox(all_solids[0][1])
-    for label, tris in all_solids[1:]:
-        flo, fhi = bbox(tris)
-        if any(flo[i] > hi[i] + 1 or fhi[i] < lo[i] - 1 for i in range(3)):
-            problems.append(f"feature '{label}' floats away from the body")
+    boxes = [(label, *bbox(tris)) for label, tris in all_solids]
+    touch = lambda a, b: all(a[1][i] <= b[2][i] + 1 and b[1][i] <= a[2][i] + 1 for i in range(3))
+    joined, grew = {0}, True
+    while grew:                                            # flood from the body through touching solids
+        grew = False
+        for i in range(len(boxes)):
+            if i not in joined and any(touch(boxes[i], boxes[j]) for j in joined):
+                joined.add(i); grew = True
+    for i, (label, _, _) in enumerate(boxes):
+        if i not in joined:
+            problems.append(f"feature '{label}' is not attached to the body or to any attached feature")
     glo, ghi = bbox([t for _, ts in all_solids for t in ts])
     size = [round(ghi[i] - glo[i], 1) for i in range(3)]
     if max(size) > t["max_total_len_mm"]:
