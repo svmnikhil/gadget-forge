@@ -15,6 +15,15 @@ def _model():
     return init_chat_model(os.environ["MODEL"])
 
 
+def _trace(ctx, role):
+    """LangSmith labels: one named run per gate attempt, so attempt 1 and 2 sit side by side."""
+    return {"run_name": f"{role} · {ctx['gate']['gateId']} · attempt {ctx['attempt']}",
+            "tags": [role, ctx["gate"]["gateId"], f"attempt-{ctx['attempt']}",
+                     "recall" if ctx["recall"] else "no-recall"],
+            "metadata": {"gate": ctx["gate"]["gateId"], "attempt": ctx["attempt"],
+                         "recalled_lessons": len(ctx["recall"])}}
+
+
 def _role_prompt(name, ctx):
     lessons = "\n".join(f"- {t}" for t in ctx["recall"]) or "(none)"
     return (f"{(ROOT / 'roles' / f'{name}.md').read_text()}\n\nIdea: {ctx['prompt']}\n"
@@ -29,7 +38,7 @@ class PhysicsFiles(BaseModel):
 
 
 def physics(ctx):
-    out = _model().with_structured_output(PhysicsFiles).invoke(_role_prompt("Physics", ctx))
+    out = _model().with_structured_output(PhysicsFiles).invoke(_role_prompt("Physics", ctx), _trace(ctx, "Physics"))
     d = Path(ctx["design_dir"]) / "phase-3"
     d.mkdir(parents=True, exist_ok=True)
     (d / "calcs.py").write_text(out.calcs_py)
@@ -124,7 +133,8 @@ async def _electrical(ctx):
                 "[error] items. When ERC shows 0 errors, reply with ONLY a JSON list of BOM lines, "
                 'e.g. [{"partId": "led-xpl-hi", "qty": 1}].')
         agent = create_react_agent(_model(), tools)
-        result = await agent.ainvoke({"messages": [("user", task)]}, {"recursion_limit": 40})
+        result = await agent.ainvoke({"messages": [("user", task)]},
+                                      {"recursion_limit": 40, **_trace(ctx, "Electrical")})
         for m in result["messages"]:
             for tc in getattr(m, "tool_calls", None) or []:
                 ctx["record"]("tool_call", tc["name"], args=json.dumps(tc["args"])[:500])

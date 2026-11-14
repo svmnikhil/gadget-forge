@@ -15,7 +15,9 @@ from runner.roles import ROLES
 
 def thread(job, runner_id):
     # runner_id travels in config, not in checkpointed state: a different runner may resume the job
-    return {"configurable": {"thread_id": f"{job['_id']}:{job.get('run', 0)}", "runner_id": runner_id}}
+    return {"configurable": {"thread_id": f"{job['_id']}:{job.get('run', 0)}", "runner_id": runner_id},
+            "run_name": f"job {job['ideaSlug']} {job['_id']}", "tags": ["gadgetforge", job["ideaSlug"]],
+            "metadata": {"jobId": str(job["_id"]), "run": job.get("run", 0)}}
 
 
 def step(db, graph, runner_id):
