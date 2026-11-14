@@ -1,21 +1,143 @@
 <!DOCTYPE html>
-<!-- DEBUG PAGE ONLY. Replace with the existing Gadget Forge UI artifact, rewired to these routes. -->
-<html><head><meta charset="utf-8"><title>Gadget Forge runner (debug)</title>
-<style>body{font:15px system-ui;margin:24px;max-width:1000px}input{width:60%;padding:6px}button{padding:6px 12px}
-table{border-collapse:collapse;width:100%;margin-top:12px}td,th{border-bottom:1px solid #ccc;padding:4px 8px;text-align:left;font-size:13px}
-.pending{color:#888}.sent{color:#b36b00}.verified{color:#0a7a3d}.failed{color:#b00020}</style></head>
-<body><h2>Gadget Forge runner <small>(debug page)</small></h2>
-<input id="p" value="A simple flashlight with a toggle button to click ON/OFF. 500 lumens.">
-<button onclick="forge()">Forge</button> <button onclick="act('cancel')">Cancel</button>
-<button onclick="act('merge')">Merge</button> <button onclick="act('reverify')">Re-verify</button>
-<p id="s"></p><table id="t"></table>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GadgetForge</title>
+<style>
+:root{--bg:#f4f1ea;--card:#fffdf8;--ink:#1d1c1a;--mute:#6b675e;--line:#ddd7c9;--ok:#0d7a45;--okbg:#e2f3e8;
+--warn:#a35f00;--warnbg:#fbeed3;--bad:#b3261e;--badbg:#fbe4e1;--idle:#8a857a;--idlebg:#ece8de;--accent:#1f4fd8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:14px 28px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
+header h1{font-size:20px;margin:0;letter-spacing:-.3px}header h1 span{color:var(--accent)}
+header .tag{color:var(--mute);font-size:13px;flex:1}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;font-size:13px;font-weight:600;border:1px solid var(--line);background:var(--idlebg);color:var(--idle)}
+.pill i{width:9px;height:9px;border-radius:50%;background:currentColor;display:inline-block}
+.pill.alive{background:var(--okbg);color:var(--ok);border-color:#b9dfc7}.pill.alive i{animation:pulse 1.4s infinite}
+.pill.dead{background:var(--badbg);color:var(--bad);border-color:#f0bdb8}
+@keyframes pulse{50%{opacity:.35}}
+button{font:inherit;font-weight:600;border:1px solid var(--ink);background:var(--ink);color:#fff;padding:8px 16px;border-radius:8px;cursor:pointer}
+button:hover{opacity:.88}button:disabled{opacity:.35;cursor:default}
+button.ghost{background:transparent;color:var(--ink)}button.danger{background:var(--bad);border-color:var(--bad)}button.go{background:var(--ok);border-color:var(--ok)}
+main{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;padding:20px 28px;max-width:1500px;margin:0 auto}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:20px}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:0 0 10px;font-weight:700}
+textarea{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;resize:vertical;min-height:58px}
+.row{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}.row .sp{flex:1}
+.jobline{color:var(--mute);font-size:13px}.jobline b{color:var(--ink)}
+.gates{display:grid;grid-template-columns:1fr 22px 1fr 22px 1fr;align-items:stretch}
+.gate{border:1.5px solid var(--line);border-radius:10px;padding:12px;background:#fff;min-height:104px;transition:all .25s}
+.gate .n{font-weight:700}.gate .r{font-size:12px;color:var(--mute)}.gate .s{margin-top:8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.gate .e{font-size:12px;color:var(--mute);margin-top:4px;word-break:break-word}
+.gate.verified{border-color:var(--ok);background:var(--okbg)}.gate.verified .s{color:var(--ok)}
+.gate.running{border-color:var(--warn);background:var(--warnbg)}.gate.running .s{color:var(--warn)}
+.gate.failed{border-color:var(--bad);background:var(--badbg)}.gate.failed .s{color:var(--bad)}
+.gate.pending .s{color:var(--idle)}.arrow{display:flex;align-items:center;justify-content:center;color:var(--idle)}
+.banner{display:none;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:14px;font-weight:600}
+.banner.dead{display:block;background:var(--badbg);color:var(--bad);border:1px solid #f0bdb8}
+.banner.resumed{display:block;background:var(--okbg);color:var(--ok);border:1px solid #b9dfc7}
+table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;color:var(--mute);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.06em;padding:4px 8px;border-bottom:1px solid var(--line)}
+td{padding:5px 8px;border-bottom:1px solid #ece7db;vertical-align:top}td.m,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+tr.gh td{background:#f1ede3;font-weight:700;font-size:12px;letter-spacing:.03em}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+.chip.pending{background:var(--idlebg);color:var(--idle)}.chip.sent{background:var(--warnbg);color:var(--warn)}
+.chip.verified{background:var(--okbg);color:var(--ok)}.chip.failed{background:var(--badbg);color:var(--bad)}
+tr.dead td{color:#9a958a}tr.dead td.lbl{text-decoration:line-through}tr.dead .chip{background:#fff;border:1px dashed var(--warn);color:var(--warn)}
+.ev{color:var(--mute);max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sch{background:#fff;border:1px solid var(--line);border-radius:8px;min-height:230px;display:flex;align-items:center;justify-content:center;color:var(--idle);overflow:hidden}
+.sch img{width:100%;display:block}
+.log{background:#17181a;color:#d6d3cb;border-radius:8px;padding:10px 12px;height:250px;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
+.log .k{color:#ff8a80;font-weight:700}.log .g{color:#7ee2a8;font-weight:700}.log .r{color:#8ab4ff}.log .f{color:#ffb86b}
+.legend{font-size:12px;color:var(--mute);margin-top:8px}
+</style></head><body>
+<header>
+  <h1>Gadget<span>Forge</span></h1>
+  <div class="tag">Idea → gated design. Agents do the work; code and KiCad decide; MongoDB Atlas remembers.</div>
+  <span id="pill" class="pill"><i></i><span id="pilltxt">runner …</span></span>
+  <button id="killbtn" class="danger" onclick="runner('kill')">Kill runner (kill -9)</button>
+  <button id="startbtn" class="go" onclick="runner('start')" style="display:none">Restart runner</button>
+</header>
+<main>
+<section>
+  <div class="card">
+    <h2>Idea</h2>
+    <textarea id="prompt">A simple flashlight with a toggle button to click ON/OFF. 500 lumens.</textarea>
+    <div class="row"><button onclick="forge()">Forge</button>
+      <span class="jobline" id="jobline">No job yet.</span><span class="sp"></span>
+      <button class="ghost" id="cancelbtn" onclick="act('cancel')" disabled>Cancel</button>
+      <button class="go" id="mergebtn" onclick="act('merge')" disabled>Merge to main</button></div>
+  </div>
+  <div id="banner" class="banner"></div>
+  <div class="card"><h2>Gates — what must be proven</h2><div class="gates" id="gates"></div></div>
+  <div class="card"><h2>Action ledger — MongoDB Atlas</h2>
+    <table id="ledger"></table>
+    <div class="legend"><span class="chip pending">pending</span> planned ·
+      <span class="chip sent">sent</span> the agent did it, unproven ·
+      <span class="chip verified">verified</span> a code gate passed and a commit landed ·
+      <span class="chip" style="border:1px dashed var(--warn);color:var(--warn)">sent · never verified</span> work from a killed or failed attempt</div>
+  </div>
+</section>
+<section>
+  <div class="card"><h2>Verified schematic — KiCad</h2><div class="sch" id="sch">Appears when the Electrical gate verifies.</div>
+    <div class="row" id="schlinks" style="display:none"><a id="pdflink" target="_blank">Open PDF</a></div></div>
+  <div class="card"><h2>Bill of materials — off-the-shelf parts only</h2><table id="bom"><tr><td style="color:var(--idle)">Appears with the schematic.</td></tr></table></div>
+  <div class="card"><h2>Runner process — live output</h2><div class="log" id="log"></div></div>
+</section>
+</main>
 <script>
-let id=null;
-async function forge(){const r=await fetch('/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:p.value})});id=(await r.json()).jobId;load()}
-async function act(a){if(id){await fetch(`/jobs/${id}/${a}`,{method:'POST'});load()}}
-async function load(){if(!id)return;const d=await(await fetch('/jobs/'+id)).json();
- const g=d.job.gates;s.textContent=`job ${id} · ${d.job.status} · ${g.filter(x=>x.status=='verified').length}/${g.length} gates verified`;
- t.innerHTML='<tr><th>gate</th><th>kind</th><th>label</th><th>attempt</th><th>status</th><th>evidence</th></tr>'+d.actions.map(a=>
- `<tr><td>${a.gateId??''}</td><td>${a.kind}</td><td>${a.label}</td><td>${a.attempt}</td><td class="${a.status}">${a.status}</td><td>${(a.commitSha||a.output||a.inputHash||'').toString().slice(0,90)}</td></tr>`).join('')}
-try{new EventSource('/stream').onmessage=load}catch(e){} setInterval(load,2000);
+let jobId=null, after=0, shownFor=null, wasDead=false, resumedAt=0;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const GATE={physics_calcs:['Physics','Calcs pass tests + parity'],electrical_drc:['Electrical','KiCad rule check + V1 parts'],merge_review:['Merge review','Human approves to main']};
+async function post(u,b){return (await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null})).json()}
+async function forge(){const r=await post('/jobs',{prompt:$('prompt').value});jobId=r.jobId;shownFor=null;resetDesign();tick()}
+async function act(a){if(jobId){await post(`/jobs/${jobId}/${a}`);tick()}}
+async function runner(a){await post('/runner/'+a);tick()}
+function resetDesign(){$('sch').textContent='Appears when the Electrical gate verifies.';$('schlinks').style.display='none';$('bom').innerHTML='<tr><td style="color:var(--idle)">Appears with the schematic.</td></tr>'}
+function gateEvidence(g,actions){const row=actions.filter(a=>a.gateId===g.gateId&&a.kind==='gate').pop();if(!row||!row.output)return '';
+  if(g.gateId==='physics_calcs'&&row.passed){try{const o=JSON.parse(row.output.replace(/^ok /,''));return `${o.led_current_a} A · ${o.runtime_h} h runtime · ${o.junction_temp_c} °C junction`}catch(e){}}
+  return row.output.slice(0,110)}
+function render(s){
+  const r=s.runner, pill=$('pill');
+  if(!r.supervised){pill.className='pill';$('pilltxt').textContent='runner: external';$('killbtn').style.display='none';$('startbtn').style.display='none'}
+  else{pill.className='pill '+(r.alive?'alive':'dead');$('pilltxt').textContent=r.alive?`runner alive · pid ${r.pid}`:'runner DEAD';
+    $('killbtn').style.display=r.alive?'':'none';$('startbtn').style.display=r.alive?'none':''}
+  for(const l of s.log){after=Math.max(after,l.seq);const d=document.createElement('div');d.textContent=l.text;
+    d.className=/SIGKILL|exited/.test(l.text)?'k':/VERIFIED|resum|started/.test(l.text)?'g':/\[role\]|\[kicad\]|\[agent\]/.test(l.text)?'r':/FAILED/.test(l.text)?'f':'';
+    $('log').appendChild(d);$('log').scrollTop=1e9}
+  const j=s.job, A=s.actions||[];
+  if(!j){return}
+  if(!jobId)jobId=j._id;
+  const ver=j.gates.filter(g=>g.status==='verified').length;
+  $('jobline').innerHTML=`Job <b class="mono">${esc(j._id.slice(-8))}</b> · <b>${esc(j.status.replace('_',' '))}</b> · ${ver}/${j.gates.length} gates verified · branch <span class="mono">${esc(j.branch||'')}</span>`;
+  $('cancelbtn').disabled=!['queued','running'].includes(j.status);$('mergebtn').disabled=j.status!=='awaiting_merge';
+  $('gates').innerHTML=j.gates.map((g,i)=>{const [n,d]=GATE[g.gateId]||[g.gateId,''];const st=(g.gateId==='merge_review'&&j.status==='awaiting_merge')?'running':g.status;
+    const lab=st==='running'?(g.gateId==='merge_review'?'waiting for you':'in progress'):st;
+    return `<div class="gate ${st}"><div class="n">${esc(n)}</div><div class="r">${esc(d)}</div><div class="s">${esc(lab)}</div><div class="e">${esc(gateEvidence(g,A))}</div></div>`+(i<j.gates.length-1?'<div class="arrow">→</div>':'')}).join('');
+  const dead=A.filter(a=>a.superseded&&a.status==='sent').length;
+  const b=$('banner');
+  if(r.supervised&&!r.alive){wasDead=true;b.className='banner dead';
+    b.textContent=`Runner process is dead. Nothing is lost: the job, its checkpoint and ${A.filter(a=>a.status==='verified').length} verified ledger rows are in Atlas. Restart the runner to resume.`}
+  else if(wasDead&&r.alive){wasDead=false;resumedAt=Date.now();}
+  if(r.alive&&resumedAt){b.className='banner resumed';
+    b.textContent=`New runner (pid ${r.pid}) resumed the job from its Atlas checkpoint. Verified gates were not re-run`+(dead?`; ${dead} row(s) from the killed attempt stay "sent, never verified".`:'.')}
+  else if(r.alive||!r.supervised){b.className='banner'}
+  let h='<tr><th>Kind</th><th>Action</th><th>Try</th><th>Status</th><th>Evidence</th></tr>',last=null;
+  for(const a of A){const gk=a.gateId||'job';if(gk!==last){last=gk;h+=`<tr class="gh"><td colspan="5">${esc((GATE[gk]||['Job setup'])[0])}</td></tr>`}
+    const isDead=a.superseded&&a.status==='sent';const ev=a.commitSha?('commit '+a.commitSha.slice(0,10)):(a.output||a.result||'');
+    h+=`<tr class="${isDead?'dead':''}"><td>${esc(a.kind)}</td><td class="m lbl">${esc(a.label)}</td><td>${a.attempt||1}</td><td><span class="chip ${esc(a.status)}">${isDead?'sent · never verified':esc(a.status)}</span></td><td class="m ev" title="${esc(ev)}">${esc(ev)}</td></tr>`}
+  $('ledger').innerHTML=h;
+  const eg=j.gates.find(g=>g.gateId==='electrical_drc');
+  const committed=A.some(a=>a.gateId==='electrical_drc'&&a.kind==='commit'&&a.status==='verified');
+  if(eg&&eg.status==='verified'&&committed&&shownFor!==j._id){shownFor=j._id;showDesign(j._id)}
+  if(shownFor&&shownFor!==j._id){shownFor=null;resetDesign()}
+}
+async function showDesign(id){
+  const img=new Image();img.onload=()=>{$('sch').innerHTML='';$('sch').appendChild(img)};
+  img.onerror=()=>{$('sch').innerHTML=`<iframe src="/jobs/${id}/schematic.pdf#toolbar=0" style="width:100%;height:420px;border:0"></iframe>`};
+  img.src=`/jobs/${id}/schematic.svg?t=${Date.now()}`;
+  $('pdflink').href=`/jobs/${id}/schematic.pdf`;$('schlinks').style.display='';
+  try{const b=await (await fetch(`/jobs/${id}/bom`)).json();
+    $('bom').innerHTML='<tr><th>Part</th><th>Vendor</th><th>Qty</th><th style="text-align:right">Cost (qty 1)</th></tr>'+b.lines.map(l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.vendor)}</td><td>${l.qty}</td><td style="text-align:right" class="m">$${l.cost.toFixed(2)}</td></tr>`).join('')+`<tr><td colspan="3"><b>Total</b></td><td style="text-align:right" class="m"><b>$${b.total.toFixed(2)}</b></td></tr>`}catch(e){}
+}
+async function tick(){try{const s=await (await fetch(`/state?after=${after}`+(jobId?`&job=${jobId}`:''))).json();render(s)}catch(e){}}
+tick();setInterval(tick,1000);
 </script></body></html>

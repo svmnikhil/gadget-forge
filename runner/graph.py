@@ -1,6 +1,7 @@
 """The headless runner as a LangGraph StateGraph.
 pick_job -> load_context -> role_agent -> run_gate -> commit -> (loop) ... -> await_merge
 A checkpoint is written after every node; thread_id = "<jobId>:<run>"."""
+import uuid
 from typing import Optional, TypedDict
 
 from bson import ObjectId
@@ -21,6 +22,7 @@ class State(TypedDict, total=False):
     sys_hashes: dict
     drc: Optional[dict]
     role_error: Optional[str]
+    exec_id: str
     route: str          # work | merge | halt
     halt_reason: str
 
@@ -72,8 +74,12 @@ def build_graph(db, roles, checkpointer):
         job = job_of(state)
         gate = job["gates"][state["gate_idx"]]
 
+        exec_id = uuid.uuid4().hex[:8]      # new on every (re)execution, including after a crash
+        ledger.begin_execution(db, job["_id"], gate["gateId"], exec_id)
+
         def record(kind, label, **extra):   # every write / tool call: ledger row + lease renewal
-            ledger.record_sent(db, job["_id"], gate["gateId"], kind, label, state["attempt"], **extra)
+            ledger.record_sent(db, job["_id"], gate["gateId"], kind, label, state["attempt"],
+                               exec_id, **extra)
             ledger.renew(db, job["_id"], config["configurable"]["runner_id"])
 
         print(f"[role] {gate['role']} working on {gate['gateId']} (attempt {state['attempt']})", flush=True)
@@ -81,12 +87,13 @@ def build_graph(db, roles, checkpointer):
                "recall": state.get("recall", []), "record": record,
                "design_dir": gitops.design_dir(job["createdBy"], job["ideaSlug"])}
         try:
-            return {"drc": roles[gate["role"]](ctx), "role_error": None}
+            return {"drc": roles[gate["role"]](ctx), "role_error": None, "exec_id": exec_id}
         except Exception as e:      # the gate will record the failure; the runner stays alive
             root = e
             while getattr(root, "exceptions", None):
                 root = root.exceptions[0]
-            return {"drc": None, "role_error": f"{gate['role']} role crashed: {type(root).__name__}: {root}"[:600]}
+            return {"drc": None, "exec_id": exec_id,
+                    "role_error": f"{gate['role']} role crashed: {type(root).__name__}: {root}"[:600]}
 
     def run_gate(state):
         job = job_of(state)
@@ -101,7 +108,8 @@ def build_graph(db, roles, checkpointer):
         print(f"[gate] {gate['gateId']} attempt {state['attempt']}: "
               f"{'VERIFIED' if passed else 'FAILED'} - {output[:200]}", flush=True)
         ledger.record_gate(db, job["_id"], gate["gateId"], gate["check"], state["attempt"], passed,
-                           hashes.input_hash(paths), state["sys_hashes"], output)
+                           hashes.input_hash(paths), state["sys_hashes"], output,
+                           state.get("exec_id"))
         if not passed:
             learnings.write_learning(db, job["createdBy"], job["ideaSlug"], gate["gateId"], output)
         return {"route": "commit" if passed else "retry"}

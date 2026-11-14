@@ -86,16 +86,25 @@ def set_gate_status(db, job_id, gate_id, status):
 
 
 # ---- ledger -----------------------------------------------------------------------------------
-def record_sent(db, job_id, gate_id, kind, label, attempt=1, **extra):
+def begin_execution(db, job_id, gate_id, exec_id):
+    """A role is about to (re)do a gate's work. Anything an earlier execution sent but never got
+    verified (a crashed runner, a failed attempt) is marked superseded and stays 'sent' forever."""
+    db.actions.update_many({"jobId": job_id, "gateId": gate_id, "status": "sent",
+                            "execId": {"$ne": exec_id}}, {"$set": {"superseded": True}})
+
+
+def record_sent(db, job_id, gate_id, kind, label, attempt=1, exec_id=None, **extra):
     """Flip the planned pending row if there is one; otherwise append an unplanned row."""
     q = {"jobId": job_id, "gateId": gate_id, "kind": kind, "label": label, "status": "pending"}
-    upd = {"$set": {"status": "sent", "attempt": attempt, "ts": now(), **extra}}
-    if attempt == 1 and db.actions.update_one(q, upd).modified_count:
+    upd = {"$set": {"status": "sent", "attempt": attempt, "execId": exec_id, "ts": now(), **extra}}
+    if db.actions.update_one(q, upd).modified_count:
         return
-    db.actions.insert_one(_row(job_id, gate_id, kind, label, status="sent", attempt=attempt, **extra))
+    db.actions.insert_one(_row(job_id, gate_id, kind, label, status="sent", attempt=attempt,
+                               execId=exec_id, **extra))
 
 
-def record_gate(db, job_id, gate_id, check, attempt, passed, input_hash, system_hashes, output):
+def record_gate(db, job_id, gate_id, check, attempt, passed, input_hash, system_hashes, output,
+                exec_id=None):
     doc = {"status": "verified" if passed else "failed", "passed": passed, "inputHash": input_hash,
            "systemHashes": system_hashes, "output": output, "attempt": attempt, "ts": now()}
     q = {"jobId": job_id, "gateId": gate_id, "kind": "gate", "status": "pending"}
@@ -103,7 +112,7 @@ def record_gate(db, job_id, gate_id, check, attempt, passed, input_hash, system_
         db.actions.insert_one({**_row(job_id, gate_id, "gate", check), **doc})
     if passed:  # the gate verdict is what turns sent into verified
         db.actions.update_many({"jobId": job_id, "gateId": gate_id, "status": "sent",
-                                "attempt": attempt},
+                                "execId": exec_id},
                                {"$set": {"status": "verified", "evidence": input_hash}})
     set_gate_status(db, job_id, gate_id, "verified" if passed else "failed")
 

@@ -14,7 +14,14 @@ MongoDB Atlas holds the queue, the ledger, the checkpoints and the experience me
 | Past experience | Gate failures are embedded into `learnings`; recalled by vector search + rerank on retry. | `forge/learnings.py` |
 | Stop mid-run | `POST /jobs/{id}/cancel`; checked before every gate. | `api/app.py` |
 
-## Run
+## Run (one command, one URL)
+```
+python -m gadgetforge      # API + supervised runner; opens http://localhost:8000
+```
+The page has Forge, Cancel, Merge, and a **Kill runner** button that sends a real SIGKILL to the
+runner process; **Restart runner** starts a new one, which resumes the job from its Atlas checkpoint.
+
+## Run the pieces separately
 ```
 pip install -r requirements.txt
 cp .env.example .env

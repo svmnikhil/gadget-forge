@@ -27,6 +27,7 @@ def fake_physics(ctx):
 def make_electrical(crash_on_attempt=None):
     def fake_electrical(ctx):
         if ctx["attempt"] == crash_on_attempt:
+            ctx["record"]("tool_call", "create_schematic")        # work was sent, then the process died
             raise KeyboardInterrupt("simulated kill -9")
         d = Path(ctx["design_dir"]) / "phase-5"
         d.mkdir(parents=True, exist_ok=True)
@@ -104,6 +105,10 @@ def test_crash_mid_electrical_resumes_without_replaying_physics(env):
     job = db.jobs.find_one({"_id": job_id})
     assert job["status"] == "awaiting_merge" and job["runnerId"] == "R2"
     assert calls == ["physics"]                                                        # Physics ran once only
+    dead = list(db.actions.find({"jobId": job_id, "superseded": True}))
+    assert dead and all(d["status"] == "sent" for d in dead)                          # sent, never verified
+    assert sum(d["label"] == "create_schematic" for d in dead) == 2                   # the crash + failed try
+    assert db.actions.count_documents({"jobId": job_id, "label": "create_schematic", "status": "verified"}) == 1
 
 
 def test_reverify_reruns_only_gates_whose_system_changed(env, monkeypatch):

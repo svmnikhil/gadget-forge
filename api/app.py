@@ -4,18 +4,21 @@ import json
 import os
 import re
 import signal
+import subprocess
 from pathlib import Path
 
 from bson import ObjectId
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from pymongo import MongoClient
 
 import forge
-from forge import ledger
+from api.supervisor import supervisor
+from forge import gitops, ledger
+from forge.plan import load_catalogue
 
 forge.require_config()
 app = FastAPI(title="Gadget Forge runner API")
@@ -86,6 +89,77 @@ def reverify(job_id: str):
                        {"$inc": {"run": 1}})
 
 
+# ---- runner supervision (active when started with `python -m gadgetforge`) ----------------------
+@app.on_event("startup")
+def _start_runner():
+    if os.environ.get("GF_SUPERVISE") == "1":
+        supervisor.start()
+
+
+@app.on_event("shutdown")
+def _stop_runner():
+    supervisor.kill()
+
+
+@app.post("/runner/kill")
+def runner_kill():
+    return {"killed": supervisor.kill(), **supervisor.status()}
+
+
+@app.post("/runner/start")
+def runner_start():
+    return {"started": supervisor.start(), **supervisor.status()}
+
+
+@app.get("/state")
+def state(job: str | None = None, after: int = 0):
+    """Everything the page needs in one poll: job, ledger, runner status, new runner log lines."""
+    out = {"runner": supervisor.status() if os.environ.get("GF_SUPERVISE") == "1"
+           else {"supervised": False, "alive": None},
+           "log": supervisor.tail(after), "job": None, "actions": []}
+    j = (db().jobs.find_one({"_id": ObjectId(job)}) if job
+         else db().jobs.find_one(sort=[("createdAt", -1)]))
+    if j:
+        out["job"] = j
+        out["actions"] = list(db().actions.find({"jobId": j["_id"]}).sort("ts", 1))
+    return _j(out)
+
+
+def _design_file(job_id, rel):
+    """Read a design file from the job's branch (or main once merged): only committed, gate-verified
+    content is ever shown."""
+    job = db().jobs.find_one({"_id": ObjectId(job_id)})
+    if not job:
+        raise HTTPException(404)
+    path = f"ideas/{job['createdBy']}/{job['ideaSlug']}/{rel}"
+    r = subprocess.run(["git", "show", f"{job['branch']}:{path}"], cwd=gitops.repo(), capture_output=True)
+    if r.returncode != 0:
+        raise HTTPException(404, "not committed yet")
+    return r.stdout
+
+
+@app.get("/jobs/{job_id}/schematic.svg")
+def schematic_svg(job_id: str):
+    return Response(_design_file(job_id, "phase-5/schematic.svg"), media_type="image/svg+xml")
+
+
+@app.get("/jobs/{job_id}/schematic.pdf")
+def schematic_pdf(job_id: str):
+    return Response(_design_file(job_id, "phase-5/schematic.pdf"), media_type="application/pdf")
+
+
+@app.get("/jobs/{job_id}/bom")
+def bom(job_id: str):
+    cat = load_catalogue()
+    lines = []
+    for line in json.loads(_design_file(job_id, "phase-5/bom.json")):
+        part = cat.get(line.get("partId"), {})
+        qty = line.get("qty", 1)
+        lines.append({"partId": line.get("partId"), "name": part.get("name", "?"), "qty": qty,
+                      "vendor": part.get("vendor", ""), "cost": round(part.get("unitCost1", 0) * qty, 2)})
+    return {"lines": lines, "total": round(sum(x["cost"] for x in lines), 2)}
+
+
 @app.get("/ideas")
 def ideas():
     return _j(list(db().ideas.find()))
@@ -108,7 +182,10 @@ def _stop_streams_on_ctrl_c():
                 previous(signum, frame)
         signal.signal(sig, handler)
     for sig in (signal.SIGINT, signal.SIGTERM):
-        chain(sig)
+        try:
+            chain(sig)
+        except ValueError:      # not the main thread (e.g. under a test client)
+            pass
 
 
 @app.get("/stream")

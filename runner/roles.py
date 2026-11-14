@@ -106,7 +106,7 @@ async def _electrical(ctx):
     d = Path(ctx["design_dir"]) / "phase-5"
     d.mkdir(parents=True, exist_ok=True)
     sch = d / "design.kicad_sch"
-    for stale in [sch, d / "schematic.pdf", d / "bom.json"]:
+    for stale in [sch, d / "schematic.pdf", d / "schematic.svg", d / "bom.json"]:
         stale.unlink(missing_ok=True)
 
     async with client.session("kicad") as session:          # one server process for the whole attempt
@@ -134,12 +134,18 @@ async def _electrical(ctx):
                 "[error] items. When ERC shows 0 errors, reply with ONLY a JSON list of BOM lines, "
                 'e.g. [{"partId": "led-xpl-hi", "qty": 1}].')
         agent = create_react_agent(_model(), tools)
-        result = await agent.ainvoke({"messages": [("user", task)]},
-                                      {"recursion_limit": 40, **_trace(ctx, "Electrical")})
-        for m in result["messages"]:
-            for tc in getattr(m, "tool_calls", None) or []:
-                ctx["record"]("tool_call", tc["name"], args=json.dumps(tc["args"])[:500])
-                print(f"  [agent] {tc['name']}", flush=True)
+        last_ai = None
+        async for update in agent.astream({"messages": [("user", task)]},
+                                          {"recursion_limit": 40, **_trace(ctx, "Electrical")},
+                                          stream_mode="updates"):
+            for node_out in update.values():
+                for m in (node_out or {}).get("messages", []):
+                    for tc in getattr(m, "tool_calls", None) or []:      # ledger row as it happens
+                        ctx["record"]("tool_call", tc["name"], args=json.dumps(tc["args"])[:500])
+                        print(f"  [agent] {tc['name']}", flush=True)
+                    if getattr(m, "type", "") == "ai":
+                        last_ai = m
+        result = {"messages": [last_ai]}
         try:
             text = _text(result["messages"][-1].content)
             bom = json.loads(text[text.index("["): text.rindex("]") + 1])
@@ -150,6 +156,11 @@ async def _electrical(ctx):
         # Read-back by the runner, not the agent: this is what the gate trusts.
         erc = await call("run_erc", {"schematicPath": str(sch)})
         await call("export_schematic_pdf", {"schematicPath": str(sch), "outputPath": str(d / "schematic.pdf")})
+        try:                                                 # SVG is only for the web page
+            await all_tools["export_schematic_svg"].ainvoke(
+                {"schematicPath": str(sch), "outputPath": str(d / "schematic.svg")})
+        except Exception:
+            pass
         return {"errors": parse_erc(erc)}
 
 
