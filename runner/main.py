@@ -2,6 +2,7 @@
 import os
 import socket
 import time
+from datetime import timedelta
 
 from langgraph.checkpoint.mongodb import MongoDBSaver
 from langgraph.types import Command
@@ -31,6 +32,7 @@ def step(db, graph, runner_id):
         return False
     cfg = thread(job, runner_id)
     if graph.get_state(cfg).next:      # a checkpoint exists mid-run: continue, don't replay
+        print(f"[resume] job {job['_id']} from checkpoint at: {', '.join(graph.get_state(cfg).next)}", flush=True)
         graph.invoke(None, cfg)
     else:
         graph.invoke({"job_id": str(job["_id"])}, cfg)
@@ -43,6 +45,12 @@ def main():
     db = client[os.environ.get("MONGODB_DB", "forge")]
     graph = build_graph(db, ROLES, MongoDBSaver(client, db_name=db.name))
     runner_id = f"{socket.gethostname()}-{os.getpid()}"
+    # A previous runner on this machine is dead if we are starting: release its leases now
+    # instead of waiting for them to time out. (Other machines' leases still expire normally.)
+    freed = db.jobs.update_many({"status": "running", "runnerId": {"$regex": f"^{socket.gethostname()}-"}},
+                                {"$set": {"leaseUntil": ledger.now() - timedelta(seconds=1)}}).modified_count
+    if freed:
+        print(f"resuming {freed} job(s) left running by a previous runner on this machine")
     print("runner", runner_id, "waiting for jobs")
     while True:
         if not step(db, graph, runner_id):
