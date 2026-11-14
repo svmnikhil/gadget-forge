@@ -198,7 +198,12 @@ def mechanical(ctx):
             f"which zone they sit in):\n{json.dumps(need['parts'])}\nRules the gate will check: {json.dumps(t)}. "
             "Inner diameter = outer diameter - 2 x wall. Body inner length = body length - wall and must "
             "fit the summed body part lengths plus the body margin; the head must fit its parts plus the "
-            "head margin. Keep it compact.")
+            "head margin. Keep it compact.\n"
+            f"Minimums computed from the parts, for the wall thickness w you choose: "
+            f"body_outer_d >= {need['body_d'] + t['clearance_mm']:.1f} + 2w; "
+            f"head_outer_d >= {need['head_d'] + t['clearance_mm']:.1f} + 2w; "
+            f"body_len >= {need['body_l'] + t['body_margin_mm']:.1f} + w; "
+            f"head_len >= {need['head_l'] + t['head_margin_mm']:.1f}. Add about 1 mm of slack to each.")
     out = _model().with_structured_output(Enclosure).invoke(task, _trace(ctx, "Mechanical"))
     out_dir = d / "phase-6"
     out_dir.mkdir(parents=True, exist_ok=True)

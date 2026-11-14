@@ -69,6 +69,10 @@ def build_graph(db, roles, checkpointer):
             ledger.set_gate_status(db, jid, gate["gateId"], "running")
             recalled = learnings.recall(db, job["createdBy"], gate["gateId"],
                                         f"{gate['gateId']}: {job['prompt']}")
+            last_fail = db.actions.find_one({"jobId": jid, "gateId": gate["gateId"], "kind": "gate",
+                                             "passed": False}, sort=[("ts", -1)])
+            if last_fail and last_fail.get("output"):       # the ledger itself is the first memory
+                recalled = [f"Your previous attempt at this gate FAILED the check: {last_fail['output']}"] + recalled
             return {"gate_idx": idx, "attempt": attempt, "recall": recalled, "sys_hashes": sysh,
                     "route": "work", "drc": None}
 
