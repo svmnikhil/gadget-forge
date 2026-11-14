@@ -44,35 +44,40 @@ def gate_physics(design_dir):
     return (not problems), ("; ".join(problems) or f"ok {json.dumps(r)}"), paths
 
 
-def gate_electrical(design_dir, drc):
-    """drc = {'errors': [...]} read back from KiCad after the agent's tool calls."""
+def gate_electrical(design_dir, rules):
+    """rules = {'errors': [...]} read back from KiCad (ERC, plus DRC if a board exists) by the
+    runner itself after the agent's tool calls. A tool call is only *sent*; this is the proof."""
     t = _thresholds("electrical_drc")
     d = Path(design_dir) / "phase-5"
     cat = load_catalogue()
     problems = []
-    errors = drc.get("errors", ["DRC was not run"]) if drc else ["DRC was not run"]
-    if len(errors) > t["max_drc_errors"]:
-        problems.append(f"{len(errors)} DRC errors: " + "; ".join(map(str, errors[:5])))
+    errors = rules.get("errors", ["rule check was not run"]) if rules else ["rule check was not run"]
+    if len(errors) > t["max_rule_errors"]:
+        problems.append(f"{len(errors)} rule errors: " + "; ".join(map(str, errors[:5])))
     if not list(d.glob("*.kicad_sch")):
         problems.append("no schematic on disk")
     if not list(d.glob("**/*.pdf")):
         problems.append("schematic PDF export missing")
-    if not (list(d.glob("**/*.gbr")) + list(d.glob("**/*.gtl"))):
-        problems.append("Gerber export missing")
     bom_file = d / "bom.json"
     if not bom_file.exists():
         problems.append("bom.json missing")
     else:
         cost = 0.0
-        for line in json.loads(bom_file.read_text()):
-            part = cat.get(line["partId"])
+        try:
+            lines = json.loads(bom_file.read_text())
+        except Exception:
+            lines, _ = [], problems.append("bom.json is not valid JSON")
+        for line in lines:
+            part = cat.get(line.get("partId"))
             if part is None:
-                problems.append(f"{line['partId']} not in catalogue")
+                problems.append(f"{line.get('partId')} not in catalogue")
             elif not part["v1Allowed"]:
                 problems.append(f"{line['partId']} violates the V1 rule")
             else:
                 cost += part["unitCost1"] * line.get("qty", 1)
+        if not lines:
+            problems.append("BOM is empty")
         if cost > t["max_cost_qty1"]:
             problems.append(f"BOM cost {cost:.2f} > {t['max_cost_qty1']}")
     paths = [p for p in d.rglob("*") if p.is_file() and p.suffix in (".kicad_sch", ".kicad_pcb", ".json")]
-    return (not problems), ("; ".join(problems) or "ok: DRC clean, exports present, BOM within V1"), paths
+    return (not problems), ("; ".join(problems) or "ok: rule check clean, PDF exported, BOM within V1"), paths

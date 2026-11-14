@@ -32,7 +32,7 @@ def make_electrical(crash_on_attempt=None):
         d.mkdir(parents=True, exist_ok=True)
         for f in ["flashlight.kicad_sch", "flashlight.kicad_pcb", "schematic.pdf", "F_Cu.gtl"]:
             (d / f).write_text(f"attempt {ctx['attempt']}")
-        for label in ["schematic", "layout", "drc + exports"]:
+        for label in ["create_schematic", "batch_add_and_connect", "run_erc (read-back)", "export_schematic_pdf"]:
             ctx["record"]("tool_call", label)
         (d / "bom.json").write_text(json.dumps([{"partId": p, "qty": 1} for p in
             ["led-xpl-hi", "drv-cc-1a5", "sw-latch-8mm", "bat-18650-holder", "fuse-poly-2a"]]))
@@ -66,7 +66,7 @@ def test_plan_validator_enforces_v1_rule():
 def test_full_run_with_retry_and_merge(env):
     db, saver = env
     job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-    assert db.actions.count_documents({"jobId": job_id, "status": "pending"}) == 11   # plan exists first
+    assert db.actions.count_documents({"jobId": job_id, "status": "pending"}) == 12   # plan exists first
     graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical()}, saver)
 
     assert step(db, graph, "R1")
@@ -77,7 +77,7 @@ def test_full_run_with_retry_and_merge(env):
     assert [(g["attempt"], g["passed"]) for g in gates] == [(1, False), (2, True)]
     assert db.learnings.count_documents({"gate": "electrical_drc"}) == 1               # failure became a lesson
     assert db.actions.count_documents({"jobId": job_id, "attempt": 1, "gateId": "electrical_drc",
-                                       "status": "sent"}) == 4                         # attempt 1 never verified
+                                       "status": "sent"}) == 5                         # attempt 1 never verified
     assert gitops.git("rev-parse", "main") != gitops.git("rev-parse", job["branch"])   # main untouched
 
     db.jobs.update_one({"_id": job_id}, {"$set": {"status": "merge_approved"}})        # UI merge button
@@ -131,3 +131,25 @@ def test_cancel_halts_before_work(env):
     out = graph.invoke({"job_id": str(job_id)}, {"configurable": {"thread_id": "t", "runner_id": "R1"}})
     assert out["halt_reason"] == "cancelled"
     assert not db.actions.count_documents({"jobId": job_id, "status": "sent"})
+
+
+def test_role_crash_fails_the_gate_but_not_the_runner(env):
+    db, saver = env
+    job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
+
+    def broken(ctx):
+        raise RuntimeError("KiCad MCP server not found")
+    graph = build_graph(db, {"Physics": fake_physics, "Electrical": broken}, saver)
+    assert step(db, graph, "R1")                                                       # no exception escapes
+    job = db.jobs.find_one({"_id": job_id})
+    assert job["status"] == "failed" and job["gates"][0]["status"] == "verified"
+    fails = list(db.actions.find({"jobId": job_id, "gateId": "electrical_drc", "kind": "gate"}))
+    assert len(fails) == 3 and "KiCad MCP server not found" in fails[0]["output"]
+
+
+def test_parse_erc():
+    from runner.roles import parse_erc
+    assert parse_erc("ERC result: 0 violation(s)") == []
+    assert parse_erc("ERC result: 2 violation(s)\n  Errors: 0  Warnings: 2  Info: 0\n\n1. [warning] x") == []
+    assert len(parse_erc("ERC result: 1 violation(s)\n  Errors: 1  Warnings: 0\n\n1. [error] Pin not connected @ (1, 2)")) == 1
+    assert parse_erc("Failed to run ERC: kicad-cli not found")

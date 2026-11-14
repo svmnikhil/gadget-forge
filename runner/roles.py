@@ -39,54 +39,102 @@ def physics(ctx):
     return None
 
 
+def kicad_server_path():
+    p = os.environ.get("KICAD_MCP_PATH", "")
+    if not p or p.startswith("/path/to"):
+        p = str(ROOT / "vendor" / "KiCAD-MCP-Server" / "dist" / "index.js")
+    if not Path(p).exists():
+        raise RuntimeError(f"KiCad MCP server not found at {p}. Run: bash scripts/setup_kicad_mcp.sh")
+    return p
+
+
+def _text(result):
+    """MCP tool results arrive as a string or a list of content blocks."""
+    if isinstance(result, str):
+        return result
+    if isinstance(result, (list, tuple)):
+        return "\n".join(_text(r) for r in result)
+    if isinstance(result, dict):
+        return str(result.get("text", result))
+    return str(getattr(result, "text", result))
+
+
+def parse_erc(text):
+    """Errors only; warnings are logged by KiCad but do not fail the gate."""
+    errs = [ln.strip() for ln in text.splitlines() if "[error]" in ln.lower()]
+    if errs:
+        return errs
+    for ln in text.splitlines():
+        if "Errors:" in ln:
+            n = int(ln.split("Errors:")[1].split()[0])
+            return [f"{n} ERC error(s) (details truncated)"] if n else []
+    if text.strip().startswith("ERC result: 0"):
+        return []
+    return [f"ERC did not run cleanly: {text[:300]}"]
+
+
 def electrical(ctx):
     return asyncio.run(_electrical(ctx))
 
 
 async def _electrical(ctx):
-    # UNTESTED against a live KiCad MCP server: tool names come from method/gates.yaml allowed_tools
-    # and must be checked against the server's real tool list (print `names` below on first run).
     from langchain_mcp_adapters.client import MultiServerMCPClient
+    from langchain_mcp_adapters.tools import load_mcp_tools
     from langgraph.prebuilt import create_react_agent
 
     from forge.plan import load_catalogue, load_method
 
     gate = next(g for g in load_method()["gates"] if g["gateId"] == "electrical_drc")
-    client = MultiServerMCPClient({"kicad": {
-        "command": "node", "args": [os.environ["KICAD_MCP_PATH"]], "transport": "stdio",
-        "env": {"PYTHONPATH": os.environ.get("KICAD_PYTHONPATH", "")}}})
-    tools = [t for t in await client.get_tools() if t.name in gate["allowed_tools"]]
-    names = [t.name for t in tools]
+    env = {**os.environ}
+    if os.environ.get("KICAD_PYTHONPATH") and not os.environ["KICAD_PYTHONPATH"].startswith("/path/to"):
+        env["PYTHONPATH"] = os.environ["KICAD_PYTHONPATH"]
+    client = MultiServerMCPClient({"kicad": {"command": "node", "args": [kicad_server_path()],
+                                             "transport": "stdio", "env": env}})
     d = Path(ctx["design_dir"]) / "phase-5"
     d.mkdir(parents=True, exist_ok=True)
-    catalogue = [p for p in load_catalogue().values() if p["v1Allowed"]]
-    task = (_role_prompt("Electrical", ctx) +
-            f"\nWork in the directory {d}. Use only these parts (partId, symbol, footprint):\n"
-            f"{json.dumps(catalogue)}\nCreate the schematic, lay out the board, run DRC, export the "
-            f"schematic PDF and Gerbers into {d}. Finish by replying with ONLY a JSON list "
-            'of BOM lines: [{"partId": "...", "qty": 1}].')
-    agent = create_react_agent(_model(), tools)
-    result = await agent.ainvoke({"messages": [("user", task)]})
-    for m in result["messages"]:
-        for call in getattr(m, "tool_calls", None) or []:
-            ctx["record"]("tool_call", call["name"], args=json.dumps(call["args"])[:500])
-    try:
-        text = result["messages"][-1].content
-        bom = json.loads(text[text.index("["): text.rindex("]") + 1])
-        (d / "bom.json").write_text(json.dumps(bom, indent=1))
-        ctx["record"]("write", "phase-5/bom.json")
-    except Exception:
-        pass                      # the gate will fail on the missing BOM
-    # Read DRC back ourselves: a tool call is only *sent*; this read-back is what the gate trusts.
-    drc_tool = next((t for t in tools if t.name == "get_drc_violations"), None)
-    if drc_tool is None:
-        return None
-    raw = await drc_tool.ainvoke({"severity": "error"})
-    try:
-        data = json.loads(raw) if isinstance(raw, str) else raw
-        return {"errors": data.get("violations", data) if isinstance(data, dict) else data}
-    except Exception:
-        return {"errors": [f"unparseable DRC result: {str(raw)[:200]}"]}
+    sch = d / "design.kicad_sch"
+    for stale in [sch, d / "schematic.pdf", d / "bom.json"]:
+        stale.unlink(missing_ok=True)
+
+    async with client.session("kicad") as session:          # one server process for the whole attempt
+        all_tools = {t.name: t for t in await load_mcp_tools(session)}
+
+        async def call(name, **args):                        # runner-side calls are ledgered too
+            out = _text(await all_tools[name].ainvoke(args))
+            ctx["record"]("tool_call", name if name != "run_erc" else "run_erc (read-back)",
+                          result=out[:300])
+            return out
+
+        await call("create_schematic", name="design", path=str(d))
+        tools = [t for n, t in all_tools.items() if n in gate["allowed_tools"] and n != "create_schematic"]
+        parts = [{k: p[k] for k in ("partId", "name", "kicadSymbol", "kicadFootprint")}
+                 for p in load_catalogue().values() if p["v1Allowed"]]
+        task = (_role_prompt("Electrical", ctx) +
+                f"\nThe empty schematic already exists at: {sch}\n"
+                f"Use ONLY these parts (symbol = kicadSymbol, footprint = kicadFootprint):\n{json.dumps(parts)}\n"
+                "Build the circuit with ONE batch_add_and_connect call: every component with its "
+                "reference, value, footprint, a position on a 2.54 mm grid about 25 mm apart, and a "
+                "nets map {pinNumber: netName} so that EVERY pin of every component is on a named net "
+                "(use list_symbol_pins first if unsure of pin numbers). Use plain net labels such as "
+                "BAT+, GND, SW_OUT, LED+; do not add power symbols. Then call run_erc and fix any "
+                "[error] items. When ERC shows 0 errors, reply with ONLY a JSON list of BOM lines, "
+                'e.g. [{"partId": "led-xpl-hi", "qty": 1}].')
+        agent = create_react_agent(_model(), tools)
+        result = await agent.ainvoke({"messages": [("user", task)]}, {"recursion_limit": 40})
+        for m in result["messages"]:
+            for tc in getattr(m, "tool_calls", None) or []:
+                ctx["record"]("tool_call", tc["name"], args=json.dumps(tc["args"])[:500])
+        try:
+            text = _text(result["messages"][-1].content)
+            bom = json.loads(text[text.index("["): text.rindex("]") + 1])
+            (d / "bom.json").write_text(json.dumps(bom, indent=1))
+            ctx["record"]("write", "phase-5/bom.json")
+        except Exception:
+            pass                                             # the gate fails on the missing BOM
+        # Read-back by the runner, not the agent: this is what the gate trusts.
+        erc = await call("run_erc", schematicPath=str(sch))
+        await call("export_schematic_pdf", schematicPath=str(sch), outputPath=str(d / "schematic.pdf"))
+        return {"errors": parse_erc(erc)}
 
 
 ROLES = {"Physics": physics, "Electrical": electrical}

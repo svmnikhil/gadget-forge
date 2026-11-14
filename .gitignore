@@ -5,3 +5,4 @@ ideas-repo/
 *.pyc
 .venv/
 .env.bak
+vendor/

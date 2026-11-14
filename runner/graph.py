@@ -20,6 +20,7 @@ class State(TypedDict, total=False):
     recall: list
     sys_hashes: dict
     drc: Optional[dict]
+    role_error: Optional[str]
     route: str          # work | merge | halt
     halt_reason: str
 
@@ -78,13 +79,21 @@ def build_graph(db, roles, checkpointer):
         ctx = {"prompt": job["prompt"], "gate": gate, "attempt": state["attempt"],
                "recall": state.get("recall", []), "record": record,
                "design_dir": gitops.design_dir(job["createdBy"], job["ideaSlug"])}
-        return {"drc": roles[gate["role"]](ctx)}
+        try:
+            return {"drc": roles[gate["role"]](ctx), "role_error": None}
+        except Exception as e:      # the gate will record the failure; the runner stays alive
+            root = e
+            while getattr(root, "exceptions", None):
+                root = root.exceptions[0]
+            return {"drc": None, "role_error": f"{gate['role']} role crashed: {type(root).__name__}: {root}"[:600]}
 
     def run_gate(state):
         job = job_of(state)
         gate = job["gates"][state["gate_idx"]]
         ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
-        if gate["check"] == "gate_physics":
+        if state.get("role_error"):
+            passed, output, paths = False, state["role_error"], []
+        elif gate["check"] == "gate_physics":
             passed, output, paths = gate_checks.gate_physics(ddir)
         else:
             passed, output, paths = gate_checks.gate_electrical(ddir, state.get("drc"))

@@ -13,14 +13,18 @@ gates:
     role: Electrical
     check: gate_electrical
     dependsOn: [method, kicad]
-    thresholds: {max_drc_errors: 0, max_cost_qty1: 25.0}
-    allowed_tools: [create_project, create_schematic, load_schematic, add_schematic_component,
-                    add_schematic_wire, set_board_size, place_component, run_drc,
-                    get_drc_violations, export_schematic_pdf, export_gerber]
+    # KiCad's rule engine is the judge: ERC on the schematic; DRC too once a board exists.
+    thresholds: {max_rule_errors: 0, max_cost_qty1: 25.0}
+    # Real tool names from mixelpixx/KiCAD-MCP-Server v2.9 (docs/TOOL_INVENTORY.md)
+    allowed_tools: [create_schematic, batch_add_and_connect, batch_add_components, batch_connect,
+                    add_schematic_component, add_schematic_net_label, batch_add_no_connects,
+                    add_no_connect, list_symbol_pins, batch_list_symbol_pins, search_symbols,
+                    list_schematic_components, delete_schematic_component, run_erc]
     steps:
-      - {kind: tool_call, label: "schematic"}
-      - {kind: tool_call, label: "layout"}
-      - {kind: tool_call, label: "drc + exports"}
+      - {kind: tool_call, label: "create_schematic"}
+      - {kind: tool_call, label: "batch_add_and_connect"}
+      - {kind: tool_call, label: "run_erc (read-back)"}
+      - {kind: tool_call, label: "export_schematic_pdf"}
       - {kind: write, label: "phase-5/bom.json"}
   - gateId: merge_review
     role: null
