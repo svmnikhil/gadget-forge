@@ -1,0 +1,51 @@
+"""Designs live in a separate git repo (IDEAS_REPO). main = verified only; one branch per job."""
+import os
+import subprocess
+from pathlib import Path
+
+
+def repo():
+    return Path(os.environ.get("IDEAS_REPO", "./ideas-repo")).resolve()
+
+
+def git(*args):
+    r = subprocess.run(["git", *args], cwd=repo(), capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)}: {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
+def ensure_repo():
+    repo().mkdir(parents=True, exist_ok=True)
+    if not (repo() / ".git").exists():
+        git("init", "-q", "-b", "main")
+        git("commit", "-q", "--allow-empty", "-m", "init")
+
+
+def design_dir(user, slug):
+    return repo() / "ideas" / user / slug
+
+
+def ensure_branch(branch, user, slug, prompt):
+    """Create the job branch from main with idea.md as c0. Idempotent on resume."""
+    ensure_repo()
+    if branch in git("branch", "--list", branch):
+        git("checkout", "-q", branch)
+        return git("rev-parse", "HEAD")
+    git("checkout", "-q", "-b", branch, "main")
+    d = design_dir(user, slug)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "idea.md").write_text(prompt + "\n")
+    return commit(f"{slug}: idea (c0)")
+
+
+def commit(message):
+    git("add", "-A")
+    git("commit", "-q", "--allow-empty", "-m", message)
+    return git("rev-parse", "HEAD")
+
+
+def merge_to_main(branch):
+    git("checkout", "-q", "main")
+    git("merge", "-q", "--ff-only", branch)
+    return git("rev-parse", "HEAD")

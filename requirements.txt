@@ -1,0 +1,12 @@
+langgraph
+langgraph-checkpoint-mongodb
+langchain
+langchain-mongodb
+langchain-mcp-adapters
+pymongo
+pyyaml
+requests
+fastapi
+uvicorn
+pytest
+mongomock

@@ -1,0 +1,133 @@
+"""End-to-end dry run of the architecture with fake role agents, an in-memory Mongo and an
+in-memory checkpointer: plan -> lease -> gates -> retry with learning -> crash/resume -> merge."""
+import json
+from pathlib import Path
+
+import mongomock
+import pytest
+from langgraph.checkpoint.memory import MemorySaver
+
+from forge import gitops, ledger, plan
+from runner.graph import build_graph
+from runner.main import step
+
+PROMPT = "A simple flashlight with a toggle button to click ON/OFF. 500 lumens."
+CALCS = 'import json\nprint(json.dumps({"led_current_a":1.4,"power_w":4.3,"runtime_h":2.0,"junction_temp_c":85}))\n'
+
+
+def fake_physics(ctx):
+    d = Path(ctx["design_dir"]) / "phase-3"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "calcs.py").write_text(CALCS)
+    ctx["record"]("write", "phase-3/calcs.py")
+    (d / "assumptions.md").write_text("LED current 1.4 A, runtime 2.0 h on one 18650.")
+    ctx["record"]("write", "phase-3/assumptions.md")
+
+
+def make_electrical(crash_on_attempt=None):
+    def fake_electrical(ctx):
+        if ctx["attempt"] == crash_on_attempt:
+            raise KeyboardInterrupt("simulated kill -9")
+        d = Path(ctx["design_dir"]) / "phase-5"
+        d.mkdir(parents=True, exist_ok=True)
+        for f in ["flashlight.kicad_sch", "flashlight.kicad_pcb", "schematic.pdf", "F_Cu.gtl"]:
+            (d / f).write_text(f"attempt {ctx['attempt']}")
+        for label in ["schematic", "layout", "drc + exports"]:
+            ctx["record"]("tool_call", label)
+        (d / "bom.json").write_text(json.dumps([{"partId": p, "qty": 1} for p in
+            ["led-xpl-hi", "drv-cc-1a5", "sw-latch-8mm", "bat-18650-holder", "fuse-poly-2a"]]))
+        ctx["record"]("write", "phase-5/bom.json")
+        if ctx["attempt"] == 1:
+            return {"errors": ["clearance LED pad / BAT+ 0.15 < 0.20 mm", "unconnected net SW1.2"]}
+        return {"errors": []}
+    return fake_electrical
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    monkeypatch.setenv("IDEAS_REPO", str(tmp_path / "ideas-repo"))
+    monkeypatch.delenv("KICAD_VERSION_CMD", raising=False)
+    for k, v in {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
+                 "GIT_COMMITTER_EMAIL": "t@t"}.items():
+        monkeypatch.setenv(k, v)
+    return mongomock.MongoClient().forge, MemorySaver()
+
+
+def test_plan_validator_enforces_v1_rule():
+    ok, rejected = plan.validate_plan({"electrical_drc": [
+        {"kind": "tool_call", "tool": "add_schematic_component", "partId": "sw-latch-8mm"},
+        {"kind": "tool_call", "tool": "add_schematic_component", "partId": "mcu-attiny85"},
+        {"kind": "tool_call", "tool": "delete_everything"}]})
+    assert len(ok["electrical_drc"]) == 1
+    assert [r["reason"] for r in rejected] == ["part mcu-attiny85 violates the V1 rule",
+                                               "tool delete_everything not on the electrical_drc allowlist"]
+
+
+def test_full_run_with_retry_and_merge(env):
+    db, saver = env
+    job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
+    assert db.actions.count_documents({"jobId": job_id, "status": "pending"}) == 11   # plan exists first
+    graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical()}, saver)
+
+    assert step(db, graph, "R1")
+    job = db.jobs.find_one({"_id": job_id})
+    assert job["status"] == "awaiting_merge"
+    assert [g["status"] for g in job["gates"]] == ["verified", "verified", "pending"]
+    gates = list(db.actions.find({"jobId": job_id, "gateId": "electrical_drc", "kind": "gate"}).sort("attempt", 1))
+    assert [(g["attempt"], g["passed"]) for g in gates] == [(1, False), (2, True)]
+    assert db.learnings.count_documents({"gate": "electrical_drc"}) == 1               # failure became a lesson
+    assert db.actions.count_documents({"jobId": job_id, "attempt": 1, "gateId": "electrical_drc",
+                                       "status": "sent"}) == 4                         # attempt 1 never verified
+    assert gitops.git("rev-parse", "main") != gitops.git("rev-parse", job["branch"])   # main untouched
+
+    db.jobs.update_one({"_id": job_id}, {"$set": {"status": "merge_approved"}})        # UI merge button
+    assert step(db, graph, "R1")
+    job = db.jobs.find_one({"_id": job_id})
+    assert job["status"] == "done"
+    assert db.ideas.find_one({"slug": "flashlight-500"})["mainSha"] == gitops.git("rev-parse", "main")
+    assert not db.actions.count_documents({"jobId": job_id, "status": "pending"})
+
+
+def test_crash_mid_electrical_resumes_without_replaying_physics(env):
+    db, saver = env
+    job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
+    calls = []
+    physics = lambda ctx: (calls.append("physics"), fake_physics(ctx))
+    crashing = build_graph(db, {"Physics": physics, "Electrical": make_electrical(crash_on_attempt=1)}, saver)
+    with pytest.raises(KeyboardInterrupt):
+        step(db, crashing, "R1")
+    assert db.jobs.find_one({"_id": job_id})["status"] == "running"                    # dead runner, live lease
+
+    db.jobs.update_one({"_id": job_id}, {"$set": {"leaseUntil": ledger.now().replace(year=2000)}})  # lease expires
+    healthy = build_graph(db, {"Physics": physics, "Electrical": make_electrical()}, saver)
+    assert step(db, healthy, "R2")
+    job = db.jobs.find_one({"_id": job_id})
+    assert job["status"] == "awaiting_merge" and job["runnerId"] == "R2"
+    assert calls == ["physics"]                                                        # Physics ran once only
+
+
+def test_reverify_reruns_only_gates_whose_system_changed(env, monkeypatch):
+    db, saver = env
+    job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
+    calls = []
+    roles = {"Physics": lambda c: (calls.append("P"), fake_physics(c)),
+             "Electrical": lambda c: (calls.append("E"), make_electrical()(c))[1]}
+    graph = build_graph(db, roles, saver)
+    step(db, graph, "R1")
+    calls.clear()
+    monkeypatch.setenv("KICAD_VERSION_CMD", "echo design-rules-bumped")                # kicad system changes
+    db.jobs.update_one({"_id": job_id}, {"$set": {"status": "queued"}, "$inc": {"run": 1}})
+    step(db, graph, "R1")
+    assert calls == ["E"]                                                              # Physics stayed verified
+    assert db.jobs.find_one({"_id": job_id})["status"] == "awaiting_merge"
+
+
+def test_cancel_halts_before_work(env):
+    db, saver = env
+    job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
+    graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical()}, saver)
+    job = ledger.lease(db, "R1")
+    db.jobs.update_one({"_id": job_id}, {"$set": {"status": "cancel"}})
+    out = graph.invoke({"job_id": str(job_id)}, {"configurable": {"thread_id": "t", "runner_id": "R1"}})
+    assert out["halt_reason"] == "cancelled"
+    assert not db.actions.count_documents({"jobId": job_id, "status": "sent"})

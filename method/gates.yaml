@@ -1,0 +1,29 @@
+# The method decides WHAT must be proven. Deterministic; no model reads or writes this at run time.
+v1_rule: "Off-the-shelf parts only (catalogue v1Allowed). No MCU where a mechanical part does the job."
+gates:
+  - gateId: physics_calcs
+    role: Physics
+    check: gate_physics
+    dependsOn: [method]
+    thresholds: {min_runtime_h: 1.5, max_junction_c: 125, parity_tol: 0.05}
+    steps:
+      - {kind: write, label: "phase-3/calcs.py"}
+      - {kind: write, label: "phase-3/assumptions.md"}
+  - gateId: electrical_drc
+    role: Electrical
+    check: gate_electrical
+    dependsOn: [method, kicad]
+    thresholds: {max_drc_errors: 0, max_cost_qty1: 25.0}
+    allowed_tools: [create_project, create_schematic, load_schematic, add_schematic_component,
+                    add_schematic_wire, set_board_size, place_component, run_drc,
+                    get_drc_violations, export_schematic_pdf, export_gerber]
+    steps:
+      - {kind: tool_call, label: "schematic"}
+      - {kind: tool_call, label: "layout"}
+      - {kind: tool_call, label: "drc + exports"}
+      - {kind: write, label: "phase-5/bom.json"}
+  - gateId: merge_review
+    role: null
+    check: human
+    dependsOn: []
+    steps: []

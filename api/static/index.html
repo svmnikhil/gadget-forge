@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<!-- DEBUG PAGE ONLY. Replace with the existing Gadget Forge UI artifact, rewired to these routes. -->
+<html><head><meta charset="utf-8"><title>Gadget Forge runner (debug)</title>
+<style>body{font:15px system-ui;margin:24px;max-width:1000px}input{width:60%;padding:6px}button{padding:6px 12px}
+table{border-collapse:collapse;width:100%;margin-top:12px}td,th{border-bottom:1px solid #ccc;padding:4px 8px;text-align:left;font-size:13px}
+.pending{color:#888}.sent{color:#b36b00}.verified{color:#0a7a3d}.failed{color:#b00020}</style></head>
+<body><h2>Gadget Forge runner <small>(debug page)</small></h2>
+<input id="p" value="A simple flashlight with a toggle button to click ON/OFF. 500 lumens.">
+<button onclick="forge()">Forge</button> <button onclick="act('cancel')">Cancel</button>
+<button onclick="act('merge')">Merge</button> <button onclick="act('reverify')">Re-verify</button>
+<p id="s"></p><table id="t"></table>
+<script>
+let id=null;
+async function forge(){const r=await fetch('/jobs',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt:p.value})});id=(await r.json()).jobId;load()}
+async function act(a){if(id){await fetch(`/jobs/${id}/${a}`,{method:'POST'});load()}}
+async function load(){if(!id)return;const d=await(await fetch('/jobs/'+id)).json();
+ const g=d.job.gates;s.textContent=`job ${id} · ${d.job.status} · ${g.filter(x=>x.status=='verified').length}/${g.length} gates verified`;
+ t.innerHTML='<tr><th>gate</th><th>kind</th><th>label</th><th>attempt</th><th>status</th><th>evidence</th></tr>'+d.actions.map(a=>
+ `<tr><td>${a.gateId??''}</td><td>${a.kind}</td><td>${a.label}</td><td>${a.attempt}</td><td class="${a.status}">${a.status}</td><td>${(a.commitSha||a.output||a.inputHash||'').toString().slice(0,90)}</td></tr>`).join('')}
+try{new EventSource('/stream').onmessage=load}catch(e){} setInterval(load,2000);
+</script></body></html>
