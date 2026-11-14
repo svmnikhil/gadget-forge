@@ -66,7 +66,7 @@ addEventListener('hashchange',route);
 const mark=s=>s==='verified'?'done':s==='running'?'open':s==='failed'?'fail':'';
 const ev=a=>a.commitSha?('commit '+a.commitSha.slice(0,10)):(a.output||a.result||'');
 function gateLine(g,A){const r=A.filter(a=>a.gateId===g.gateId&&a.kind==='gate').pop();if(!r||!r.output)return GATE[g.gateId]?.[1]||'';
-  if(g.gateId==='physics_calcs'&&r.passed){try{const o=JSON.parse(r.output.replace(/^ok /,''));return `${o.led_current_a} A · ${o.runtime_h} h runtime · ${o.junction_temp_c} °C`}catch(e){}}
+  if(g.gateId==='physics_calcs'&&r.passed){try{const o=JSON.parse(r.output.replace(/^ok /,''));return `${o.led_current_a} A · ${o.runtime_h==null?'wall powered':o.runtime_h+' h runtime'} · ${o.junction_temp_c} °C`}catch(e){}}
   return r.output.replace(/^ok: /,'')}
 function renderJob(t){const j=t.job,A=t.actions,id=j._id;let h=`<div class="msg user">${esc(j.prompt)}</div><div class="msg assistant wide">`;
   h+=`<div class="kind">${j.kind==='evolve'?`Change on branch <code>${esc(j.branch)}</code>. It reaches main only after your merge review.`:`New idea. Its folder lands on main once every gate verifies.`}</div>`;
@@ -103,7 +103,7 @@ function render(s){const r=s.runner,pill=$('pill');
   const e=has('electrical_drc');if(e&&shown.sch!==e.job._id){shown.sch=e.job._id;shown.bom=e.job._id;loadSch(e.job._id);loadBom(e.job._id)}
   const p=[...T].reverse().find(t=>t.actions.some(a=>a.gateId==='physics_calcs'&&a.kind==='gate'&&a.passed));
   if(p){try{const o=JSON.parse(p.actions.filter(a=>a.gateId==='physics_calcs'&&a.kind==='gate'&&a.passed).pop().output.replace(/^ok /,''));
-    $('readouts').innerHTML=[['led_current_a','A','LED current'],['runtime_h','h','runtime'],['junction_temp_c','°C','junction']].map(([k,u,l])=>`<div class="ro"><span class="v">${o[k]}<small>${u}</small></span><span class="l"><i></i>${l} · verified</span></div>`).join('')}catch(x){}}
+    $('readouts').innerHTML=[['led_current_a','A','LED current'],['runtime_h','h','runtime'],['junction_temp_c','°C','junction']].filter(([k])=>o[k]!=null).map(([k,u,l])=>`<div class="ro"><span class="v">${o[k]}<small>${u}</small></span><span class="l"><i></i>${l} · verified</span></div>`).join('')}catch(x){}}
   $('nosim').hidden=!!shown[KEY[curTab]];
 }
 async function loadSch(id){const v=$('viewsch'),was=v.hidden;try{const r=await fetch(`/jobs/${id}/schematic.svg?t=${Date.now()}`);if(!r.ok)throw 0;v.hidden=false;v.innerHTML=await r.text();const svg=v.querySelector('svg');
@@ -155,7 +155,7 @@ const Narrator=window.Narrator=(()=>{
     catch(e){console.warn('narrate',e)}
     show(hist[0]?hist[0].text:'',false);busy=false;pump(job)}
   const emit=e=>{pending.push(e)};
-  const evSummary=(g,row)=>{if(!row)return '';if(g==='physics_calcs'){try{const o=JSON.parse(row.output.replace(/^ok /,''));return `${o.led_current_a} A LED current, ${o.runtime_h} h runtime, ${o.junction_temp_c} C junction`}catch(e){}}
+  const evSummary=(g,row)=>{if(!row)return '';if(g==='physics_calcs'){try{const o=JSON.parse(row.output.replace(/^ok /,''));return `${o.led_current_a} A LED current, ${o.runtime_h==null?'wall powered':o.runtime_h+' h runtime'}, ${o.junction_temp_c} C junction`}catch(e){}}
     if(g==='electrical_drc')return 'KiCad rule check clean, schematic and BOM committed';if(g==='mechanical_fit')return 'enclosure fits the parts and is a closed, printable solid';return String(row.output||'').slice(0,80)};
   function observe(s){
     const A=s.actions||[], j=s.job;

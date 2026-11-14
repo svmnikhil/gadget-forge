@@ -42,14 +42,15 @@ class Scenario(BaseModel):
 
 class PhysicsFiles(BaseModel):
     calcs_py: str = Field(description="Standalone Python, stdlib only. Its LAST printed line must be "
-                          "JSON with numeric keys led_current_a, power_w, runtime_h, junction_temp_c.")
+                          "JSON with numeric keys led_current_a, power_w, runtime_h, junction_temp_c. "
+                          "If the gadget has no battery (wall or USB powered), runtime_h must be null.")
     behaviour: list[Scenario] = Field(description="2 to 4 acceptance scenarios taken from the idea: the situations "
                                       "the gadget will be in and whether its light must be on or off in each. "
                                       "Include at least one 'on' and one 'off'. The circuit will be simulated "
                                       "against these.")
     assumptions_md: str = Field(description="Markdown stating the LED, battery and efficiency. It MUST end "
                                 "with the line 'Results: led_current_a = X A, runtime_h = Y h' where X and Y "
-                                "are exactly the numbers the script prints (work them out by hand first; the "
+                                "are exactly the numbers the script prints (omit runtime_h if there is no battery; work them out by hand first; the "
                                 "script must use fixed constants so its output is those same numbers).")
 
 

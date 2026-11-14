@@ -229,3 +229,13 @@ def test_simulation_catches_a_circuit_that_passes_erc_but_does_the_wrong_thing(t
     (d / "netlist.txt").write_text(reversed_led)
     ok, out, _ = gates.gate_electrical(tmp_path, {"errors": []})
     assert not ok and "LED expected on, simulated off" in out
+
+
+def test_wall_powered_needs_no_runtime(tmp_path):
+    from forge.gates import gate_physics
+    d = tmp_path / "phase-3"; d.mkdir()
+    (d / "calcs.py").write_text('import json\nprint(json.dumps({"led_current_a":0.02,"power_w":0.1,"runtime_h":None,"junction_temp_c":40}))\n')
+    (d / "assumptions.md").write_text("USB powered.\nResults: led_current_a = 0.02 A\n")
+    (d / "behaviour.json").write_text('[{"name":"a","expect_led":"on"},{"name":"b","expect_led":"off"}]')
+    ok, out, _ = gate_physics(tmp_path)
+    assert ok, out

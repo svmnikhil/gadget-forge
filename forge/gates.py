@@ -29,16 +29,17 @@ def gate_physics(design_dir):
     except Exception:
         return False, "calcs.py did not print a JSON result on its last line", paths
     problems = []
-    for k in ("led_current_a", "power_w", "runtime_h", "junction_temp_c"):
-        if not isinstance(r.get(k), (int, float)):
+    mains = r.get("runtime_h") is None            # wall-powered: no battery, so no runtime to check
+    for k in ("led_current_a", "power_w", "junction_temp_c") + (() if mains else ("runtime_h",)):
+        if not isinstance(r.get(k), (int, float)) or isinstance(r.get(k), bool) or r[k] != r[k] or abs(r[k]) == float("inf"):
             problems.append(f"missing {k}")
     if not problems:
-        if r["runtime_h"] < t["min_runtime_h"]:
+        if not mains and r["runtime_h"] < t["min_runtime_h"]:
             problems.append(f"runtime {r['runtime_h']:.2f}h < {t['min_runtime_h']}h")
         if r["junction_temp_c"] > t["max_junction_c"]:
             problems.append(f"junction {r['junction_temp_c']:.0f}C > {t['max_junction_c']}C")
         stated = [float(x) for x in re.findall(r"-?\d+\.?\d*", assumptions.read_text())]
-        for k in ("led_current_a", "runtime_h"):
+        for k in ("led_current_a",) + (() if mains else ("runtime_h",)):
             scales = (1, 1000) if k == "led_current_a" else (1, 60)      # A or mA; hours or minutes
             if not any(abs(s - r[k] * m) <= t["parity_tol"] * abs(r[k] * m) for s in stated for m in scales):
                 problems.append(f"assumptions.md does not state {k}={r[k]:.2f} (parity)")
