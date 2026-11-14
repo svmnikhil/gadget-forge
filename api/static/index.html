@@ -43,7 +43,7 @@ tr.gh td{background:#f1ede3;font-weight:700;font-size:12px;letter-spacing:.03em}
 tr.dead td{color:#9a958a}tr.dead td.lbl{text-decoration:line-through}tr.dead .chip{background:#fff;border:1px dashed var(--warn);color:var(--warn)}
 .ev{color:var(--mute);max-width:330px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sch{background:#fff;border:1px solid var(--line);border-radius:8px;min-height:230px;display:flex;align-items:center;justify-content:center;color:var(--idle);overflow:hidden}
-.sch img{width:100%;display:block}
+.sch svg{width:100%;display:block}.card{overflow-x:auto}
 .log{background:#17181a;color:#d6d3cb;border-radius:8px;padding:10px 12px;height:250px;overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap}
 .log .k{color:#ff8a80;font-weight:700}.log .g{color:#7ee2a8;font-weight:700}.log .r{color:#8ab4ff}.log .f{color:#ffb86b}
 .legend{font-size:12px;color:var(--mute);margin-top:8px}
@@ -131,13 +131,28 @@ function render(s){
   if(shownFor&&shownFor!==j._id){shownFor=null;resetDesign()}
 }
 async function showDesign(id){
-  const img=new Image();img.onload=()=>{$('sch').innerHTML='';$('sch').appendChild(img)};
-  img.onerror=()=>{$('sch').innerHTML=`<iframe src="/jobs/${id}/schematic.pdf#toolbar=0" style="width:100%;height:420px;border:0"></iframe>`};
-  img.src=`/jobs/${id}/schematic.svg?t=${Date.now()}`;
+  try{const r=await fetch(`/jobs/${id}/schematic.svg?t=${Date.now()}`);if(!r.ok)throw 0;
+    $('sch').innerHTML=await r.text();const svg=$('sch').querySelector('svg');
+    svg.removeAttribute('width');svg.removeAttribute('height');svg.style.width='100%';svg.style.display='block';
+    cropToCircuit(svg)}
+  catch(e){$('sch').innerHTML=`<iframe src="/jobs/${id}/schematic.pdf#toolbar=0" style="width:100%;height:420px;border:0"></iframe>`}
   $('pdflink').href=`/jobs/${id}/schematic.pdf`;$('schlinks').style.display='';
   try{const b=await (await fetch(`/jobs/${id}/bom`)).json();
     $('bom').innerHTML='<tr><th>Part</th><th>Vendor</th><th>Qty</th><th style="text-align:right">Cost (qty 1)</th></tr>'+b.lines.map(l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.vendor)}</td><td>${l.qty}</td><td style="text-align:right" class="m">$${l.cost.toFixed(2)}</td></tr>`).join('')+`<tr><td colspan="3"><b>Total</b></td><td style="text-align:right" class="m"><b>$${b.total.toFixed(2)}</b></td></tr>`}catch(e){}
 }
+function cropToCircuit(svg){   // zoom from the full A4 sheet to just the drawn circuit
+  const vb=svg.viewBox.baseVal;if(!vb||!vb.width)return;const R=svg.getBoundingClientRect();if(!R.width)return;
+  let x0=1,y0=1,x1=0,y1=0;
+  for(const el of svg.querySelectorAll('path,text,circle,rect,polyline,polygon,line')){
+    const b=el.getBoundingClientRect();if(!b.width&&!b.height)continue;
+    const fx0=(b.left-R.left)/R.width,fx1=(b.right-R.left)/R.width,fy0=(b.top-R.top)/R.height,fy1=(b.bottom-R.top)/R.height;
+    if(fx1-fx0>.5||fy1-fy0>.5)continue;                       // sheet frame
+    if(fx0>.57&&fy0>.76)continue;                              // title block
+    if(fx0<.045||fx1>.955||fy0<.06||fy1>.94)continue;          // border rulers
+    x0=Math.min(x0,fx0);y0=Math.min(y0,fy0);x1=Math.max(x1,fx1);y1=Math.max(y1,fy1)}
+  if(x1<=x0||y1<=y0)return;const px=.05,py=.07;
+  x0=Math.max(0,x0-px);y0=Math.max(0,y0-py);x1=Math.min(1,x1+px);y1=Math.min(1,y1+py);
+  svg.setAttribute('viewBox',`${vb.x+x0*vb.width} ${vb.y+y0*vb.height} ${(x1-x0)*vb.width} ${(y1-y0)*vb.height}`)}
 async function tick(){try{const s=await (await fetch(`/state?after=${after}`+(jobId?`&job=${jobId}`:''))).json();render(s)}catch(e){}}
 tick();setInterval(tick,1000);
 </script></body></html>
