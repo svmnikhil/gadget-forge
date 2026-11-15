@@ -128,6 +128,20 @@ def gate_mechanical(design_dir):
     p = json.loads(pfile.read_text())
     bom_file = Path(design_dir) / "phase-5" / "bom.json"
     bom = json.loads(bom_file.read_text()) if bom_file.exists() else []
+    if p.get("source") == "image":                         # mesh converted from a reference photo
+        tris = mech.read_stl(stl)
+        lo, hi = mech.bbox(tris) if tris else ([0, 0, 0], [0, 0, 0])
+        size = [round(hi[i] - lo[i], 1) for i in range(3)]
+        problems, nparts = mech.image_fit(size, bom, load_catalogue(), t, p.get("wall_mm", 0))
+        if len(tris) < 200:
+            problems.append("mesh is too coarse to be a real model")
+        if len(tris) != p.get("triangles") or any(abs(a - b) > 0.5 for a, b in zip(size, p.get("size_mm", [0, 0, 0]))):
+            problems.append("STL does not match enclosure.json")
+        if not (Path(design_dir) / "phase-6" / "reference.png").exists():
+            problems.append("missing reference.png")
+        ok = (f"ok: model built from a reference photo ({p.get('reference', {}).get('query', '')}), "
+              f"{len(tris)} triangles, {size[0]} x {size[1]} x {size[2]} mm, holds {nparts} parts, wall {p['wall_mm']} mm")
+        return (not problems), ("; ".join(problems) or ok), paths + [d / "reference.png"]
     if "main" in p:                                        # general form: main body + features
         try:
             problems, size, nparts = mech.check_general(p, bom, load_catalogue(), t)

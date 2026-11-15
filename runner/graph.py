@@ -100,6 +100,7 @@ def build_graph(db, roles, checkpointer, reflect=None):
         idea_file = gitops.design_dir(job["createdBy"], job["ideaSlug"]) / "idea.md"
         ctx = {"prompt": idea_file.read_text().strip() if idea_file.exists() else job["prompt"], "gate": gate, "attempt": state["attempt"],
                "recall": state.get("recall", []), "record": record,
+               "renew": lambda: ledger.renew(db, job["_id"], config["configurable"]["runner_id"]),
                "deadline": time.time() + ATTEMPT_LIMIT_S,
                "design_dir": gitops.design_dir(job["createdBy"], job["ideaSlug"])}
         try:

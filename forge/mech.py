@@ -235,3 +235,27 @@ def check_general(p, bom, catalogue, t):
     if max(size) > t["max_total_len_mm"]:
         problems.append(f"overall size {size} mm exceeds the {t['max_total_len_mm']} mm print bed")
     return problems, size, len(parts)
+
+
+def image_fit(size, bom, catalogue, t, wall):
+    """Can the parts sit inside a shell of this outer size (mm)? The mesh came from a photo, so the
+    check is on its bounding box: each part must fit the inner box on every axis, and the inner box
+    must be at least 3.2x the parts' volume (a product shape fills roughly half of its box)."""
+    parts = [(catalogue.get(l.get("partId")) or {}).get("dims") for l in bom for _ in range(l.get("qty", 1))]
+    parts = [d for d in parts if d]
+    inner = sorted((s - 2 * wall for s in size), reverse=True)
+    problems = []
+    if not (t["min_wall_mm"] <= wall <= t["max_wall_mm"]):
+        problems.append(f"wall {wall} mm outside {t['min_wall_mm']}-{t['max_wall_mm']} mm (printable)")
+    if max(size) > t["max_total_len_mm"]:
+        problems.append(f"longest side {max(size):.0f} mm > {t['max_total_len_mm']} mm")
+    for d in parts:
+        need = sorted((d["l"], d["d"], d["d"]), reverse=True)
+        if any(i < n + t["clearance_mm"] for i, n in zip(inner, need)):
+            problems.append(f"a {need[0]:.0f} x {need[1]:.0f} mm part does not fit inside "
+                            f"{inner[0]:.0f} x {inner[1]:.0f} x {inner[2]:.0f} mm")
+            break
+    vol = sum(d["d"] * d["d"] * d["l"] for d in parts)
+    if min(inner) <= 0 or inner[0] * inner[1] * inner[2] < 3.2 * vol:
+        problems.append("too small to hold the parts with room for wiring")
+    return problems, len(parts)

@@ -239,3 +239,33 @@ def test_wall_powered_needs_no_runtime(tmp_path):
     (d / "behaviour.json").write_text('[{"name":"a","expect_led":"on"},{"name":"b","expect_led":"off"}]')
     ok, out, _ = gate_physics(tmp_path)
     assert ok, out
+
+
+def test_photo_model_gate(tmp_path):
+    """A mesh converted from a photo is scaled until the parts fit, and the gate re-checks the file."""
+    import trimesh
+    from forge import img3d, mech
+    from forge.gates import gate_mechanical
+    from forge.plan import load_catalogue, load_method
+    cat = load_catalogue()
+    t = next(g for g in load_method()["gates"] if g["gateId"] == "mechanical_fit")["thresholds"]
+    bom = [{"partId": "bat-18650-holder", "qty": 1}, {"partId": "led-5mm-warm", "qty": 1}]
+    (tmp_path / "phase-5").mkdir(); (tmp_path / "phase-6").mkdir()
+    (tmp_path / "phase-5" / "bom.json").write_text(json.dumps(bom))
+    mesh = trimesh.creation.capsule(height=3, radius=1, count=[24, 24])
+    out = tmp_path / "phase-6"
+    (out / "reference.png").write_bytes(b"png")
+
+    def build(longest):
+        n, size = img3d.write_stl(mesh, longest, out / "enclosure.stl")
+        (out / "enclosure.json").write_text(json.dumps({"source": "image", "wall_mm": 2.0, "size_mm": size,
+                                                        "triangles": n, "reference": {"query": "torch"}}))
+    build(30)
+    ok, msg, _ = gate_mechanical(tmp_path)
+    assert not ok and "fit" in msg
+    longest = 30
+    while mech.image_fit([x * longest / max(mesh.extents) for x in mesh.extents], bom, cat, t, 2.0)[0]:
+        longest *= 1.05
+    build(longest)
+    ok, msg, _ = gate_mechanical(tmp_path)
+    assert ok, msg
