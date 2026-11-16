@@ -160,14 +160,30 @@ def schematic_pdf(job_id: str):
 
 @app.get("/jobs/{job_id}/bom")
 def bom(job_id: str):
-    cat = load_catalogue()
+    from forge.tray import bench_parts
+    cat = {**load_catalogue(), **bench_parts()}
     lines = []
     for line in json.loads(_design_file(job_id, "phase-5/bom.json")):
         part = cat.get(line.get("partId"), {})
         qty = line.get("qty", 1)
-        lines.append({"partId": line.get("partId"), "name": part.get("name", "?"), "qty": qty,
+        lines.append({"partId": line.get("partId"), "name": part.get("name", "?") + (f" {line['value']}" if line.get("value") else ""), "qty": qty,
+                      "ref": line.get("ref", ""), "reusable": bool(line.get("reusable")),
                       "vendor": part.get("vendor", ""), "cost": round(part.get("unitCost1", 0) * qty, 2)})
     return {"lines": lines, "total": round(sum(x["cost"] for x in lines), 2)}
+
+
+@app.get("/jobs/{job_id}/bench")
+def bench_design(job_id: str):
+    """The committed, gate-verified benchtop design: wiring, checks, firmware and the wiring table."""
+    out = {"connections": json.loads(_design_file(job_id, "phase-5/connections.json")),
+           "design": json.loads(_design_file(job_id, "phase-5/design.json")),
+           "firmware": _design_file(job_id, "phase-5/firmware/firmware.ino").decode(),
+           "wiring_md": _design_file(job_id, "phase-5/wiring.md").decode()}
+    try:
+        out["checks"] = json.loads(_design_file(job_id, "phase-5/checks.json"))
+    except HTTPException:
+        out["checks"] = None
+    return out
 
 
 @app.get("/ideas")

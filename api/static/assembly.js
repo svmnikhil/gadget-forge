@@ -1,0 +1,155 @@
+// 3D bench assembly: breadboard, dev board, parts and jumper wires, built from connections.json.
+// Click a part, a wire or a board pin (or a net chip) to see what it connects to.
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+const P = 2.54, ROWY = {'T+': 0, 'T-': 1, a: 3.5, b: 4.5, c: 5.5, d: 6.5, e: 7.5, f: 10.5, g: 11.5, h: 12.5, i: 13.5, j: 14.5, 'B-': 17, 'B+': 18};
+const BB_H = 8.5, MARGIN = 4;
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+
+export function holeXY(h) {
+  const rail = /^[TB][+-]/.test(h) ? h.slice(0, 2) : null, row = rail || h[0], col = +(rail ? h.slice(2) : h.slice(1));
+  return [(col - 1) * P, ROWY[row] * P];
+}
+const mat = (c, o = {}) => new THREE.MeshStandardMaterial({color: c, roughness: .6, metalness: .05, ...o});
+const box = (w, h, d, m) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+const cyl = (r, h, m, seg = 24) => new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), m);
+
+function labelTexture(lines, w, h, opts = {}) {
+  const c = document.createElement('canvas'), k = 8; c.width = w * k; c.height = h * k;
+  const g = c.getContext('2d'); g.fillStyle = opts.bg || '#1f4f8f'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = opts.fg || '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [text, x, y, size, rot] of lines) { g.save(); g.translate(x * k, y * k); g.rotate(rot || 0); g.font = `600 ${size * k}px JetBrains Mono, monospace`; g.fillText(text, 0, 0); g.restore(); }
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+function partMesh(p) {
+  const s = p.shape3d || {type: 'box'}, g = new THREE.Group(), col = s.colour || '#888';
+  const pts = Object.values(p.pins).flat().map(holeXY), cx = pts.reduce((a, q) => a + q[0], 0) / pts.length, cz = pts.reduce((a, q) => a + q[1], 0) / pts.length;
+  const leg = mat('#b9bdc1', {metalness: .7, roughness: .3});
+  for (const [x, z] of pts) { const l = cyl(.3, 5, leg, 8); l.position.set(x - cx, 2.5, z - cz); g.add(l); }
+  const span = Math.max(...pts.map(q => q[0])) - Math.min(...pts.map(q => q[0]));
+  if (s.type === 'led5') {
+    const m = mat(col, {transparent: true, opacity: .85, emissive: col, emissiveIntensity: .35});
+    const b = cyl(2.5, 6, m); b.position.y = 8; g.add(b);
+    const d = new THREE.Mesh(new THREE.SphereGeometry(2.5, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), m); d.position.y = 11; g.add(d);
+    const r = cyl(2.9, 1, m); r.position.y = 5.2; g.add(r);
+  } else if (s.type === 'axial') {
+    const b = cyl(1.2, Math.max(span - 1.6, 4), mat(col)); b.rotation.z = Math.PI / 2; b.position.y = 4.2; g.add(b);
+    for (const dx of [-1.6, -.5, .6]) { const band = cyl(1.26, .5, mat(['#7a4a1e', '#111', '#c0392b'][Math.round(dx + 1.6) % 3])); band.rotation.z = Math.PI / 2; band.position.set(dx, 4.2, 0); g.add(band); }
+    const w = cyl(.3, span, leg, 8); w.rotation.z = Math.PI / 2; w.position.y = 4.2; g.add(w);
+  } else if (s.type === 'button') {
+    const b = box(6, 3.5, 6, mat('#2b2b2b')); b.position.y = 4.2; g.add(b);
+    const c = cyl(1.75, 1.6, mat('#111')); c.position.y = 6.6; g.add(c);
+  } else if (s.type === 'pot') {
+    const b = box(9.5, 5, 9.5, mat(col)); b.position.y = 5.5; g.add(b);
+    const k = cyl(3, 1.2, mat('#f2f2f2')); k.position.y = 8.6; g.add(k);
+    const n = box(.8, .3, 5, mat('#333')); n.position.y = 9.3; g.add(n);
+  } else if (s.type === 'ldr') {
+    const d = cyl(2.6, 2, mat(col)); d.rotation.x = Math.PI / 2; d.position.y = 8; g.add(d);
+    const f = cyl(2.2, 2.1, mat('#e9d9a6')); f.rotation.x = Math.PI / 2; f.position.y = 8; g.add(f);
+  } else if (s.type === 'buzzer') {
+    const b = cyl(6, 9.5, mat(col)); b.position.y = 8; g.add(b);
+    const hole = cyl(1, .2, mat('#555')); hole.position.y = 12.8; g.add(hole);
+  } else { const b = box(Math.max(span, 4), 5, 5, mat(col)); b.position.y = 5; g.add(b); }
+  g.position.set(cx, BB_H, cz);
+  g.traverse(o => { o.userData = {kind: 'part', ref: p.ref}; });
+  return g;
+}
+
+export function mountAssembly(el, data, onSelect) {
+  el.innerHTML = '';
+  const conn = data.connections, cols = conn.breadboard.columns, W = (cols - 1) * P, D = 18 * P;
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, 1, 4000);
+  const ren = new THREE.WebGLRenderer({antialias: true, alpha: true}); ren.setPixelRatio(Math.min(devicePixelRatio, 2)); el.appendChild(ren.domElement);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a96, 1.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.3); sun.position.set(80, 220, 160); scene.add(sun);
+  const root = new THREE.Group(); root.position.set(-W / 2, 0, -D / 2); scene.add(root);
+
+  // breadboard body, holes and rail stripes
+  const body = box(W + 2 * MARGIN, BB_H, D + 2 * MARGIN, mat('#f1efe8')); body.position.set(W / 2, BB_H / 2, D / 2); root.add(body);
+  const gap = box(W + 2 * MARGIN, .6, 2.2, mat('#d9d6cc')); gap.position.set(W / 2, BB_H - .25, 9 * P); root.add(gap);
+  for (const [r, c] of [['T+', '#d22f27'], ['T-', '#2f6fd0'], ['B-', '#2f6fd0'], ['B+', '#d22f27']]) {
+    const s = box(W, .1, .35, mat(c)); s.position.set(W / 2, BB_H + .03, (ROWY[r] + (r[1] === '+' ? -.55 : .55)) * P); root.add(s);
+  }
+  const rows = Object.keys(ROWY), holes = new THREE.InstancedMesh(new THREE.BoxGeometry(1, .2, 1), mat('#3a3a3a'), rows.length * cols), m4 = new THREE.Matrix4();
+  let n = 0; for (const r of rows) for (let c = 1; c <= cols; c++) { m4.setPosition((c - 1) * P, BB_H + .02, ROWY[r] * P); holes.setMatrixAt(n++, m4); }
+  root.add(holes);
+
+  // dev board
+  const bpins = Object.entries(conn.board.pins).flatMap(([name, hs]) => hs.map(h => [name, h]));
+  const xs = bpins.map(([, h]) => holeXY(h)[0]), z0 = ROWY[conn.board.rows[0]] * P, z1 = ROWY[conn.board.rows[1]] * P;
+  const bl = Math.max(...xs) - Math.min(...xs) + 7.62, bw = z1 - z0 + 2.54, bx = (Math.max(...xs) + Math.min(...xs)) / 2, bz = (z0 + z1) / 2, by = BB_H + 3;
+  const lines = bpins.map(([name, h]) => { const [x, z] = holeXY(h); return [name.split('.').pop(), x - bx + bl / 2, z < bz ? 3.4 : bw - 3.4, 1.15, -Math.PI / 2]; });
+  lines.push([conn.board.name.split(' (')[0], bl / 2, bw / 2 - 2.6, 1.5, 0]);
+  const top = mat('#1f4f8f', {map: labelTexture(lines, bl, bw)});
+  const pcb = new THREE.Mesh(new THREE.BoxGeometry(bl, 1.6, bw), [mat('#1f4f8f'), mat('#1f4f8f'), top, mat('#1f4f8f'), mat('#1f4f8f'), mat('#1f4f8f')]);
+  pcb.position.set(bx, by, bz); pcb.userData = {kind: 'board'}; root.add(pcb);
+  const chip = box(7, 1.2, 7, mat('#161616')); chip.position.set(bx + 4, by + 1.4, bz + 1.2); chip.rotation.y = Math.PI / 4; root.add(chip);
+  const usb = box(9, 4, 7.7, mat('#c9ccd1', {metalness: .8, roughness: .25})); usb.position.set(bx - bl / 2 + 3, by + 2.8, bz); root.add(usb);
+  const gold = mat('#d6b24a', {metalness: .8, roughness: .3}), pinMeshes = [];
+  for (const [name, h] of bpins) {
+    const [x, z] = holeXY(h), pm = box(1.1, 4.2, 1.1, gold.clone()); pm.position.set(x, BB_H + 2.1, z);
+    pm.userData = {kind: 'pin', pin: name}; root.add(pm); pinMeshes.push(pm);
+    const pad = cyl(.75, .15, gold.clone(), 12); pad.position.set(x, by + .85, z); pad.userData = pm.userData; root.add(pad); pinMeshes.push(pad);
+  }
+
+  // parts and wires
+  const partGroups = conn.parts.map(p => { const g = partMesh(p); root.add(g); return g; });
+  const wireMeshes = conn.wires.map(w => {
+    const [ax, az] = holeXY(w.from), [bx2, bz2] = holeXY(w.to), d = Math.hypot(bx2 - ax, bz2 - az), lift = 6 + Math.min(d * .28, 22);
+    const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(ax, BB_H - 1, az), new THREE.Vector3(ax, BB_H + lift * .6, az),
+      new THREE.Vector3((ax + bx2) / 2, BB_H + lift, (az + bz2) / 2), new THREE.Vector3(bx2, BB_H + lift * .6, bz2), new THREE.Vector3(bx2, BB_H - 1, bz2)]);
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, .62, 10), mat(w.colour, {transparent: true}));
+    mesh.userData = {kind: 'wire', net: w.net, id: w.id}; root.add(mesh); return mesh;
+  });
+
+  const ctl = new OrbitControls(cam, ren.domElement); ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI / 2.05;
+  const R = (W + 40) * 1.25; cam.position.set(-R * .08, R * .62, R * .78); ctl.target.set(0, BB_H, 0); ctl.update();
+  const fit = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+  new ResizeObserver(fit).observe(el); fit();
+  let alive = true; (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); })();
+
+  // selection
+  const netOf = pin => conn.nets.find(nt => nt.pins.includes(pin));
+  function select(sel) {
+    let nets = [];
+    if (sel?.kind === 'net') nets = conn.nets.filter(nt => nt.name === sel.net);
+    else if (sel?.kind === 'pin') nets = [netOf(sel.pin)].filter(Boolean);
+    else if (sel?.kind === 'part') nets = conn.nets.filter(nt => nt.pins.some(p => p.startsWith(sel.ref + '.')));
+    else if (sel?.kind === 'board') nets = conn.nets.filter(nt => nt.pins.some(p => p.startsWith(conn.board.ref + '.')));
+    const names = new Set(nets.map(nt => nt.name)), pinsOn = new Set(nets.flatMap(nt => nt.pins)), any = !!sel;
+    for (const w of wireMeshes) { const on = !any || names.has(w.userData.net); w.material.opacity = on ? 1 : .12; w.scale.setScalar(1); }
+    for (const pm of pinMeshes) { const on = any && pinsOn.has(pm.userData.pin); pm.material.emissive.set(on ? '#ffb300' : '#000'); pm.material.emissiveIntensity = on ? .9 : 0; }
+    partGroups.forEach((g, i) => { const ref = conn.parts[i].ref, on = !any || [...pinsOn].some(p => p.startsWith(ref + '.'));
+      g.traverse(o => { if (o.material) { o.material.transparent = true; o.material.opacity = on ? (o.material.userData.o ?? (o.material.userData.o = o.material.opacity)) : .18; } }); });
+    onSelect(sel, nets);
+  }
+  const ray = new THREE.Raycaster(), v = new THREE.Vector2(); let down = null;
+  ren.domElement.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  ren.domElement.addEventListener('pointerup', e => {
+    if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+    const b = ren.domElement.getBoundingClientRect(); v.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1);
+    ray.setFromCamera(v, cam);
+    const hit = ray.intersectObjects([...pinMeshes, ...wireMeshes, ...partGroups, pcb], true).find(h => h.object.userData.kind);
+    select(hit ? hit.object.userData : null);
+  });
+  return {select, dispose() { alive = false; ren.dispose(); }};
+}
+
+// side panel text for a selection
+export function describe(sel, nets, data) {
+  const conn = data.connections, facts = (data.checks || {}).facts || {}, modes = Object.fromEntries((conn.pinModes || []).map(m => [m.pin, m]));
+  const part = Object.fromEntries(conn.parts.map(p => [p.ref, p]));
+  const pinLabel = p => { const [ref, name] = p.split('.'); if (ref === conn.board.ref) return `<b>${esc(name)}</b> on the board`; const q = part[ref]; return `<b>${esc(ref)}</b> pin ${esc(name)}${q ? ` · ${esc(q.name)}${q.value ? ' ' + esc(q.value) : ''}` : ''}`; };
+  if (!sel) return '';
+  let title = '', sub = '';
+  if (sel.kind === 'part') { const q = part[sel.ref]; title = `${sel.ref} · ${q.name}${q.value ? ' ' + q.value : ''}`; sub = Object.entries(q.pins).map(([k, hs]) => `pin ${k} in ${hs.join(' and ')}`).join('; ');
+    if (facts.led_mA && facts.led_mA[sel.ref] != null) sub += ` · up to ${facts.led_mA[sel.ref]} mA`; }
+  else if (sel.kind === 'pin') { const name = sel.pin.split('.')[1], m = modes[name]; title = `Board pin ${name}`; sub = m ? `${m.mode} · ${m.purpose || ''}` : 'power pin';
+    if (facts.pin_mA && facts.pin_mA[name] != null) sub += ` · up to ${facts.pin_mA[name]} mA`; }
+  else if (sel.kind === 'net' || sel.kind === 'wire') { title = `Net ${sel.net}`; }
+  else if (sel.kind === 'board') { title = conn.board.name; sub = 'every connection that starts at the board'; }
+  const list = nets.map(nt => `<div class="cn"><i style="background:${esc(nt.colour)}"></i><div><b>${esc(nt.name)}</b> <span>${esc(nt.purpose || '')}</span><ul>${nt.pins.map(p => `<li>${pinLabel(p)}</li>`).join('')}</ul></div></div>`).join('');
+  return `<h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}${list}`;
+}

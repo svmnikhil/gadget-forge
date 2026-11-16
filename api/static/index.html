@@ -26,12 +26,15 @@
 <section class="idea" id="idea" hidden>
   <div class="stage">
     <div id="view3d" class="pane"></div>
-    <div id="viewsch" class="pane sch" hidden></div>
+    <div id="selinfo" class="selinfo" hidden></div><div id="netchips" class="netchips"></div>
+    <div id="viewwire" class="pane doc" hidden></div>
+    <div id="viewchk" class="pane doc" hidden></div>
+    <div id="viewfw" class="pane doc" hidden></div>
     <div id="viewbom" class="pane bom" hidden></div>
     <div class="nosim" id="nosim"><div><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><p>Appears when its gate verifies.</p></div></div>
     <div class="readouts" id="readouts"></div>
     <div class="steps"><div class="seg" id="tabs">
-      <button aria-pressed="true" onclick="tab('3d')">3D model</button><button aria-pressed="false" onclick="tab('sch')">Schematic</button><button aria-pressed="false" onclick="tab('bom')">Parts</button></div></div>
+      <button aria-pressed="true" onclick="tab('3d')">Assembly</button><button aria-pressed="false" onclick="tab('wire')">Wiring</button><button aria-pressed="false" onclick="tab('chk')">Checks</button><button aria-pressed="false" onclick="tab('fw')">Firmware</button><button aria-pressed="false" onclick="tab('bom')">Parts</button></div></div>
   </div>
   <aside class="side">
     <div class="log" id="chat"></div>
@@ -41,25 +44,23 @@
 </section>
 </main>
 <script type="module">
-import * as THREE from 'three';
-import {STLLoader} from 'three/addons/loaders/STLLoader.js';
-import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {mountAssembly, describe} from '/assembly.js';
 const $=id=>document.getElementById(id), USER='demo';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const GATE={physics_calcs:['Physics','Calculations pass their tests'],electrical_drc:['Electrical','KiCad rule check, off-the-shelf parts'],
+const GATE={physics_calcs:['Physics','Calculations pass their tests'],electrical_bench:['Electrical','Dev board wiring passes the pre-power checks'],electrical_drc:['Electrical','KiCad rule check, off-the-shelf parts'],
   mechanical_fit:['3D model','Enclosure fits the parts, printable, closed solid'],merge_review:['Merge review','You approve the change onto main']};
-const KEY={'3d':'stl',sch:'sch',bom:'bom'};
-let slug=null, after=0, logLines=[], open=new Set(), lastHtml='', shown={stl:null,sch:null,bom:null}, wasDead=false, resumed=false, curTab='3d';
+const KEY={'3d':'asm',wire:'asm',chk:'asm',fw:'asm',bom:'bom'};const TABS=[['3d','view3d'],['wire','viewwire'],['chk','viewchk'],['fw','viewfw'],['bom','viewbom']];
+let slug=null, after=0, logLines=[], open=new Set(), lastHtml='', shown={asm:null,bom:null}, wasDead=false, resumed=false, curTab='3d';
 const post=async(u,b)=>(await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null})).json();
 window.runner=a=>post('/runner/'+a).then(tick);
 window.act=(id,a)=>post(`/jobs/${id}/${a}`).then(tick);
 window.newIdea=async()=>{const p=$('ask').value.trim()||$('ask').placeholder;const r=await post('/jobs',{prompt:p,user:USER});$('ask').value='';location.hash='#/idea/'+r.slug};
 window.steer=async()=>{const p=$('steer').value.trim();if(!p||!slug)return;await post('/jobs',{prompt:p,user:USER,slug});$('steer').value='';tick()};
-window.tab=t=>{curTab=t;for(const [k,el] of [['3d','view3d'],['sch','viewsch'],['bom','viewbom']])$(el).hidden=k!==t;
-  [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',['3d','sch','bom'][i]===t));$('nosim').hidden=!!shown[KEY[t]]};
+window.tab=t=>{curTab=t;for(const [k,el] of TABS)$(el).hidden=k!==t;$('netchips').hidden=t!=='3d';$('readouts').hidden=t!=='3d';if(t!=='3d')$('selinfo').hidden=true;
+  [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',TABS[i][0]===t));$('nosim').hidden=!!shown[KEY[t]]};
 window.tog=(k,el)=>{el.open?open.add(k):open.delete(k)};
 function route(){const m=location.hash.match(/^#\/idea\/(.+)$/);slug=m?decodeURIComponent(m[1]):null;$('home').hidden=!!slug;$('idea').hidden=!slug;
-  $('title').textContent='';$('rail').innerHTML='';lastHtml='';$('chat').innerHTML='';shown={stl:null,sch:null,bom:null};clear3d();$('viewsch').innerHTML='';$('viewbom').innerHTML='';$('readouts').innerHTML='';$('nosim').hidden=false;tick()}
+  $('title').textContent='';$('rail').innerHTML='';lastHtml='';$('chat').innerHTML='';shown={asm:null,bom:null};clearAsm();$('viewbom').innerHTML='';$('readouts').innerHTML='';$('nosim').hidden=false;tick()}
 addEventListener('hashchange',route);
 const mark=s=>s==='verified'?'done':s==='running'?'open':s==='failed'?'fail':'';
 const ev=a=>a.commitSha?('commit '+a.commitSha.slice(0,10)):(a.output||a.result||'');
@@ -96,37 +97,33 @@ function render(s){const r=s.runner,pill=$('pill');
   const lk='runnerlog';h+=`<details class="gate runlog" ${open.has(lk)?'open':''} ontoggle="tog('${lk}',this)"><summary><i class="m sq"></i><b>Runner trace</b><span class="gl">live process output</span><svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary><pre class="term">${logLines.slice(-80).map(t=>`<span class="${/SIGKILL|exited/.test(t)?'k':/VERIFIED|resum|started|\[main\]/.test(t)?'g':/FAILED/.test(t)?'f':''}">${esc(t)}</span>`).join('\n')}</pre></details>`;
   if(h!==lastHtml){const c=$('chat'),stick=c.scrollTop+c.clientHeight>=c.scrollHeight-80;c.innerHTML=h;lastHtml=h;if(stick)c.scrollTop=c.scrollHeight;const np=c.querySelector('.term');if(np)np.scrollTop=np.scrollHeight}
   const has=gate=>[...T].reverse().find(t=>t.actions.some(a=>a.gateId===gate&&a.kind==='commit'&&a.status==='verified'));
-  const m=has('mechanical_fit');if(m&&shown.stl!==m.job._id){shown.stl=m.job._id;loadStl(m.job._id)}
-  const e=has('electrical_drc');if(e&&shown.sch!==e.job._id){shown.sch=e.job._id;shown.bom=e.job._id;loadSch(e.job._id);loadBom(e.job._id)}
-  const p=[...T].reverse().find(t=>t.actions.some(a=>a.gateId==='physics_calcs'&&a.kind==='gate'&&a.passed));
-  if(p){try{const o=JSON.parse(p.actions.filter(a=>a.gateId==='physics_calcs'&&a.kind==='gate'&&a.passed).pop().output.replace(/^ok /,''));
-    $('readouts').innerHTML=[['led_current_a','A','LED current'],['runtime_h','h','runtime'],['junction_temp_c','°C','junction']].filter(([k])=>o[k]!=null).map(([k,u,l])=>`<div class="ro"><span class="v">${o[k]}<small>${u}</small></span><span class="l"><i></i>${l} · verified</span></div>`).join('')}catch(x){}}
+  const e=has('electrical_bench');if(e&&shown.asm!==e.job._id){shown.asm=e.job._id;shown.bom=e.job._id;loadBench(e.job._id);loadBom(e.job._id)}
   $('nosim').hidden=!!shown[KEY[curTab]];
 }
-async function loadSch(id){const v=$('viewsch'),was=v.hidden;try{const r=await fetch(`/jobs/${id}/schematic.svg?t=${Date.now()}`);if(!r.ok)throw 0;v.hidden=false;v.innerHTML=await r.text();const svg=v.querySelector('svg');
-  svg.removeAttribute('width');svg.removeAttribute('height');crop(svg);v.hidden=was}catch(e){v.hidden=was;v.innerHTML=`<iframe src="/jobs/${id}/schematic.pdf#toolbar=0"></iframe>`}}
-function crop(svg){const vb=svg.viewBox.baseVal,R=svg.getBoundingClientRect();if(!vb||!vb.width||!R.width)return;let x0=1,y0=1,x1=0,y1=0;
-  for(const el of svg.querySelectorAll('path,text,circle,rect,polyline,polygon,line')){const b=el.getBoundingClientRect();if(!b.width&&!b.height)continue;
-    const a=(b.left-R.left)/R.width,c=(b.right-R.left)/R.width,d=(b.top-R.top)/R.height,e=(b.bottom-R.top)/R.height;
-    if(c-a>.5||e-d>.5||(a>.57&&d>.76)||a<.045||c>.955||d<.06||e>.94)continue;x0=Math.min(x0,a);y0=Math.min(y0,d);x1=Math.max(x1,c);y1=Math.max(y1,e)}
-  if(x1<=x0||y1<=y0)return;x0=Math.max(0,x0-.04);y0=Math.max(0,y0-.06);x1=Math.min(1,x1+.04);y1=Math.min(1,y1+.06);
-  svg.setAttribute('viewBox',`${vb.x+x0*vb.width} ${vb.y+y0*vb.height} ${(x1-x0)*vb.width} ${(y1-y0)*vb.height}`)}
+let asm=null;
+function clearAsm(){if(asm){asm.dispose();asm=null}for(const k of ['view3d','viewwire','viewchk','viewfw','netchips'])$(k).innerHTML='';$('selinfo').hidden=true}
+window.pickNet=n=>asm&&asm.select(n?{kind:'net',net:n}:null);
+function mdTable(md){let h='',open=false;for(const line of md.split('\n')){
+    if(line.startsWith('|')){const c=line.split('|').slice(1,-1).map(x=>x.trim());if(c.every(x=>/^-+$/.test(x)))continue;
+      if(!open){h+='<table><tr>'+c.map(x=>`<th>${esc(x)}</th>`).join('')+'</tr>';open=true}
+      else h+='<tr>'+c.map(x=>/^#[0-9a-f]{6}$/i.test(x)?`<td><i class="sw" style="background:${x}"></i></td>`:`<td>${esc(x)}</td>`).join('')+'</tr>'}
+    else{if(open){h+='</table>';open=false}if(line.startsWith('## '))h+=`<h3>${esc(line.slice(3))}</h3>`}}
+  return h+(open?'</table>':'')}
+async function loadBench(id){try{const d=await (await fetch(`/jobs/${id}/bench?t=${Date.now()}`)).json();clearAsm();
+  asm=mountAssembly($('view3d'),d,(sel,nets)=>{const b=$('selinfo');b.hidden=!sel||curTab!=='3d';b.innerHTML=sel?describe(sel,nets,d)+'<button class="btn sm ghost" onclick="pickNet(null)">Clear</button>':'';
+    [...$('netchips').children].forEach(c=>c.classList.toggle('on',nets.some(n=>n.name===c.dataset.net)&&!!sel))});
+  $('netchips').innerHTML=d.connections.nets.map(n=>`<button data-net="${esc(n.name)}" onclick="pickNet('${esc(n.name)}')" title="${esc(n.purpose)}"><i style="background:${esc(n.colour)}"></i>${esc(n.name)}</button>`).join('');
+  $('viewwire').innerHTML=`<div class="sheet"><div class="sheethead"><h2>Wiring</h2><button class="btn sm ghost" onclick="print()">Print</button></div>${mdTable(d.wiring_md)}</div>`;
+  const C=d.checks||{checks:[],not_checked:[]};
+  $('viewchk').innerHTML=`<div class="sheet"><h2>Pre-power checks</h2><table>${C.checks.map(c=>`<tr><td><span class="tag ${c.ok?'verified':'failed'}">${c.ok?'pass':'fail'}</span></td><td><b>${esc(c.title)}</b><br><span class="dim">${esc(c.detail)}</span></td></tr>`).join('')}</table>`+
+    (C.not_checked&&C.not_checked.length?`<h3>Not checked yet</h3><ul>${C.not_checked.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'')+
+    ((d.connections.bringup||[]).length?`<h3>Bring-up on the bench</h3><table><tr><th>Step</th><th>Measure</th><th>Expect</th></tr>${d.connections.bringup.map(b=>`<tr><td>${esc(b.step)}</td><td>${esc(b.measure)}</td><td>${esc(b.expect)}</td></tr>`).join('')}</table>`:'')+
+    (d.design.rationale?`<h3>Why this design</h3><p>${esc(d.design.rationale)}</p>`:'')+`</div>`;
+  $('viewfw').innerHTML=`<div class="sheet"><div class="sheethead"><h2>Firmware</h2><span class="dim">Arduino sketch · not compiled yet</span></div><pre class="code">${esc(d.firmware)}</pre></div>`;
+  const F=C.facts||{};$('readouts').innerHTML=[[F.worst_pin_mA,'mA','busiest pin, limit 20'],[F.rail5_mA,'mA','from USB, limit 400'],[d.connections.wires.length,'','jumper wires'],[F.cost_parts!=null?'$'+F.cost_parts.toFixed(2):null,'','parts, board not counted']].filter(r=>r[0]!=null).map(([v,u,l])=>`<div class="ro"><span class="v">${v}<small>${u}</small></span><span class="l"><i></i>${l}</span></div>`).join('');
+  tab(curTab)}catch(e){console.log('bench load failed',e)}}
 async function loadBom(id){try{const b=await (await fetch(`/jobs/${id}/bom`)).json();
-  $('viewbom').innerHTML=`<table><tr><th>Part</th><th>Vendor</th><th>Qty</th><th class="r">Cost</th></tr>`+b.lines.map(l=>`<tr><td>${esc(l.name)}</td><td>${esc(l.vendor)}</td><td>${l.qty}</td><td class="r mono">$${l.cost.toFixed(2)}</td></tr>`).join('')+`<tr class="tot"><td colspan="3">Total, off-the-shelf parts only</td><td class="r mono">$${b.total.toFixed(2)}</td></tr></table>`}catch(e){}}
-let three=null;
-function init3d(){const el=$('view3d'),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(35,1,1,5000);
-  const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});ren.setPixelRatio(devicePixelRatio);el.appendChild(ren.domElement);
-  scene.add(new THREE.HemisphereLight(0xffffff,0x8a9a96,1.15));const d=new THREE.DirectionalLight(0xffffff,1.4);d.position.set(120,180,160);scene.add(d);
-  const ctl=new OrbitControls(cam,ren.domElement);ctl.enableDamping=true;ctl.autoRotate=true;ctl.autoRotateSpeed=1.4;
-  const fit=()=>{const w=el.clientWidth||600,h=el.clientHeight||400;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
-  new ResizeObserver(fit).observe(el);fit();(function loop(){requestAnimationFrame(loop);ctl.update();ren.render(scene,cam)})();
-  three={scene,cam,ctl,mesh:null}}
-function clear3d(){if(three&&three.mesh){three.scene.remove(three.mesh);three.mesh=null}}
-function loadStl(id){if(!three)init3d();new STLLoader().load(`/jobs/${id}/model.stl?t=${Date.now()}`,geo=>{clear3d();geo.computeVertexNormals();geo.center();
-  const g=new THREE.Group();g.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x2f8f80,metalness:.25,roughness:.45,side:THREE.DoubleSide})));
-  g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo,28),new THREE.LineBasicMaterial({color:0x16211f,transparent:true,opacity:.35})));
-  g.rotation.y=Math.PI/2;three.scene.add(g);three.mesh=g;
-  geo.computeBoundingSphere();const R=geo.boundingSphere.radius;three.cam.position.set(R*2.9,R*1.7,R*3.6);three.ctl.target.set(0,0,0);three.ctl.update();$('nosim').hidden=curTab==='3d'})}
+  $('viewbom').innerHTML=`<table><tr><th>Part</th><th>Vendor</th><th>Qty</th><th class="r">Cost</th></tr>`+b.lines.map(l=>`<tr><td>${l.ref?`<span class="mono dim">${esc(l.ref)}</span> `:''}${esc(l.name)}${l.reusable?' <span class="tag pending">reusable</span>':''}</td><td>${esc(l.vendor)}</td><td>${l.qty}</td><td class="r mono">$${l.cost.toFixed(2)}</td></tr>`).join('')+`<tr class="tot"><td colspan="3">Total, off-the-shelf parts only</td><td class="r mono">$${b.total.toFixed(2)}</td></tr></table>`}catch(e){}}
 async function home(){try{const L=await (await fetch('/ideas?user='+USER)).json();
   $('lib').innerHTML=L.map(i=>`<button class="tile" onclick="location.hash='#/idea/${encodeURIComponent(i.slug)}'"><svg class="i cube" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><b>${esc(i.title)}</b><span class="rail mini">${(i.gates||[]).map(g=>`<i class="${mark(g)}"></i>`).join('')}</span><span class="st">${esc((i.status||'').replace('_',' '))}${i.jobs>1?` · ${i.jobs} runs`:''}</span></button>`).join('')}catch(e){}}
 async function tick(){try{if(slug){render(await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}&after=${after}`)).json())}

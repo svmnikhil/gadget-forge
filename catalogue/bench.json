@@ -172,7 +172,7 @@
  },
  {
   "partId": "res-tht",
-  "name": "Resistor 1/4 W through-hole (state the value)",
+  "name": "Resistor 1/4 W through-hole",
   "category": "resistor",
   "v1Allowed": true,
   "unitCost1": 0.05,
@@ -215,7 +215,8 @@
   },
   "verified": false,
   "source": "typical through-hole part; check the datasheet of the one you buy",
-  "needsValue": true
+  "needsValue": true,
+  "note": "state its value, e.g. '220' or '10k'"
  },
  {
   "partId": "btn-tact-6mm",
