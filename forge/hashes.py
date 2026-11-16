@@ -34,7 +34,9 @@ def catalogue_hash():
 
 
 def system_hashes(depends_on, design_dir):
-    out = {"catalogue": catalogue_hash()}
+    out = {}
+    if "catalogue" in depends_on:
+        out["catalogue"] = catalogue_hash()
     if "method" in depends_on:
         out["method"] = method_hash()
     if "kicad" in depends_on:

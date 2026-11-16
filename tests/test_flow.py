@@ -53,24 +53,40 @@ def fake_mechanical(ctx):
     ctx["record"]("write", "phase-6/enclosure.stl")
 
 
+BENCH_FW = "const int LED = 9;\nvoid setup(){ pinMode(LED, OUTPUT); pinMode(2, INPUT_PULLUP); }\nvoid loop(){ digitalWrite(LED, !digitalRead(2)); }\n"
+
+
+def bench_design(resistor="220"):
+    return {"boardId": "board-nano", "breadboardId": "bb-400",
+            "parts": [{"ref": "R1", "partId": "res-tht", "value": resistor}, {"ref": "D1", "partId": "led-5mm-white"},
+                      {"ref": "SW1", "partId": "btn-tact-6mm"}],
+            "nets": [{"name": "LED_DRV", "pins": ["U1.D9", "R1.1"], "purpose": "drive"},
+                     {"name": "LED_A", "pins": ["R1.2", "D1.A"], "purpose": "limited current"},
+                     {"name": "GND", "pins": ["U1.GND", "D1.K", "SW1.2"], "purpose": "return"},
+                     {"name": "BTN", "pins": ["U1.D2", "SW1.1"], "purpose": "button"}],
+            "pin_modes": [{"pin": "D9", "mode": "dout", "purpose": "LED"}, {"pin": "D2", "mode": "din_pullup", "purpose": "button"}],
+            "bringup": [], "rationale": "test"}
+
+
 def make_electrical(crash_on_attempt=None):
     def fake_electrical(ctx):
+        from forge import bench
         if ctx["attempt"] == crash_on_attempt:
-            ctx["record"]("tool_call", "create_schematic")        # work was sent, then the process died
+            ctx["record"]("write", "phase-5/design.json")         # work was sent, then the process died
             raise KeyboardInterrupt("simulated kill -9")
         d = Path(ctx["design_dir"]) / "phase-5"
-        d.mkdir(parents=True, exist_ok=True)
-        for f in ["flashlight.kicad_sch", "flashlight.kicad_pcb", "schematic.pdf", "F_Cu.gtl"]:
-            (d / f).write_text(f"attempt {ctx['attempt']}")
-        for label in ["create_schematic", "batch_add_and_connect", "run_erc (read-back)", "export_schematic_pdf"]:
-            ctx["record"]("tool_call", label)
-        (d / "bom.json").write_text(json.dumps([{"partId": p, "qty": 1} for p in
-            ["led-xpl-hi", "drv-cc-1a5", "sw-latch-8mm", "bat-18650-holder", "fuse-poly-2a"]]))
-        ctx["record"]("write", "phase-5/bom.json")
-        (d / "netlist.txt").write_text(NETLIST)
-        if ctx["attempt"] == 1:
-            return {"errors": ["clearance LED pad / BAT+ 0.15 < 0.20 mm", "unconnected net SW1.2"]}
-        return {"errors": []}
+        (d / "firmware").mkdir(parents=True, exist_ok=True)
+        design = bench_design("1" if ctx["attempt"] == 1 else "220")   # first try: no real current limiting
+        board, bb, cat = bench.load_board("board-nano", "bb-400")
+        conn, _ = bench.place(design, board, bb, cat)
+        (d / "design.json").write_text(json.dumps(design))
+        (d / "connections.json").write_text(json.dumps(conn))
+        (d / "firmware" / "firmware.ino").write_text(BENCH_FW)
+        (d / "wiring.md").write_text(bench.wiring_table(conn))
+        (d / "bom.json").write_text(json.dumps([{"partId": p["partId"], "qty": 1} for p in design["parts"]]))
+        for label in ["phase-5/design.json", "phase-5/connections.json", "phase-5/firmware/firmware.ino",
+                      "phase-5/wiring.md", "phase-5/bom.json"]:
+            ctx["record"]("write", label)
     return fake_electrical
 
 
@@ -97,17 +113,17 @@ def test_plan_validator_enforces_v1_rule():
 def test_full_run_with_retry_and_merge(env):
     db, saver = env
     job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-    assert db.actions.count_documents({"jobId": job_id, "status": "pending"}) == 16   # plan exists first
+    assert db.actions.count_documents({"jobId": job_id, "status": "pending"}) == 12   # plan exists first
     graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical(), "Mechanical": fake_mechanical}, saver)
 
     assert step(db, graph, "R1")
     job = db.jobs.find_one({"_id": job_id})
     assert job["kind"] == "new" and job["status"] == "done"                            # new idea: straight to main
-    assert [g["gateId"] for g in job["gates"]] == ["physics_calcs", "electrical_drc", "mechanical_fit"]
+    assert [g["gateId"] for g in job["gates"]] == ["physics_calcs", "electrical_bench"]
     assert all(g["status"] == "verified" for g in job["gates"])
-    gates = list(db.actions.find({"jobId": job_id, "gateId": "electrical_drc", "kind": "gate"}).sort("attempt", 1))
+    gates = list(db.actions.find({"jobId": job_id, "gateId": "electrical_bench", "kind": "gate"}).sort("attempt", 1))
     assert [(g["attempt"], g["passed"]) for g in gates] == [(1, False), (2, True)]
-    assert db.learnings.count_documents({"gate": "electrical_drc"}) == 1               # failure became a lesson
+    assert db.learnings.count_documents({"gate": "electrical_bench"}) == 1               # failure became a lesson
     main1 = gitops.git("rev-parse", "main")
     assert db.ideas.find_one({"slug": "flashlight-500"})["mainSha"] == main1
     assert not db.actions.count_documents({"jobId": job_id, "status": "pending"})
@@ -143,8 +159,8 @@ def test_crash_mid_electrical_resumes_without_replaying_physics(env):
     assert calls == ["physics"]                                                        # Physics ran once only
     dead = list(db.actions.find({"jobId": job_id, "superseded": True}))
     assert dead and all(d["status"] == "sent" for d in dead)                          # sent, never verified
-    assert sum(d["label"] == "create_schematic" for d in dead) == 2                   # the crash + failed try
-    assert db.actions.count_documents({"jobId": job_id, "label": "create_schematic", "status": "verified"}) == 1
+    assert sum(d["label"] == "phase-5/design.json" for d in dead) == 2                   # the crash + failed try
+    assert db.actions.count_documents({"jobId": job_id, "label": "phase-5/design.json", "status": "verified"}) == 1
 
 
 def test_reverify_reruns_only_gates_whose_system_changed(env, monkeypatch):
@@ -156,7 +172,8 @@ def test_reverify_reruns_only_gates_whose_system_changed(env, monkeypatch):
     graph = build_graph(db, roles, saver)
     step(db, graph, "R1")
     calls.clear()
-    monkeypatch.setenv("KICAD_VERSION_CMD", "echo design-rules-bumped")                # kicad system changes
+    from forge import hashes
+    monkeypatch.setattr(hashes, "catalogue_hash", lambda: "a-part-changed")           # the parts catalogue changes
     db.jobs.update_one({"_id": job_id}, {"$set": {"status": "queued"}, "$inc": {"run": 1}})
     step(db, graph, "R1")
     assert calls == ["E"]                                                              # Physics stayed verified
@@ -184,7 +201,7 @@ def test_role_crash_fails_the_gate_but_not_the_runner(env):
     assert step(db, graph, "R1")                                                       # no exception escapes
     job = db.jobs.find_one({"_id": job_id})
     assert job["status"] == "failed" and job["gates"][0]["status"] == "verified"
-    fails = list(db.actions.find({"jobId": job_id, "gateId": "electrical_drc", "kind": "gate"}))
+    fails = list(db.actions.find({"jobId": job_id, "gateId": "electrical_bench", "kind": "gate"}))
     assert len(fails) == 4 and "KiCad MCP server not found" in fails[0]["output"]
 
 
@@ -275,3 +292,52 @@ def test_bench_suggestion_for_a_pins_down_board():
     from forge import tray
     s = tray.suggest("board-nano", "bb-400")
     assert s["pieces"][0] == "tray-bb-400" and "tray-board-nano" not in s["pieces"] and s["notes"]
+
+
+def _bench_gate(design, tmp_path, mutate_conn=None):
+    from forge import bench, gates
+    d = tmp_path / "phase-5"
+    (d / "firmware").mkdir(parents=True, exist_ok=True)
+    board, bb, cat = bench.load_board(design["boardId"], design["breadboardId"])
+    conn, _ = bench.place(design, board, bb, cat)
+    if mutate_conn:
+        mutate_conn(conn)
+    (d / "design.json").write_text(json.dumps(design))
+    (d / "connections.json").write_text(json.dumps(conn))
+    (d / "firmware" / "firmware.ino").write_text(BENCH_FW)
+    (d / "bom.json").write_text("[]")
+    return gates.gate_electrical_bench(tmp_path)
+
+
+def test_bench_gate_passes_a_sound_design_and_names_each_fault(tmp_path):
+    ok, out, _ = _bench_gate(bench_design(), tmp_path)
+    assert ok, out
+    checks = json.loads((tmp_path / "phase-5" / "checks.json").read_text())
+    assert all(c["ok"] for c in checks["checks"]) and checks["not_checked"]
+
+    ok, out, _ = _bench_gate(bench_design("1"), tmp_path)                    # LED with no real series resistance
+    assert not ok and "mA" in out and "series resistor" in out
+
+    d = bench_design(); d["pin_modes"][1]["mode"] = "din"                    # button input with no pull-up
+    ok, out, _ = _bench_gate(d, tmp_path)
+    assert not ok and "floats" in out
+
+    d = bench_design(); d["nets"][1]["pins"] = ["R1.2", "D1.K"]; d["nets"][2]["pins"] = ["U1.GND", "D1.A", "SW1.2"]
+    ok, out, _ = _bench_gate(d, tmp_path)                                    # LED the wrong way round
+    assert not ok and "never lights" in out
+
+    d = bench_design(); d["pin_modes"][0] = {"pin": "A6", "mode": "dout", "purpose": "x"}; d["nets"][0]["pins"] = ["U1.A6", "R1.1"]
+    ok, out, _ = _bench_gate(d, tmp_path)                                    # a pin that cannot drive
+    assert not ok and "A6 cannot be used as dout" in out
+
+    d = bench_design(); d["nets"].append({"name": "OOPS", "pins": ["U1.5V", "U1.GND"], "purpose": "x"})
+    ok, out, _ = _bench_gate(d, tmp_path)
+    assert not ok                                                            # GND in two nets, i.e. a supply short
+
+    ok, out, _ = _bench_gate(bench_design(), tmp_path, mutate_conn=lambda c: c["wires"].pop(0))
+    assert not ok and "not wired" in out                                     # the wiring file must match the design
+
+    def cross(c):
+        c["wires"].append({"id": "WX", "from": "b12", "to": "b14", "net": "x", "colour": "#000"})
+    ok, out, _ = _bench_gate(bench_design(), tmp_path, mutate_conn=cross)    # a stray jumper from 5V to GND
+    assert not ok and "joins pins" in out

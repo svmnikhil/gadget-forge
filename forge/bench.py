@@ -1,0 +1,505 @@
+"""Benchtop V1 electrical design: a dev board on a breadboard.
+
+The agent supplies the LOGICAL design (parts, nets, pin modes, firmware). This module does the rest in
+code: it places the parts on the breadboard, routes jumper wires, and checks the result the way an
+engineer would before powering it: pins and modes, shorts, floating inputs, current per pin and per rail,
+and that the physical wiring really implements the declared nets.
+"""
+import itertools
+import json
+import re
+from pathlib import Path
+
+from . import sim
+from .tray import bench_parts
+
+BOARD_REF = "U1"
+TOP_ROWS, BOTTOM_ROWS = "abcde", "fghij"
+BOARD_ROWS = ("c", "g")                      # a 0.6 in wide board straddling the gap sits in rows c and g
+PART_ROW = {"top": "c", "bottom": "h"}
+FREE = {"top": {"board": "ab", "open": "abde"}, "bottom": {"board": "hij", "open": "fgij"}}
+RAILS = ("T+", "T-", "B+", "B-")
+PALETTE = ["#e0a100", "#1f8f4e", "#2f6fd0", "#8a4fc7", "#e0662a", "#12a3a3", "#c2378f", "#6b7a14"]
+GPIO_OUT_OHMS, PULLUP_OHMS = 25.0, 35000.0
+OUT_MODES, IN_MODES = {"dout", "pwm"}, {"din", "din_pullup", "adc"}
+MODE_CAP = {"dout": "dout", "pwm": "pwm", "din": "din", "din_pullup": "din", "adc": "adc", "i2c": "i2c",
+            "spi": "spi", "uart": "uart"}
+
+
+def strip_of(hole):
+    """'c12' -> 't12', 'h3' -> 'b3', 'T+7' -> 'T+'. Holes in one strip are joined inside the breadboard."""
+    if hole[:2] in RAILS:
+        return hole[:2]
+    return ("t" if hole[0] in TOP_ROWS else "b") + hole[1:]
+
+
+def split_pin(p):
+    ref, _, name = p.partition(".")
+    return ref, name
+
+
+# ---- placement and routing (code, not the model) ----------------------------------------------------
+
+def place(design, board, breadboard, catalogue):
+    """-> (connections dict, problems). Deterministic: the same design always gets the same layout."""
+    problems = []
+    cols = breadboard["strips"]["columns"]
+    n = board["mech"]["header"]["pins_per_row"]
+    pin_hole = {}
+    for p in board["pins"]:
+        pin_hole[f"{BOARD_REF}.{p['name']}#{p['row']}{p['index']}"] = f"{BOARD_ROWS[0] if p['row'] == 'A' else BOARD_ROWS[1]}{1 + p['index']}"
+    used = {}                                              # hole -> what occupies it
+    board_holes = {}                                       # 'U1.GND' -> [holes] (GND and RST appear twice)
+    for key, hole in pin_hole.items():
+        name = key.split("#")[0]
+        board_holes.setdefault(name, []).append(hole)
+        used[hole] = name
+    under_board = set(range(1, n + 1))
+
+    parts_out, cursor = [], {"top": n + 2, "bottom": n + 2}
+    straddles = lambda pt: any(h == "both" for pin in (catalogue.get(pt["partId"]) or {}).get("pins", []) for _, h in pin["at"])
+    for part in sorted(design["parts"], key=lambda pt: not straddles(pt)):
+        cat = catalogue.get(part["partId"])
+        if not cat or "pins" not in cat:
+            continue
+        width = max(dc for pin in cat["pins"] for dc, _ in pin["at"]) + 1
+        both = any(h == "both" for pin in cat["pins"] for _, h in pin["at"])
+        half = next((h for h in ("top", "bottom") if cursor[h] + width - 1 <= cols), None)
+        if both:
+            start = max(cursor.values())
+            half = "top" if start + width - 1 <= cols else None
+        if half is None:
+            problems.append(f"{part['ref']} does not fit: the {breadboard['name']} is full")
+            continue
+        start = max(cursor.values()) if both else cursor[half]
+        holes = {}
+        for pin in cat["pins"]:
+            hs = []
+            for dc, h in pin["at"]:
+                col = start + dc
+                hs += [f"e{col}", f"f{col}"] if h == "both" else [f"{PART_ROW[half]}{col}"]
+            holes[pin["name"]] = hs
+            for h in hs:
+                used[h] = f"{part['ref']}.{pin['name']}"
+        if both:
+            cursor["top"] = cursor["bottom"] = start + width + 1
+        else:
+            cursor[half] = start + width + 1
+        parts_out.append({"ref": part["ref"], "partId": part["partId"], "name": cat["name"], "value": part.get("value"),
+                          "half": "both" if both else half, "col": start, "pins": holes, "shape3d": cat.get("shape3d")})
+
+    holes_of = dict(board_holes)
+    for p in parts_out:
+        for name, hs in p["pins"].items():
+            holes_of[f"{p['ref']}.{name}"] = hs
+
+    def free_hole(strip):
+        if strip in RAILS:
+            return None
+        half, col = ("top" if strip[0] == "t" else "bottom"), int(strip[1:])
+        rows = FREE[half]["board" if col in under_board else "open"]
+        for r in rows:
+            h = f"{r}{col}"
+            if h not in used:
+                return h
+        return None
+
+    def rail_hole(rail, near):
+        col = min(max(near, 1), cols)
+        while f"{rail}{col}" in used and col < cols:
+            col += 1
+        while f"{rail}{col}" in used and col > 1:
+            col -= 1
+        return f"{rail}{col}"
+
+    wires, nets_out, colour_i = [], [], 0
+
+    def wire(a, b, net, colour):
+        used[a], used[b] = f"wire:{net}", f"wire:{net}"
+        wires.append({"id": f"W{len(wires) + 1}", "from": a, "to": b, "net": net, "colour": colour})
+
+    rails_in_use = {}
+    for net in design["nets"]:
+        names = [p for p in net["pins"] if p in holes_of]
+        kind = "5V" if f"{BOARD_REF}.5V" in names else "GND" if f"{BOARD_REF}.GND" in names else None
+        colour = {"5V": "#d22f27", "GND": "#1d1d1d"}.get(kind)
+        if colour is None:
+            colour, colour_i = PALETTE[colour_i % len(PALETTE)], colour_i + 1
+        nets_out.append({"name": net["name"], "pins": net["pins"], "purpose": net.get("purpose", ""), "colour": colour,
+                         "kind": kind or "signal"})
+        # one strip per member pin; a board pin that exists twice (GND) uses whichever copy is on the needed half
+        strips = []
+        for p in names:
+            for s in dict.fromkeys(strip_of(h) for h in holes_of[p]):
+                strips.append((p, s))
+        if kind:
+            sign = "+" if kind == "5V" else "-"
+            src_pin = f"{BOARD_REF}.{kind}"
+            src = {strip_of(h)[0]: strip_of(h) for h in holes_of.get(src_pin, [])}     # the board's own strips, by half
+            need = []                                      # one strip per part pin (a straddling pin is one node)
+            for p in names:
+                if p != src_pin:
+                    need.append((p, strip_of(holes_of[p][0])))
+            halves = list(dict.fromkeys(s[0] for _, s in need))
+            feed = {}
+            for h in halves:                               # bring the rail on this half up from the board
+                rail = ("T" if h == "t" else "B") + sign
+                if h in src:
+                    a = free_hole(src[h])
+                    if a:
+                        wire(a, rail_hole(rail, int(src[h][1:])), net["name"], colour)
+                        feed[h] = True
+            for h in halves:
+                if h in feed:
+                    continue
+                other = "b" if h == "t" else "t"
+                rail, orail = ("T" if h == "t" else "B") + sign, ("T" if other == "t" else "B") + sign
+                if other not in feed and other in src:
+                    a = free_hole(src[other])
+                    if a:
+                        wire(a, rail_hole(orail, int(src[other][1:])), net["name"], colour)
+                        feed[other] = True
+                if other in feed:
+                    wire(rail_hole(orail, cols), rail_hole(rail, cols), net["name"], colour)
+                    feed[h] = True
+                else:
+                    problems.append(f"could not bring {kind} to the {'top' if h == 't' else 'bottom'} rail")
+            for p, s_ in need:
+                a = free_hole(s_)
+                if a is None:
+                    problems.append(f"no free hole left next to {p} for the {kind} wire")
+                    continue
+                wire(a, rail_hole(("T" if s_[0] == "t" else "B") + sign, int(s_[1:])), net["name"], colour)
+        else:
+            chain = list(dict.fromkeys(s for _, s in strips))
+            merged = set()                                 # a part pin that straddles the gap already joins two strips
+            for p in names:
+                ss = list(dict.fromkeys(strip_of(h) for h in holes_of[p]))
+                for x in ss[1:]:
+                    merged.add(frozenset((ss[0], x)))
+            for a_s, b_s in zip(chain, chain[1:]):
+                if frozenset((a_s, b_s)) in merged:
+                    continue
+                a, b = free_hole(a_s), None
+                if a:
+                    used[a] = "hold"
+                    b = free_hole(b_s)
+                if not a or not b:
+                    problems.append(f"no free hole left to wire net {net['name']}")
+                    continue
+                wire(a, b, net["name"], colour)
+
+    out = {"schema": 1, "board": {"ref": BOARD_REF, "partId": board["partId"], "name": board["name"], "col": 1, "rows": list(BOARD_ROWS),
+                                  "pins": board_holes},
+           "breadboard": {"partId": breadboard["partId"], "name": breadboard["name"], "columns": cols},
+           "parts": parts_out, "nets": nets_out, "wires": wires, "pinModes": design.get("pin_modes", []),
+           "bringup": design.get("bringup", [])}
+    return out, problems
+
+
+def physical_nets(conn):
+    """Recompute, from holes alone, which pins are electrically joined on the breadboard."""
+    parent = {}
+
+    def find(x):
+        parent.setdefault(x, x)
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def union(a, b):
+        parent[find(a)] = find(b)
+
+    pins, seen_holes, clashes = {}, {}, []
+    for name, hs in conn["board"]["pins"].items():
+        pins[name] = hs
+    for p in conn["parts"]:
+        for name, hs in p["pins"].items():
+            pins[f"{p['ref']}.{name}"] = hs
+    for name, hs in pins.items():
+        for h in hs:
+            if h in seen_holes and seen_holes[h] != name:
+                clashes.append(f"{name} and {seen_holes[h]} share hole {h}")
+            seen_holes[h] = name
+            union(f"pin:{name}", strip_of(h))
+    for w in conn["wires"]:
+        for h in (w["from"], w["to"]):
+            if h in seen_holes:
+                clashes.append(f"wire {w['id']} and {seen_holes[h]} share hole {h}")
+            seen_holes[h] = w["id"]
+        union(strip_of(w["from"]), strip_of(w["to"]))
+    groups = {}
+    for name in pins:
+        groups.setdefault(find(f"pin:{name}"), set()).add(name)
+    return [g for g in groups.values()], clashes
+
+
+# ---- electrical model --------------------------------------------------------------------------------
+
+def _elements(conn, catalogue, board, level, pressed, knob, light):
+    """Linear and nonlinear elements for sim.solve with every output pin at `level`."""
+    node = {}
+    for net in conn["nets"]:
+        for p in net["pins"]:
+            node[p] = net["name"]
+    nd = lambda p: node.setdefault(p, f"_nc_{p}")
+    gnd, v5 = nd(f"{BOARD_REF}.GND"), nd(f"{BOARD_REF}.5V")
+    lin, nonlin, leds = [("V", v5, gnd, 5.0, "rail5")], [], []
+    if f"{BOARD_REF}.3V3" in node:
+        lin.append(("V", nd(f"{BOARD_REF}.3V3"), gnd, 3.3, "rail3v3"))
+    for m in conn["pinModes"]:
+        pin = f"{BOARD_REF}.{m['pin']}"
+        if pin not in node:
+            continue
+        if m["mode"] in OUT_MODES:
+            drv = f"_drv_{m['pin']}"
+            lin += [("V", drv, gnd, 5.0 if level == "high" else 0.0, f"pin:{m['pin']}"), ("R", drv, nd(pin), GPIO_OUT_OHMS)]
+        elif m["mode"] == "din_pullup":
+            lin.append(("R", v5, nd(pin), PULLUP_OHMS))
+    for p in conn["parts"]:
+        s = (catalogue.get(p["partId"]) or {}).get("sim")
+        if not s:
+            continue
+        ref, t = p["ref"], s["type"]
+        names = list(p["pins"])
+        a, b = nd(f"{ref}.{names[0]}"), nd(f"{ref}.{names[-1]}")
+        if t == "resistor":
+            lin.append(("R", a, b, max(sim.parse_value(p.get("value"), 0.0), 0.01)))
+        elif t == "load":
+            lin.append(("R", a, b, s["ohms"]))
+        elif t == "ldr":
+            lin.append(("R", a, b, s["bright"] if light == "bright" else s["dark"]))
+        elif t == "switch":
+            if pressed:
+                lin.append(("R", a, b, 0.01))
+        elif t == "pot":
+            w = nd(f"{ref}.{names[1]}")
+            lin += [("R", a, w, knob * s["ohms"] + 1), ("R", w, b, (1 - knob) * s["ohms"] + 1)]
+        elif t == "led":
+            nonlin.append(("LED", ref, nd(f"{ref}.A"), nd(f"{ref}.K"), s.get("vf", 2.0)))
+            leds.append(ref)
+    return lin, nonlin, leds, gnd
+
+
+def operating_point(conn, catalogue, board, level, pressed=False, knob=0.5, light="bright"):
+    lin, nonlin, leds, gnd = _elements(conn, catalogue, board, level, pressed, knob, light)
+    for states in itertools.product(*[("on", "off")] * len(nonlin)):
+        sol = sim.solve(lin, nonlin, states, gnd)
+        if sol and sim.consistent(nonlin, states, *sol):
+            V, I = sol
+            return {"pin_mA": {k[4:]: abs(v) * 1000 for k, v in I.items() if k.startswith("pin:")},
+                    "rail5_mA": abs(I.get("rail5", 0.0)) * 1000, "rail3v3_mA": abs(I.get("rail3v3", 0.0)) * 1000,
+                    "led_mA": {r: max(I.get(f"led:{r}", 0.0), 0.0) * 1000 for r in leds}, "V": V}
+    return None
+
+
+# ---- the gate ------------------------------------------------------------------------------------------
+
+def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
+    """-> (checks, facts). Each check is {id, title, ok, detail}; the gate passes when every check is ok."""
+    checks = []
+
+    def add(cid, title, problems, detail_ok):
+        checks.append({"id": cid, "title": title, "ok": not problems, "detail": "; ".join(problems) or detail_ok})
+
+    bpins = {p["name"]: p for p in board["pins"]}
+    part_by_ref = {p["ref"]: p for p in design["parts"]}
+
+    # 1. parts
+    probs, refs = [], [p["ref"] for p in design["parts"]]
+    if len(set(refs)) != len(refs) or BOARD_REF in refs:
+        probs.append(f"part references must be unique and must not reuse {BOARD_REF}")
+    for p in design["parts"]:
+        c = catalogue.get(p["partId"])
+        if not c or not c.get("v1Allowed") or "pins" not in c:
+            probs.append(f"{p['ref']}: '{p['partId']}' is not a V1 bench part in the catalogue")
+        elif c.get("needsValue") and not sim.parse_value(p.get("value"), 0):
+            probs.append(f"{p['ref']}: state a value (for example '220' or '10k')")
+    cost = sum((catalogue.get(p["partId"]) or {}).get("unitCost1", 0) for p in design["parts"])
+    if cost > thresholds["max_parts_cost"]:
+        probs.append(f"parts cost {cost:.2f} exceeds {thresholds['max_parts_cost']:.2f} (board and breadboard not counted)")
+    add("parts", "Parts are off-the-shelf catalogue parts", probs, f"{len(refs)} parts, {cost:.2f} excluding the reusable board and breadboard")
+
+    # 2. nets and pins
+    probs, seen = [], {}
+    for net in design["nets"]:
+        if len(net["pins"]) < 2:
+            probs.append(f"net {net['name']} has fewer than two pins")
+        for p in net["pins"]:
+            ref, name = split_pin(p)
+            if ref == BOARD_REF:
+                if name not in bpins:
+                    probs.append(f"{p}: the {board['name']} has no pin '{name}'")
+            else:
+                c = catalogue.get((part_by_ref.get(ref) or {}).get("partId")) or {}
+                if name not in [x["name"] for x in c.get("pins", [])]:
+                    probs.append(f"{p}: no such part pin (valid: {[x['name'] for x in c.get('pins', [])]})" if ref in part_by_ref
+                                 else f"{p}: no part with reference {ref}")
+            if p in seen and seen[p] != net["name"]:
+                probs.append(f"{p} is in two nets ({seen[p]} and {net['name']})")
+            seen[p] = net["name"]
+    for p in design["parts"]:
+        for x in (catalogue.get(p["partId"]) or {}).get("pins", []):
+            if f"{p['ref']}.{x['name']}" not in seen:
+                probs.append(f"{p['ref']}.{x['name']} is not connected to anything")
+    if f"{BOARD_REF}.GND" not in seen:
+        probs.append(f"{BOARD_REF}.GND is not used: the circuit has no ground return")
+    add("nets", "Every connection names a real pin and every part pin is wired", probs, f"{len(design['nets'])} nets, {len(seen)} pins")
+
+    # 3. pin modes
+    probs, modes = [], {m["pin"]: m["mode"] for m in design.get("pin_modes", [])}
+    for pin, mode in modes.items():
+        bp = bpins.get(pin)
+        if not bp or "caps" not in bp:
+            probs.append(f"{pin} is not a GPIO pin")
+        elif mode not in MODE_CAP or MODE_CAP[mode] not in bp["caps"]:
+            probs.append(f"{pin} cannot be used as {mode} (it supports {bp['caps']})")
+        if bp and bp.get("reserved"):
+            probs.append(f"{pin} is reserved ({bp['reserved']})")
+    for p in seen:
+        ref, name = split_pin(p)
+        if ref == BOARD_REF and "caps" in bpins.get(name, {}) and name not in modes:
+            probs.append(f"{p} is wired but has no pin mode")
+    for pin in modes:
+        if f"{BOARD_REF}.{pin}" not in seen:
+            probs.append(f"{pin} has a pin mode but is not wired")
+    add("pin_modes", "Each board pin is used for something it can do", probs, ", ".join(f"{k} {v}" for k, v in modes.items()) or "no GPIO used")
+
+    # 4. shorts and contention
+    probs = []
+    for net in design["nets"]:
+        names = {split_pin(p)[1] for p in net["pins"] if split_pin(p)[0] == BOARD_REF}
+        supplies = names & {"5V", "3V3", "VIN", "GND"}
+        if len(supplies) > 1:
+            probs.append(f"net {net['name']} shorts {' to '.join(sorted(supplies))}")
+        outs = [n for n in names if modes.get(n) in OUT_MODES]
+        if len(outs) > 1:
+            probs.append(f"net {net['name']} ties two outputs together ({', '.join(outs)})")
+        if outs and supplies:
+            probs.append(f"output {outs[0]} is wired straight to {sorted(supplies)[0]}")
+    add("shorts", "No supply is shorted and no two outputs fight", probs, "none found")
+
+    structural_ok = all(c["ok"] for c in checks)
+
+    # 5. physical wiring implements the nets
+    probs = []
+    if conn is None:
+        probs.append("no placement was produced")
+    else:
+        placed = {p["ref"] for p in conn["parts"]}
+        probs += [f"{p['ref']} is not placed: the {breadboard['name']} is full" for p in design["parts"] if p["ref"] not in placed]
+        groups, clashes = physical_nets(conn)
+        probs += clashes[:4]
+        want = {frozenset(n["pins"]) for n in design["nets"]}
+        got = {frozenset(g) for g in groups if len(g) > 1}
+        for g in got - want:
+            inter = [w for w in want if w & g]
+            probs.append("breadboard joins pins that the design keeps apart: " + ", ".join(sorted(g))[:160] if len(inter) != 1 or not g <= inter[0]
+                         else "net is only partly wired: " + ", ".join(sorted(inter[0] - g))[:160])
+        for w in want - got:
+            if not any(w & g for g in got - want):
+                probs.append("net is not wired on the breadboard: " + ", ".join(sorted(w))[:160])
+    add("wiring", "The jumper wires on the breadboard implement exactly the declared nets", probs[:5],
+        f"{len(conn['wires']) if conn else 0} jumper wires, {len(conn['parts']) if conn else 0} parts placed")
+
+    facts = {"cost_parts": round(cost, 2)}
+    # 6-8. currents, LED limiting, floating inputs (only meaningful on a structurally sound design)
+    if structural_ok and conn is not None:
+        lim = board["limits"]
+        worst_pin, worst_rail, led_probs, cur_probs, leds_max = {}, 0.0, [], [], {}
+        solved = True
+        for level, pressed, knob, light in itertools.product(("high", "low"), (False, True), (0.0, 1.0), ("bright", "dark")):
+            op = operating_point(conn, catalogue, board, level, pressed, knob, light)
+            if op is None:
+                solved = False
+                continue
+            for k, v in op["pin_mA"].items():
+                worst_pin[k] = max(worst_pin.get(k, 0), v)
+            worst_rail = max(worst_rail, op["rail5_mA"] + sum(op["pin_mA"].values()) if level == "high" else op["rail5_mA"])
+            for r, v in op["led_mA"].items():
+                leds_max[r] = max(leds_max.get(r, 0), v)
+        if not solved:
+            cur_probs.append("the circuit has no consistent operating point in some state")
+        for k, v in worst_pin.items():
+            if v > lim["gpio_mA"]:
+                cur_probs.append(f"{k} would carry {v:.0f} mA (limit {lim['gpio_mA']} mA per pin)")
+        if sum(worst_pin.values()) > lim["total_gpio_mA"]:
+            cur_probs.append(f"GPIO pins together would carry {sum(worst_pin.values()):.0f} mA (limit {lim['total_gpio_mA']} mA)")
+        if worst_rail > lim["rail_5V_mA_usb"]:
+            cur_probs.append(f"the 5 V rail would supply {worst_rail:.0f} mA (USB limit {lim['rail_5V_mA_usb']} mA)")
+        add("current", "No pin or rail is asked for more current than it can give", cur_probs,
+            f"worst pin {max(worst_pin.values(), default=0):.1f} mA of {lim['gpio_mA']} mA; 5 V rail {worst_rail:.0f} mA of {lim['rail_5V_mA_usb']} mA")
+        for r, v in leds_max.items():
+            mx = (catalogue[part_by_ref[r]["partId"]]["sim"]).get("max_mA", 20)
+            if v > mx:
+                led_probs.append(f"{r} would run at {v:.0f} mA (max {mx} mA): add or increase its series resistor")
+            elif v < 0.5:
+                led_probs.append(f"{r} never lights in any state ({v:.2f} mA): check its direction and what drives it")
+        add("leds", "Every LED is current-limited and can light", led_probs,
+            ", ".join(f"{r} {v:.1f} mA" for r, v in leds_max.items()) or "no LEDs")
+        float_probs = []
+        for pin, mode in modes.items():
+            if mode not in ("din", "adc"):
+                continue
+            op = operating_point(conn, catalogue, board, "low", False, 0.5, "bright")
+            net = next((n["name"] for n in design["nets"] if f"{BOARD_REF}.{pin}" in n["pins"]), None)
+            if op is None or net is None:
+                continue
+            # float test: pull the node weakly both ways; a driven node barely moves
+            hi = _probe(conn, catalogue, board, net, 5.0)
+            lo = _probe(conn, catalogue, board, net, 0.0)
+            if hi is not None and lo is not None and hi - lo > 2.5:
+                float_probs.append(f"{pin} floats when nothing is pressed: use mode din_pullup or add a resistor to 5V or GND")
+        add("inputs", "No input is left floating", float_probs, "all inputs are driven or pulled")
+        facts.update({"worst_pin_mA": round(float(max(worst_pin.values(), default=0)), 1), "rail5_mA": int(round(float(worst_rail))),
+                      "led_mA": {k: round(float(v), 1) for k, v in leds_max.items()},
+                      "pin_mA": {k: round(float(v), 1) for k, v in worst_pin.items()}})
+
+    # 9. firmware (static; compiling and running it is a later gate)
+    probs = []
+    if not re.search(r"void\s+setup\s*\(", firmware or "") or not re.search(r"void\s+loop\s*\(", firmware or ""):
+        probs.append("the sketch needs setup() and loop()")
+    for pin, mode in modes.items():
+        num = str(bpins[pin]["gpio"]) if pin in bpins and "gpio" in bpins[pin] else None
+        token = pin if pin.startswith("A") else pin[1:]
+        if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(token)}(?![A-Za-z0-9_])", firmware or "") and \
+           not (num and re.search(rf"(?<![A-Za-z0-9_]){num}(?![A-Za-z0-9_])", firmware or "")):
+            probs.append(f"the sketch never refers to pin {pin}")
+        if mode == "din_pullup" and "INPUT_PULLUP" not in (firmware or ""):
+            probs.append(f"{pin} is din_pullup but the sketch never uses INPUT_PULLUP")
+    add("firmware", "The sketch uses the pins the wiring uses", probs, "pins match; not yet compiled or run")
+    return checks, facts
+
+
+def _probe(conn, catalogue, board, net, to_v):
+    """Voltage of a net when tugged through 10 Mohm toward to_v, with outputs low and nothing pressed."""
+    lin, nonlin, leds, gnd = _elements(conn, catalogue, board, "low", False, 0.5, "bright")
+    lin += [("V", "_probe", gnd, to_v, "probe"), ("R", "_probe", net, 1e7)]
+    for states in itertools.product(*[("on", "off")] * len(nonlin)):
+        sol = sim.solve(lin, nonlin, states, gnd)
+        if sol and sim.consistent(nonlin, states, *sol):
+            return sol[0].get(net)
+    return None
+
+
+def wiring_table(conn):
+    def label(h):
+        if h[:2] in RAILS:
+            return f"{'top' if h[0] == 'T' else 'bottom'} {'+' if h[1] == '+' else '-'} rail, hole {h[2:]}"
+        return f"hole {h}"
+    rows = ["| Wire | Colour | From | To | Net | Purpose |", "|---|---|---|---|---|---|"]
+    purpose = {n["name"]: n["purpose"] for n in conn["nets"]}
+    for w in conn["wires"]:
+        rows.append(f"| {w['id']} | {w['colour']} | {label(w['from'])} | {label(w['to'])} | {w['net']} | {purpose.get(w['net'], '')} |")
+    place = ["| Part | What | Where |", "|---|---|---|",
+             f"| {conn['board']['ref']} | {conn['board']['name']} | rows {conn['board']['rows'][0]} and {conn['board']['rows'][1]}, columns 1 to 15, USB end at column 1 |"]
+    for p in conn["parts"]:
+        where = ", ".join(f"{k} in {'/'.join(v)}" for k, v in p["pins"].items())
+        place.append(f"| {p['ref']} | {p['name']}{' ' + str(p['value']) if p.get('value') else ''} | {where} |")
+    return "# Wiring\n\n## Place the parts\n\n" + "\n".join(place) + "\n\n## Run the jumper wires\n\n" + "\n".join(rows) + "\n"
+
+
+def load_board(board_id="board-nano", breadboard_id="bb-830"):
+    cat = bench_parts()
+    return cat[board_id], cat[breadboard_id], cat

@@ -10,10 +10,32 @@ gates:
       - {kind: write, label: "phase-3/calcs.py"}
       - {kind: write, label: "phase-3/assumptions.md"}
       - {kind: write, label: "phase-3/behaviour.json"}
+  - gateId: electrical_bench
+    role: Electrical
+    check: gate_electrical_bench
+    dependsOn: [method, catalogue]
+    # V1 is a benchtop build: a dev board on a breadboard. Code checks the wiring like an engineer would
+    # before powering it. Compiling and running the firmware is a later gate.
+    thresholds: {max_parts_cost: 25.0}
+    steps:
+      - {kind: write, label: "phase-5/design.json"}
+      - {kind: write, label: "phase-5/connections.json"}
+      - {kind: write, label: "phase-5/firmware/firmware.ino"}
+      - {kind: write, label: "phase-5/wiring.md"}
+      - {kind: write, label: "phase-5/bom.json"}
+  - gateId: merge_review
+    role: null
+    check: human
+    dependsOn: []
+    steps: []
+
+# Not planned for new jobs. electrical_drc (KiCad) returns with the V2 PCB; mechanical_fit is the old
+# enclosure designer, parked until the tray-based designer replaces it.
+dormant:
   - gateId: electrical_drc
     role: Electrical
     check: gate_electrical
-    dependsOn: [method, kicad]
+    dependsOn: [method, kicad, catalogue]
     # KiCad's rule engine is the judge: ERC on the schematic; DRC too once a board exists.
     thresholds: {max_rule_errors: 0, max_cost_qty1: 25.0}
     # Real tool names from mixelpixx/KiCAD-MCP-Server v2.9 (docs/TOOL_INVENTORY.md)
@@ -30,15 +52,10 @@ gates:
   - gateId: mechanical_fit
     role: Mechanical
     check: gate_mechanical
-    dependsOn: [method]
+    dependsOn: [method, catalogue]
     # The enclosure must hold the verified BOM, be printable, and be a closed solid.
     thresholds: {min_wall_mm: 1.2, max_wall_mm: 4.0, clearance_mm: 0.5, body_margin_mm: 2.0,
                  head_margin_mm: 6.0, max_total_len_mm: 220}
     steps:
       - {kind: write, label: "phase-6/enclosure.json"}
       - {kind: write, label: "phase-6/enclosure.stl"}
-  - gateId: merge_review
-    role: null
-    check: human
-    dependsOn: []
-    steps: []

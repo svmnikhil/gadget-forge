@@ -18,6 +18,12 @@ def load_catalogue():
     return {p["partId"]: p for p in json.loads(CATALOGUE_FILE.read_text())}
 
 
+def gate_defs():
+    """Every gate definition, planned or dormant, by id (thresholds and tool lists are looked up here)."""
+    m = load_method()
+    return {g["gateId"]: g for g in m["gates"] + m.get("dormant", [])}
+
+
 def plan_gates(scope=None):
     """Same input, same plan. Returns (gates for the job doc, default steps per gate)."""
     method = load_method()
@@ -34,7 +40,7 @@ def plan_gates(scope=None):
 def validate_plan(steps):
     """Binding check on any proposed steps (e.g. from the Strategist).
     Returns (accepted, rejected) where rejected items carry a reason."""
-    method = {g["gateId"]: g for g in load_method()["gates"]}
+    method = gate_defs()
     cat = load_catalogue()
     accepted, rejected = {}, []
     for gate_id, gate_steps in steps.items():

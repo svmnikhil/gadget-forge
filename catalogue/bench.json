@@ -73,5 +73,357 @@
   },
   "verified": false,
   "source": "typical dimensions; makers differ by about 1 mm, measure yours"
+ },
+ {
+  "partId": "led-5mm-red",
+  "name": "LED 5 mm red",
+  "category": "led",
+  "v1Allowed": true,
+  "unitCost1": 0.2,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "A",
+    "role": "anode (long leg)",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "K",
+    "role": "cathode (short leg, flat side)",
+    "at": [
+     [
+      1,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "led",
+   "vf": 2.0,
+   "max_mA": 20
+  },
+  "shape3d": {
+   "type": "led5",
+   "colour": "#d8342a"
+  },
+  "mech": {
+   "bbox": [
+    5,
+    5,
+    8.6
+   ]
+  },
+  "verified": false,
+  "source": "typical through-hole part; check the datasheet of the one you buy"
+ },
+ {
+  "partId": "led-5mm-white",
+  "name": "LED 5 mm white",
+  "category": "led",
+  "v1Allowed": true,
+  "unitCost1": 0.3,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "A",
+    "role": "anode (long leg)",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "K",
+    "role": "cathode (short leg, flat side)",
+    "at": [
+     [
+      1,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "led",
+   "vf": 3.0,
+   "max_mA": 20
+  },
+  "shape3d": {
+   "type": "led5",
+   "colour": "#f4f1e6"
+  },
+  "mech": {
+   "bbox": [
+    5,
+    5,
+    8.6
+   ]
+  },
+  "verified": false,
+  "source": "typical through-hole part; check the datasheet of the one you buy"
+ },
+ {
+  "partId": "res-tht",
+  "name": "Resistor 1/4 W through-hole (state the value)",
+  "category": "resistor",
+  "v1Allowed": true,
+  "unitCost1": 0.05,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "1",
+    "role": "either end",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "2",
+    "role": "either end",
+    "at": [
+     [
+      3,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "resistor"
+  },
+  "shape3d": {
+   "type": "axial",
+   "colour": "#c9a66b"
+  },
+  "mech": {
+   "bbox": [
+    2.4,
+    6.3,
+    2.4
+   ]
+  },
+  "verified": false,
+  "source": "typical through-hole part; check the datasheet of the one you buy",
+  "needsValue": true
+ },
+ {
+  "partId": "btn-tact-6mm",
+  "name": "Tactile pushbutton 6 mm",
+  "category": "switch",
+  "v1Allowed": true,
+  "unitCost1": 0.15,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "1",
+    "role": "one side (both legs on this side are joined)",
+    "at": [
+     [
+      0,
+      "both"
+     ]
+    ]
+   },
+   {
+    "name": "2",
+    "role": "other side; joined to 1 while pressed",
+    "at": [
+     [
+      2,
+      "both"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "switch"
+  },
+  "shape3d": {
+   "type": "button",
+   "colour": "#2b2b2b"
+  },
+  "mech": {
+   "bbox": [
+    6,
+    6,
+    5
+   ]
+  },
+  "verified": false,
+  "source": "typical through-hole part; check the datasheet of the one you buy",
+  "note": "straddles the centre gap, so each pin joins the top and bottom strip of its column"
+ },
+ {
+  "partId": "pot-10k-trim",
+  "name": "Potentiometer 10k, breadboard trimmer",
+  "category": "pot",
+  "v1Allowed": true,
+  "unitCost1": 0.9,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "1",
+    "role": "end at knob 0.0",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "W",
+    "role": "wiper",
+    "at": [
+     [
+      1,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "3",
+    "role": "end at knob 1.0",
+    "at": [
+     [
+      2,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "pot",
+   "ohms": 10000
+  },
+  "shape3d": {
+   "type": "pot",
+   "colour": "#2f5fa8"
+  },
+  "mech": {
+   "bbox": [
+    9.5,
+    9.5,
+    5
+   ]
+  },
+  "verified": false,
+  "source": "typical through-hole part; check the datasheet of the one you buy"
+ },
+ {
+  "partId": "ldr-gl5528",
+  "name": "Photoresistor GL5528",
+  "category": "sensor",
+  "v1Allowed": true,
+  "unitCost1": 0.4,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "1",
+    "role": "either end",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "2",
+    "role": "either end",
+    "at": [
+     [
+      2,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "ldr",
+   "dark": 1000000,
+   "bright": 5000
+  },
+  "shape3d": {
+   "type": "ldr",
+   "colour": "#b8562e"
+  },
+  "mech": {
+   "bbox": [
+    5.1,
+    4.3,
+    2.4
+   ]
+  },
+  "verified": false,
+  "source": "typical through-hole part; check the datasheet of the one you buy"
+ },
+ {
+  "partId": "buzzer-active-5v",
+  "name": "Active buzzer 5 V",
+  "category": "buzzer",
+  "v1Allowed": true,
+  "unitCost1": 0.8,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "+",
+    "role": "positive (marked)",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "-",
+    "role": "negative",
+    "at": [
+     [
+      3,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "load",
+   "ohms": 170
+  },
+  "shape3d": {
+   "type": "buzzer",
+   "colour": "#1c1c1c"
+  },
+  "mech": {
+   "bbox": [
+    12,
+    12,
+    9.5
+   ]
+  },
+  "verified": false,
+  "source": "typical through-hole part; check the datasheet of the one you buy"
+ },
+ {
+  "partId": "wire-jumper-kit",
+  "name": "Jumper wire kit, male to male",
+  "category": "wire",
+  "v1Allowed": true,
+  "unitCost1": 3.5,
+  "vendor": "generic",
+  "verified": false,
+  "source": "any kit"
  }
 ]

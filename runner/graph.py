@@ -100,6 +100,7 @@ def build_graph(db, roles, checkpointer, reflect=None):
         idea_file = gitops.design_dir(job["createdBy"], job["ideaSlug"]) / "idea.md"
         ctx = {"prompt": idea_file.read_text().strip() if idea_file.exists() else job["prompt"], "gate": gate, "attempt": state["attempt"],
                "recall": state.get("recall", []), "record": record,
+               "bench": db.settings.find_one({"_id": job["createdBy"]}) or {},
                "renew": lambda: ledger.renew(db, job["_id"], config["configurable"]["runner_id"]),
                "deadline": time.time() + ATTEMPT_LIMIT_S,
                "design_dir": gitops.design_dir(job["createdBy"], job["ideaSlug"])}
@@ -120,6 +121,8 @@ def build_graph(db, roles, checkpointer, reflect=None):
             passed, output, paths = False, state["role_error"], []
         elif gate["check"] == "gate_physics":
             passed, output, paths = gate_checks.gate_physics(ddir)
+        elif gate["check"] == "gate_electrical_bench":
+            passed, output, paths = gate_checks.gate_electrical_bench(ddir)
         elif gate["check"] == "gate_mechanical":
             passed, output, paths = gate_checks.gate_mechanical(ddir)
         else:

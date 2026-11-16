@@ -110,9 +110,9 @@ async def _electrical(ctx):
     from langchain_mcp_adapters.tools import load_mcp_tools
     from langgraph.prebuilt import create_react_agent
 
-    from forge.plan import load_catalogue, load_method
+    from forge.plan import gate_defs, load_catalogue, load_method
 
-    gate = next(g for g in load_method()["gates"] if g["gateId"] == "electrical_drc")
+    gate = gate_defs()["electrical_drc"]
     env = {**os.environ}
     kpy = "/Applications/KiCad/KiCad.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3"
     if "KICAD_PYTHON" not in env and Path(kpy).exists():     # never let the server pick the venv's Python
@@ -255,14 +255,14 @@ class Enclosure(BaseModel):
 
 def mechanical(ctx):
     from forge import mech
-    from forge.plan import load_catalogue, load_method
+    from forge.plan import gate_defs, load_catalogue, load_method
     d = Path(ctx["design_dir"])
     bom_file = d / "phase-5" / "bom.json"
     bom = json.loads(bom_file.read_text()) if bom_file.exists() else []
     cat = load_catalogue()
     parts = [{"part": cat[l["partId"]]["name"], **cat[l["partId"]]["dims"]} for l in bom
              if l.get("partId") in cat and cat[l["partId"]].get("dims")]
-    t = next(g for g in load_method()["gates"] if g["gateId"] == "mechanical_fit")["thresholds"]
+    t = gate_defs()["mechanical_fit"]["thresholds"]
     task = (_role_prompt("Mechanical", ctx) +
             "\nDesign the enclosure so that it LOOKS like this kind of gadget, not a generic container. "
             "Think about how the real product is shaped and used (a wall nightlight is a small box that sits "
@@ -301,4 +301,89 @@ def reflect(gate_id, idea, failure, trace):
     return _text(out.content).strip()[:700]
 
 
-ROLES = {"Physics": physics, "Electrical": electrical, "Mechanical": mechanical}
+class BenchPart(BaseModel):
+    ref: str = Field(description="reference such as R1, D1, SW1 (never U1: that is the dev board)")
+    partId: str = Field(description="a partId from the bench parts list")
+    value: str | None = Field(None, description="required for resistors, e.g. '220' or '10k'; else null")
+
+
+class BenchNet(BaseModel):
+    name: str = Field(description="short net name, e.g. 5V, GND, LED_DRV, BTN")
+    pins: list[str] = Field(description="every pin joined by this net, as 'U1.<board pin>' or '<ref>.<part pin>'")
+    purpose: str = Field(description="what this connection is for, in a few words")
+
+
+class PinMode(BaseModel):
+    pin: str = Field(description="board pin name without the 'U1.' prefix, e.g. D9 or A0")
+    mode: str = Field(description="one of dout, pwm, din, din_pullup, adc")
+    purpose: str
+
+
+class BringUp(BaseModel):
+    step: str = Field(description="what to do, e.g. 'Power over USB with nothing pressed'")
+    measure: str = Field(description="where to put the meter or what to observe")
+    expect: str = Field(description="the expected reading or behaviour, with units")
+
+
+class BenchDesign(BaseModel):
+    parts: list[BenchPart]
+    nets: list[BenchNet]
+    pin_modes: list[PinMode] = Field(description="one entry for every board GPIO pin that appears in a net")
+    firmware: str = Field(description="a complete Arduino sketch (setup and loop) that implements the behaviour, "
+                          "using exactly the pins in pin_modes")
+    bringup: list[BringUp] = Field(description="3 to 6 ordered checks a person does with the built circuit")
+    rationale: str = Field(description="two or three sentences: why these parts, pins and values")
+
+
+def electrical_bench(ctx):
+    """V1: design a benchtop circuit on the user's dev board. The model decides parts, nets, pin modes and
+    firmware; code places the parts on the breadboard, routes the jumper wires and writes the artefacts."""
+    from forge import bench
+    settings = ctx.get("bench") or {}
+    board_id, bb_id = settings.get("boardId") or "board-nano", settings.get("breadboardId") or "bb-830"
+    board, breadboard, cat = bench.load_board(board_id, bb_id)
+    d = Path(ctx["design_dir"])
+    beh = d / "phase-3" / "behaviour.json"
+    pins = [{"pin": p["name"], "can": p["caps"], **({"note": p.get("reserved") or p.get("note")} if p.get("reserved") or p.get("note") else {})}
+            for p in board["pins"] if "caps" in p]
+    parts = [{"partId": p["partId"], "name": p["name"], "pins": [{x["name"]: x["role"]} for x in p["pins"]],
+              **({"note": p["note"]} if p.get("note") else {})} for p in cat.values() if p.get("v1Allowed") and "pins" in p and p["category"] != "dev_board"]
+    task = (_role_prompt("Electrical", ctx) +
+            f"\nThe user's dev board is the {board['name']} (reference U1, {board['logic_v']} V logic, powered over USB) "
+            f"on a {breadboard['name']}.\n"
+            f"Board power pins: U1.5V, U1.3V3, U1.GND, U1.VIN. Board GPIO pins and what each can do: {json.dumps(pins)}\n"
+            f"Limits: {json.dumps(board['limits'])}\n"
+            f"Bench parts you may use (use only these partIds; pins are named exactly as shown): {json.dumps(parts)}\n"
+            "Rules the code will check: every part pin must be in exactly one net; there must be a net containing "
+            "U1.GND, and one containing U1.5V only if a part needs the supply directly; every board GPIO pin in a net needs a pin mode "
+            "it supports; do not use RX0 or TX1; every LED needs a series resistor sized for at most 20 mA from a "
+            "5 V pin; no pin may carry more than 20 mA; a button input must use din_pullup (button to GND) or have "
+            "its own resistor to a rail; the sketch must use exactly these pins. Do not add parts the idea does "
+            "not need.\n"
+            f"Behaviour the firmware must implement (from the Physics stage): {beh.read_text() if beh.exists() else '[]'}")
+    out = _model().with_structured_output(BenchDesign).invoke(task, _trace(ctx, "Electrical"))
+    design = out.model_dump()
+    firmware = design.pop("firmware")
+    design.update({"boardId": board_id, "breadboardId": bb_id})
+    p5 = d / "phase-5"
+    (p5 / "firmware").mkdir(parents=True, exist_ok=True)
+    (p5 / "design.json").write_text(json.dumps(design, indent=1))
+    ctx["record"]("write", "phase-5/design.json", result=f"{len(design['parts'])} parts, {len(design['nets'])} nets; {design['rationale']}"[:400])
+    conn, problems = bench.place(design, board, breadboard, cat)
+    (p5 / "connections.json").write_text(json.dumps(conn, indent=1))
+    ctx["record"]("write", "phase-5/connections.json",
+                  result=(f"{len(conn['parts'])} parts placed, {len(conn['wires'])} jumper wires" + ("; " + "; ".join(problems) if problems else ""))[:400])
+    (p5 / "firmware" / "firmware.ino").write_text(firmware)
+    ctx["record"]("write", "phase-5/firmware/firmware.ino", result=f"{len(firmware.splitlines())} lines")
+    (p5 / "wiring.md").write_text(bench.wiring_table(conn))
+    ctx["record"]("write", "phase-5/wiring.md")
+    bom = [{"partId": board_id, "qty": 1, "ref": "U1", "reusable": True}, {"partId": bb_id, "qty": 1, "ref": "BB1", "reusable": True}]
+    bom += [{"partId": p["partId"], "qty": 1, "ref": p["ref"], "value": p.get("value")} for p in design["parts"]]
+    bom.append({"partId": "wire-jumper-kit", "qty": 1, "ref": "W", "reusable": True})
+    (p5 / "bom.json").write_text(json.dumps(bom, indent=1))
+    ctx["record"]("write", "phase-5/bom.json", result=f"{len(bom)} lines")
+    print(f"  [bench] {len(conn['parts'])} parts, {len(conn['wires'])} wires on {board['name']}", flush=True)
+    return None
+
+
+ROLES = {"Physics": physics, "Electrical": electrical_bench, "Mechanical": mechanical, "ElectricalKiCad": electrical}

@@ -5,14 +5,14 @@ from pathlib import Path
 
 import forge  # noqa: F401  (loads .env)
 from forge import gates
-from forge.plan import load_method
+from forge.plan import gate_defs
 from runner.roles import electrical
 
 PROMPT = " ".join(sys.argv[1:]) or "A simple flashlight with a toggle button to click ON/OFF. 500 lumens."
 d = Path(".loop/smoke").resolve()
 shutil.rmtree(d, ignore_errors=True)
 d.mkdir(parents=True)
-gate = next(g for g in load_method()["gates"] if g["gateId"] == "electrical_drc")
+gate = gate_defs()["electrical_drc"]
 log = []
 ctx = {"prompt": PROMPT, "gate": gate, "attempt": 1, "recall": [], "design_dir": d,
        "record": lambda kind, label, **extra: log.append((kind, label, extra))}

@@ -9,7 +9,8 @@ from .plan import load_catalogue, load_method
 
 
 def _thresholds(gate_id):
-    return next(g for g in load_method()["gates"] if g["gateId"] == gate_id)["thresholds"]
+    from .plan import gate_defs
+    return gate_defs()[gate_id]["thresholds"]
 
 
 def gate_physics(design_dir):
@@ -150,3 +151,33 @@ def gate_mechanical(design_dir):
     ok = (f"ok: holds {len(need['parts'])} parts, wall {p['wall_mm']} mm, {total} mm long, "
           f"closed solid ({len(tris)} triangles)")
     return (not problems), ("; ".join(problems) or ok), paths
+
+
+def gate_electrical_bench(design_dir):
+    """Benchtop V1: the committed breadboard wiring must implement the committed design, and the design must
+    survive an engineer's pre-power checks. Reads only files on disk; writes checks.json as evidence."""
+    from . import bench
+    t = _thresholds("electrical_bench")
+    d = Path(design_dir) / "phase-5"
+    files = [d / "design.json", d / "connections.json", d / "firmware" / "firmware.ino", d / "bom.json"]
+    if not files[0].exists():
+        return False, "missing design.json", files
+    design = json.loads(files[0].read_text())
+    conn = json.loads(files[1].read_text()) if files[1].exists() else None
+    firmware = files[2].read_text() if files[2].exists() else ""
+    try:
+        board, breadboard, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
+        checks, facts = bench.check(design, conn, firmware, board, breadboard, cat, t)
+    except Exception as e:
+        return False, f"design.json is not a valid bench design: {type(e).__name__}: {e}", files
+    if not files[3].exists():
+        checks.append({"id": "bom", "title": "A parts list exists", "ok": False, "detail": "missing bom.json"})
+    (d / "checks.json").write_text(json.dumps({"checks": checks, "facts": facts,
+                                               "not_checked": ["firmware is not compiled yet", "behaviour scenarios are not run against the firmware yet"]}, indent=1))
+    bad = [c for c in checks if not c["ok"]]
+    if bad:
+        return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files + [d / "checks.json"]
+    ok = (f"ok: {len(checks)} wiring checks passed on the {board['name']}; {len(conn['wires'])} jumper wires, "
+          f"{len(conn['parts'])} parts; worst pin {facts.get('worst_pin_mA', 0)} mA, 5 V rail {facts.get('rail5_mA', 0)} mA. "
+          "Firmware not compiled or run yet")
+    return True, ok, files + [d / "checks.json"]
