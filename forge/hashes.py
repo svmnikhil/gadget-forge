@@ -27,8 +27,14 @@ def kicad_hash(design_dir):
     return _sha(version, rules)
 
 
+def catalogue_hash():
+    """Every part file: a changed pinout or dimension must re-verify the gates that relied on it."""
+    files = sorted((ROOT / "catalogue").rglob("*.json"))
+    return _sha(*[f.read_bytes() for f in files])
+
+
 def system_hashes(depends_on, design_dir):
-    out = {}
+    out = {"catalogue": catalogue_hash()}
     if "method" in depends_on:
         out["method"] = method_hash()
     if "kicad" in depends_on:

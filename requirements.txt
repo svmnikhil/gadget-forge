@@ -13,7 +13,3 @@ mongomock
 python-dotenv
 langchain-anthropic
 langchain-openai
-tripo3d
-ddgs
-trimesh
-pillow

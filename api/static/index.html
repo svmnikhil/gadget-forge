@@ -121,12 +121,7 @@ function init3d(){const el=$('view3d'),scene=new THREE.Scene(),cam=new THREE.Per
   new ResizeObserver(fit).observe(el);fit();(function loop(){requestAnimationFrame(loop);ctl.update();ren.render(scene,cam)})();
   three={scene,cam,ctl,mesh:null}}
 function clear3d(){if(three&&three.mesh){three.scene.remove(three.mesh);three.mesh=null}}
-function refThumb(id){const v=$('view3d');v.style.position='relative';let im=document.getElementById('refimg');
-  if(!im){im=document.createElement('img');im.id='refimg';im.title='Reference photo the model was built from';im.alt='reference photo';
-    im.style.cssText='position:absolute;right:12px;bottom:12px;width:104px;max-height:104px;object-fit:contain;background:#fff;border:1px solid rgba(0,0,0,.18);border-radius:8px;padding:3px;z-index:3';
-    im.onerror=()=>{im.style.display='none'};im.onload=()=>{im.style.display='block'};v.appendChild(im)}
-  im.src=`/jobs/${id}/reference.png?t=${Date.now()}`}
-function loadStl(id){if(!three)init3d();refThumb(id);new STLLoader().load(`/jobs/${id}/model.stl?t=${Date.now()}`,geo=>{clear3d();geo.computeVertexNormals();geo.center();
+function loadStl(id){if(!three)init3d();new STLLoader().load(`/jobs/${id}/model.stl?t=${Date.now()}`,geo=>{clear3d();geo.computeVertexNormals();geo.center();
   const g=new THREE.Group();g.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x2f8f80,metalness:.25,roughness:.45,side:THREE.DoubleSide})));
   g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo,28),new THREE.LineBasicMaterial({color:0x16211f,transparent:true,opacity:.35})));
   g.rotation.y=Math.PI/2;three.scene.add(g);three.mesh=g;

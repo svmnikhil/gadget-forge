@@ -1,5 +1,5 @@
 # The method decides WHAT must be proven. Deterministic; no model reads or writes this at run time.
-v1_rule: "Off-the-shelf parts only (catalogue v1Allowed). No MCU where a mechanical part does the job."
+v1_rule: "Benchtop build from off-the-shelf parts (catalogue v1Allowed): a programmable dev board on a breadboard or perfboard. No custom PCB before V2."
 gates:
   - gateId: physics_calcs
     role: Physics

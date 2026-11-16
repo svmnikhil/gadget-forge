@@ -202,11 +202,6 @@ def model_stl(job_id: str):
     return Response(_design_file(job_id, "phase-6/enclosure.stl"), media_type="model/stl")
 
 
-@app.get("/jobs/{job_id}/reference.png")
-def reference_png(job_id: str):
-    return Response(_design_file(job_id, "phase-6/reference.png"), media_type="image/png")
-
-
 @app.get("/jobs/{job_id}/enclosure")
 def enclosure(job_id: str):
     return json.loads(_design_file(job_id, "phase-6/enclosure.json"))

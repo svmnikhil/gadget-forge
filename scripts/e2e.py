@@ -15,7 +15,7 @@ from runner.roles import ROLES, reflect
 forge.require_config()
 client = MongoClient(os.environ["MONGODB_URI"])
 db = client[os.environ.get("MONGODB_DB", "forge")]
-graph = build_graph(db, ROLES, MongoDBSaver(client, db_name=db.name), reflect=reflect)
+graph = build_graph(db, ROLES, MongoDBSaver(client, db_name=db.name, ttl=forge.CHECKPOINT_TTL_S), reflect=reflect)
 prompt = "A simple flashlight with a toggle button to click ON/OFF. 500 lumens."
 job_id = ledger.create_job(db, "flashlight-500", prompt, "demo")
 print("job", job_id)

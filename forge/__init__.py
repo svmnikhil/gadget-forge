@@ -3,6 +3,9 @@ import os
 import sys
 from pathlib import Path
 
+# LangGraph checkpoints expire after this long; the ledger and git keep the permanent record.
+CHECKPOINT_TTL_S = int(os.environ.get("CHECKPOINT_TTL_DAYS", "30")) * 86400
+
 try:
     from dotenv import load_dotenv
     load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=True)

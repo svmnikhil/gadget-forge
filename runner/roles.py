@@ -253,75 +253,8 @@ class Enclosure(BaseModel):
     rationale: str
 
 
-class Reference(BaseModel):
-    query: str = Field(description="image search query for a clean product photo of this kind of gadget, "
-                       "e.g. 'plug-in LED night light product photo white background'")
-    longest_mm: float = Field(description="the longest outer dimension a real product of this kind has, in mm")
-    wall_mm: float = Field(description="printable wall thickness in mm")
-
-
-class Pick(BaseModel):
-    index: int = Field(description="0-based index of the best photo: one whole product, plain background, "
-                       "three-quarter or side view, no hands, no packaging, no text overlays; -1 if none is usable")
-    reason: str
-
-
-def _mechanical_from_photo(ctx, d, bom, cat, parts, t):
-    """Search for a photo of the device, let the model pick one, convert it to a mesh, scale it to hold the parts."""
-    from forge import img3d, mech
-    out_dir = d / "phase-6"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    ref = _model().with_structured_output(Reference).invoke(
-        _role_prompt("Mechanical", ctx) +
-        "\nThe 3D model will be built from a real product photo. Give the image search query, the longest "
-        f"outer dimension in mm and a wall thickness within {t['min_wall_mm']}-{t['max_wall_mm']} mm.\n"
-        f"Parts that must fit inside (d = widest cross-section, l = length, mm): {json.dumps(parts)}",
-        _trace(ctx, "Mechanical · reference"))
-    cached = sorted(out_dir.glob("*_model.*")) + sorted(out_dir.glob("reference.glb"))
-    meta_file = out_dir / "reference.json"
-    if cached and meta_file.exists() and (out_dir / "reference.png").exists():
-        model_path, meta = cached[0], json.loads(meta_file.read_text())       # retry: reuse the converted mesh
-    else:
-        ctx["record"]("tool_call", "image_search", args={"query": ref.query})
-        import tempfile
-        found = img3d.download(img3d.search(ref.query), tempfile.mkdtemp(prefix="gf-photos-"))
-        ctx["record"]("tool_call", "image_search", args={"query": ref.query}, result=f"{len(found)} usable photos")
-        if not found:
-            raise RuntimeError("image search returned no usable photo")
-        content = [{"type": "text", "text": f"Idea: {ctx['prompt']}\nThese are photos {list(range(len(found)))} "
-                    "in order. Pick the one to convert into a 3D model."}]
-        content += [{"type": "image_url", "image_url": {"url": img3d.data_url(p)}} for p, _ in found]
-        pick = _model().with_structured_output(Pick).invoke([{"role": "user", "content": content}],
-                                                            _trace(ctx, "Mechanical · pick photo"))
-        if not 0 <= pick.index < len(found):
-            raise RuntimeError("none of the photos was usable: " + pick.reason)
-        photo, url = found[pick.index]
-        (out_dir / "reference.png").write_bytes(photo.read_bytes())
-        ctx["record"]("write", "phase-6/reference.png", result=f"{url} ({pick.reason})"[:400])
-        ctx["record"]("tool_call", "image_to_3d", args={"image": "phase-6/reference.png"})
-        model_path, task_id = img3d.to_glb(out_dir / "reference.png", out_dir, beat=ctx.get("renew"))
-        meta = {"query": ref.query, "url": url, "why": pick.reason, "converter": "tripo", "task": task_id}
-        meta_file.write_text(json.dumps(meta, indent=1))
-        ctx["record"]("tool_call", "image_to_3d", args={"image": "phase-6/reference.png"}, result=Path(model_path).name)
-    mesh, dims = img3d.load_dims(model_path)
-    wall = min(max(ref.wall_mm, t["min_wall_mm"]), t["max_wall_mm"])
-    longest, grown = ref.longest_mm, False
-    while longest < t["max_total_len_mm"]:                      # grow until the verified parts fit
-        size = [x * longest / max(dims) for x in dims]
-        if not mech.image_fit(size, bom, cat, t, wall)[0]:
-            break
-        longest, grown = longest * 1.05, True
-    n, size = img3d.write_stl(mesh, longest, out_dir / "enclosure.stl")
-    params = {"source": "image", "reference": meta, "wall_mm": wall, "size_mm": size, "triangles": n,
-              "asked_longest_mm": ref.longest_mm, "scaled_up_to_fit": grown}
-    (out_dir / "enclosure.json").write_text(json.dumps(params, indent=1))
-    ctx["record"]("write", "phase-6/enclosure.json", result=json.dumps(params)[:400])
-    ctx["record"]("write", "phase-6/enclosure.stl", result=f"{n} triangles")
-    print(f"  [mech] from photo '{ref.query}': {n} triangles, {size} mm", flush=True)
-
-
 def mechanical(ctx):
-    from forge import img3d, mech
+    from forge import mech
     from forge.plan import load_catalogue, load_method
     d = Path(ctx["design_dir"])
     bom_file = d / "phase-5" / "bom.json"
@@ -330,12 +263,6 @@ def mechanical(ctx):
     parts = [{"part": cat[l["partId"]]["name"], **cat[l["partId"]]["dims"]} for l in bom
              if l.get("partId") in cat and cat[l["partId"]].get("dims")]
     t = next(g for g in load_method()["gates"] if g["gateId"] == "mechanical_fit")["thresholds"]
-    if img3d.enabled():
-        try:
-            return _mechanical_from_photo(ctx, d, bom, cat, parts, t)
-        except Exception as e:                              # search or converter down: design it parametrically
-            ctx["record"]("tool_call", "image_to_3d", result=f"unavailable, falling back: {type(e).__name__}: {e}"[:300])
-            print(f"  [mech] photo route failed ({type(e).__name__}: {e}); using the parametric designer", flush=True)
     task = (_role_prompt("Mechanical", ctx) +
             "\nDesign the enclosure so that it LOOKS like this kind of gadget, not a generic container. "
             "Think about how the real product is shaped and used (a wall nightlight is a small box that sits "
