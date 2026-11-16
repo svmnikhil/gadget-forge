@@ -13,8 +13,6 @@ mongomock
 python-dotenv
 langchain-anthropic
 langchain-openai
-python-multipart
-elevenlabs
 tripo3d
 ddgs
 trimesh

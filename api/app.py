@@ -7,10 +7,8 @@ import signal
 import subprocess
 from pathlib import Path
 
-import requests
-
 from bson import ObjectId
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,7 +16,6 @@ from pydantic import BaseModel
 from pymongo import MongoClient
 
 import forge
-from api import voice
 from api.supervisor import supervisor
 from forge import gitops, ledger
 from forge.plan import load_catalogue
@@ -257,57 +254,6 @@ async def stream(request: Request):
         finally:
             await run_in_threadpool(cs.close)
     return StreamingResponse(gen(), media_type="text/event-stream")
-
-
-# ---- ElevenLabs narration ---------------------------------------------------------------------
-@app.get("/voice")
-def voice_line(text: str):
-    """mp3 for one narration line; cached under static/voice. 503 when no ELEVENLABS_API_KEY so the
-    page can fall back to browser speech."""
-    if not voice.enabled():
-        raise HTTPException(503, "ELEVENLABS_API_KEY not set")
-    try:
-        path = voice.synthesize(text)
-    except requests.HTTPError as e:
-        raise HTTPException(502, f"ElevenLabs: {e.response.status_code} {e.response.text[:200]}")
-    except Exception as e:                      # network, timeout: page falls back, demo goes on
-        raise HTTPException(502, str(e))
-    return Response(path.read_bytes(), media_type="audio/mpeg",
-                    headers={"Cache-Control": "public, max-age=86400"})
-
-
-@app.get("/voice/status")
-def voice_status():
-    return {"enabled": voice.enabled(), "model": bool(os.environ.get("MODEL")),
-            "cached": len(list(voice.CACHE.glob("*.mp3"))) if voice.CACHE.exists() else 0}
-
-
-class Narrate(BaseModel):
-    events: list[dict]
-    job: dict = {}
-
-
-@app.post("/narrate")
-def narrate(body: Narrate):
-    """Summarization layer: ledger transitions in, one spoken sentence out (+ its audio URL)."""
-    text, source = voice.summarize(body.events, body.job)
-    return {"text": text, "source": source,
-            "audio": f"/voice?text={requests.utils.quote(text)}" if text and voice.enabled() else None}
-
-
-@app.post("/stt")
-async def stt(file: UploadFile = File(...)):
-    """Voice forge: a short clip from the page's microphone → ElevenLabs Scribe → prompt text."""
-    if not voice.enabled():
-        raise HTTPException(503, "ELEVENLABS_API_KEY not set")
-    data = await file.read()
-    if len(data) < 1000:
-        raise HTTPException(400, "clip too short")
-    try:
-        text = await run_in_threadpool(voice.transcribe, data, file.content_type or "audio/webm")
-    except requests.HTTPError as e:
-        raise HTTPException(502, f"ElevenLabs STT: {e.response.status_code} {e.response.text[:200]}")
-    return {"text": text}
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="ui")

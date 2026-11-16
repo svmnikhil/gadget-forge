@@ -81,14 +81,3 @@ details.gate>summary{list-style:none;display:flex;align-items:center;gap:9px;pad
 .ledger tr.dead td{color:var(--pencil)}.ledger pre{margin:4px 0 0;font:11.5px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:6px 8px;max-width:520px}
 .ledger details summary{cursor:pointer;color:var(--bench);font-size:12.5px}.ledger .facts{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:16px}.ledger .facts div{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--pencil)}.ledger .facts b{display:block;font-family:var(--display);font-size:18px;color:var(--ink)}
 @media(max-width:900px){.idea{grid-template-columns:1fr;height:auto}.stage{height:46vh}.side{border-left:0;border-top:1px solid var(--rule);height:60vh}}
-/* Narration (ElevenLabs) */
-#voicebtn{font-size:13px;padding:5px 12px}#voicebtn.off{opacity:.55}
-.narr{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-bottom:1px solid var(--rule);background:var(--paper)}
-.narr .ic{width:30px;height:30px;border-radius:50%;background:var(--sunk);color:var(--pencil);display:grid;place-items:center;font-size:14px;flex:none}
-.narr.live .ic{background:var(--bench-soft);color:var(--bench);animation:pulse 1.2s infinite}
-.narr .body{flex:1;min-width:0}.narr .now{font-size:14.5px;font-weight:600;line-height:1.35;min-height:20px}.narr .now.idle{color:var(--pencil);font-weight:400}
-.narr .hist{margin:4px 0 0;padding:0;list-style:none;font-size:12px;color:var(--pencil);max-height:54px;overflow:hidden}
-.narr .hist li{padding:1px 0;display:flex;gap:8px}.narr .hist li .t{font-family:var(--mono);flex:none}.narr .hist li .src{margin-left:auto;font-size:10px;text-transform:uppercase;letter-spacing:.06em}
-.mic{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--rule);background:var(--surface);color:var(--ink);padding:7px 14px;border-radius:20px;font-size:14px}
-.mic.rec{background:var(--red-soft);border-color:var(--red);color:var(--red)}.mic.rec i{width:9px;height:9px;border-radius:50%;background:currentColor;display:inline-block;animation:pulse 1s infinite}.mic.busy{opacity:.6;cursor:progress}
-.hint{font-size:12.5px;color:var(--pencil)}.hint.ok{color:var(--bench);font-weight:600}textarea.fromvoice{color:var(--bench)}
