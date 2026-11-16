@@ -251,4 +251,62 @@ async def stream(request: Request):
     return StreamingResponse(gen(), media_type="text/event-stream")
 
 
+# ---- bench tray library and per-user bench settings ------------------------------------------------
+TRAYS = Path(__file__).resolve().parent.parent / "library" / "trays"
+
+
+class BenchSettings(BaseModel):
+    user: str = "demo"
+    printerId: str = "generic-220"
+    boardId: str | None = None
+    breadboardId: str | None = None
+
+
+def _fits(bbox, bed):
+    return bbox[2] <= bed[2] and ((bbox[0] <= bed[0] and bbox[1] <= bed[1]) or (bbox[1] <= bed[0] and bbox[0] <= bed[1]))
+
+
+def _bench_view(user):
+    from forge import tray
+    saved = db().settings.find_one({"_id": user}) or {}
+    printers, parts = tray.printers(), tray.bench_parts()
+    printer = printers.get(saved.get("printerId")) or printers["generic-220"]
+    manifest = json.loads((TRAYS / "manifest.json").read_text()) if (TRAYS / "manifest.json").exists() else {"pieces": []}
+    pieces = [{**pc, "fitsPrinter": _fits(pc["bbox"], printer["bed_mm"])} for pc in manifest["pieces"]]
+    suggestion = tray.suggest(saved.get("boardId"), saved.get("breadboardId")) if saved.get("breadboardId") else None
+    return {"onboarded": bool(saved.get("breadboardId")), "settings": {k: saved.get(k) for k in ("printerId", "boardId", "breadboardId")},
+            "printer": printer, "printers": list(printers.values()),
+            "boards": [{"partId": p["partId"], "name": p["name"]} for p in parts.values() if p["category"] == "dev_board"],
+            "breadboards": [{"partId": p["partId"], "name": p["name"]} for p in parts.values() if p["category"] == "breadboard"],
+            "library": {k: v for k, v in manifest.items() if k != "pieces"}, "pieces": pieces, "suggestion": suggestion}
+
+
+@app.get("/bench")
+def bench(user: str = "demo"):
+    return _bench_view(user)
+
+
+@app.put("/bench")
+def bench_save(body: BenchSettings):
+    from forge import tray
+    if body.printerId not in tray.printers():
+        raise HTTPException(400, "unknown printer")
+    parts = tray.bench_parts()
+    for pid in (body.boardId, body.breadboardId):
+        if pid and pid not in parts:
+            raise HTTPException(400, f"unknown part {pid}")
+    db().settings.update_one({"_id": body.user}, {"$set": {"printerId": body.printerId, "boardId": body.boardId,
+                                                          "breadboardId": body.breadboardId}}, upsert=True)
+    return _bench_view(body.user)
+
+
+@app.get("/library/trays/{name}")
+def tray_file(name: str):
+    f = (TRAYS / name).resolve()
+    if f.parent != TRAYS.resolve() or f.suffix not in (".stl", ".step", ".json") or not f.exists():
+        raise HTTPException(404)
+    media = {".stl": "model/stl", ".step": "application/step", ".json": "application/json"}[f.suffix]
+    return Response(f.read_bytes(), media_type=media, headers={"Content-Disposition": f'inline; filename="{f.name}"'})
+
+
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="ui")

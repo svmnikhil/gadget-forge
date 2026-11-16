@@ -1,0 +1,180 @@
+{
+ "standard": "v1",
+ "pitch_mm": 10.0,
+ "module_mm": 20.0,
+ "connector": "sliding dovetail",
+ "checked_against": "generic-220",
+ "pairs_checked": 50,
+ "print": "flat on the underside, no supports; 3 perimeters, 20% infill, PLA or PETG",
+ "hinge_pin": "3 mm rod or a length of 2.85 mm filament",
+ "pieces": [
+  {
+   "pieceId": "tray-bb-830",
+   "kind": "pocket",
+   "for": "bb-830",
+   "name": "Tray for Solderless breadboard, 830 tie points",
+   "size": [
+    180.0,
+    80.0
+   ],
+   "pocket": [
+    165.6,
+    55.1
+   ],
+   "holds_h": 8.5,
+   "pocket_centre": [
+    0.0,
+    -2.4999999999999964
+   ],
+   "hinge_axis": {
+    "y": 29.049999999999997,
+    "z": 18.0
+   },
+   "knuckles_x": [
+    -65.8,
+    -45.8,
+    -25.799999999999997,
+    -5.799999999999997,
+    14.200000000000003,
+    34.2,
+    54.2,
+    74.2
+   ],
+   "keyholes": [
+    [
+     -70.0,
+     17.75
+    ],
+    [
+     70.0,
+     17.75
+    ]
+   ],
+   "bbox": [
+    184.0,
+    84.0,
+    22.0
+   ],
+   "volume_cm3": 71.3
+  },
+  {
+   "pieceId": "tray-bb-400",
+   "kind": "pocket",
+   "for": "bb-400",
+   "name": "Tray for Solderless breadboard, 400 tie points (half size)",
+   "size": [
+    100.0,
+    80.0
+   ],
+   "pocket": [
+    82.5,
+    55.1
+   ],
+   "holds_h": 8.5,
+   "pocket_centre": [
+    0.0,
+    -2.4999999999999964
+   ],
+   "hinge_axis": {
+    "y": 29.049999999999997,
+    "z": 18.0
+   },
+   "knuckles_x": [
+    -24.25,
+    -4.25,
+    15.75
+   ],
+   "keyholes": [
+    [
+     -30.0,
+     17.75
+    ],
+    [
+     30.0,
+     17.75
+    ]
+   ],
+   "bbox": [
+    104.0,
+    84.0,
+    22.0
+   ],
+   "volume_cm3": 38.3
+  },
+  {
+   "pieceId": "tray-bb-170",
+   "kind": "pocket",
+   "for": "bb-170",
+   "name": "Tray for Mini breadboard, 170 tie points",
+   "size": [
+    60.0,
+    60.0
+   ],
+   "pocket": [
+    46.2,
+    34.8
+   ],
+   "holds_h": 8.5,
+   "pocket_centre": [
+    0.0,
+    -2.5
+   ],
+   "hinge_axis": {
+    "y": 18.9,
+    "z": 18.0
+   },
+   "knuckles_x": [
+    -6.100000000000001,
+    13.899999999999999
+   ],
+   "keyholes": [
+    [
+     -10.0,
+     7.75
+    ],
+    [
+     10.0,
+     7.75
+    ]
+   ],
+   "bbox": [
+    64.0,
+    64.0,
+    22.0
+   ],
+   "volume_cm3": 17.9
+  },
+  {
+   "pieceId": "plate-3x3",
+   "kind": "plate",
+   "for": null,
+   "name": "Accessory plate 60 x 60 mm (M3 holes on a 10 mm grid)",
+   "size": [
+    60.0,
+    60.0
+   ],
+   "bbox": [
+    64.0,
+    64.0,
+    4.0
+   ],
+   "volume_cm3": 13.4
+  },
+  {
+   "pieceId": "plate-4x3",
+   "kind": "plate",
+   "for": null,
+   "name": "Accessory plate 80 x 60 mm (M3 holes on a 10 mm grid)",
+   "size": [
+    80.0,
+    60.0
+   ],
+   "bbox": [
+    84.0,
+    64.0,
+    4.0
+   ],
+   "volume_cm3": 17.8
+  }
+ ]
+}

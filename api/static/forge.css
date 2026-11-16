@@ -81,3 +81,7 @@ details.gate>summary{list-style:none;display:flex;align-items:center;gap:9px;pad
 .ledger tr.dead td{color:var(--pencil)}.ledger pre{margin:4px 0 0;font:11.5px/1.45 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:var(--paper);border:1px solid var(--rule);border-radius:6px;padding:6px 8px;max-width:520px}
 .ledger details summary{cursor:pointer;color:var(--bench);font-size:12.5px}.ledger .facts{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:16px}.ledger .facts div{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:8px 12px;font-size:13px;color:var(--pencil)}.ledger .facts b{display:block;font-family:var(--display);font-size:18px;color:var(--ink)}
 @media(max-width:900px){.idea{grid-template-columns:1fr;height:auto}.stage{height:46vh}.side{border-left:0;border-top:1px solid var(--rule);height:60vh}}
+.benchcard{display:grid;grid-template-columns:auto 1fr auto;gap:4px 14px;align-items:center;margin-top:16px;padding:12px 16px;border:1px solid var(--rule);border-radius:var(--r-lg);background:var(--surface);text-decoration:none;color:var(--ink);font-size:14px}
+.benchcard:hover{border-color:var(--ink)}.benchcard b{font-family:var(--display);font-size:15px}.benchcard span{color:var(--pencil);min-width:0}.benchcard i{font-style:normal;color:var(--bench);font-weight:600;white-space:nowrap}
+.benchcard.todo{background:var(--amber-soft);border-color:transparent}.benchcard.todo span{color:var(--ink)}
+@media(max-width:700px){.benchcard{grid-template-columns:1fr}}

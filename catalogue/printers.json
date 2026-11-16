@@ -1,0 +1,38 @@
+[
+ {
+  "printerId": "elegoo-centauri-carbon-2",
+  "name": "Elegoo Centauri Carbon 2",
+  "bed_mm": [
+   256,
+   256,
+   256
+  ],
+  "nozzle_mm": 0.4,
+  "fit_clearance_mm": 0.2,
+  "source": "https://us.elegoo.com/products/centauri-carbon-2 (build volume); fit clearance is a starting value, tune after a test print"
+ },
+ {
+  "printerId": "generic-180",
+  "name": "Generic 180 mm bed",
+  "bed_mm": [
+   180,
+   180,
+   180
+  ],
+  "nozzle_mm": 0.4,
+  "fit_clearance_mm": 0.25,
+  "source": "conservative default"
+ },
+ {
+  "printerId": "generic-220",
+  "name": "Generic 220 mm bed",
+  "bed_mm": [
+   220,
+   220,
+   250
+  ],
+  "nozzle_mm": 0.4,
+  "fit_clearance_mm": 0.25,
+  "source": "conservative default"
+ }
+]

@@ -1,0 +1,80 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bench · Gadget Forge</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/forge.css">
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
+<style>
+.bench{max-width:1180px;margin:0 auto;padding:22px 20px 60px;width:100%}.bench h1{font-size:28px}.bench h2{font-size:19px;margin:30px 0 4px}
+.bench .sub{color:var(--pencil);margin:6px 0 16px;font-size:14.5px;max-width:70ch}
+.setup{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:16px}
+.setup label{display:grid;gap:5px;font-size:13px;color:var(--pencil);font-weight:600}
+.setup select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:8px 10px;width:100%}
+.setup .row{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap}.setup .row span{font-size:13.5px;color:var(--pencil)}
+.advice{margin-top:12px;background:var(--bench-soft);border-radius:var(--r-lg);padding:12px 16px;font-size:14.5px}.advice b{font-family:var(--display)}
+.advice ul{margin:6px 0 0;padding-left:20px}.advice li{margin:2px 0}
+.pieces{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:10px}
+.piece{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);overflow:hidden;display:flex;flex-direction:column}
+.piece.pick{border-color:var(--bench);box-shadow:0 0 0 1px var(--bench)}
+.piece canvas,.piece .view{width:100%;height:190px;display:block;background:linear-gradient(var(--stage2),var(--stage))}
+.piece .meta{padding:10px 12px 12px;display:grid;gap:6px}.piece b{font-family:var(--display);font-size:15px;line-height:1.2}
+.piece .dim{font:12px var(--mono);color:var(--pencil)}.piece .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.piece a.btn{text-decoration:none}.std{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--pencil);margin-top:4px}.std b{color:var(--ink)}
+@media(max-width:760px){.setup{grid-template-columns:1fr}}
+</style></head><body>
+<header class="bar"><button class="brand" onclick="location.href='/'"><i></i>Gadget Forge</button><span class="title">Bench setup</span><span class="grow"></span><a href="/">Back to ideas</a></header>
+<main><section class="bench">
+  <h1>Your bench</h1>
+  <p class="sub">Tell Gadget Forge what you have. Every idea is designed for your board, and every 3D model is checked against your printer.</p>
+  <div class="setup">
+    <label>Dev board<select id="board"></select></label>
+    <label>Breadboard<select id="bb"></select></label>
+    <label>3D printer<select id="printer"></select></label>
+    <div class="row"><button class="btn go2" id="save">Save</button><span id="saved"></span></div>
+  </div>
+  <div class="advice" id="advice" hidden></div>
+  <h2>Tray library</h2>
+  <p class="sub">Reusable printed pieces that slide together with dovetails, hang on a wall and carry a hinge for an enclosure cover. Print them once and reuse them for every idea.</p>
+  <div class="std" id="std"></div>
+  <div class="pieces" id="pieces"></div>
+</section></main>
+<script type="module">
+import * as THREE from 'three';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const $=i=>document.getElementById(i),user=new URLSearchParams(location.search).get('user')||'demo';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const viewers=new Map();
+function viewer(el,url){
+  const r=new THREE.WebGLRenderer({antialias:true,alpha:true});r.setPixelRatio(Math.min(devicePixelRatio,2));el.appendChild(r.domElement);
+  const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(35,1,1,4000);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x8a9a96,1.1));const d=new THREE.DirectionalLight(0xffffff,1.4);d.position.set(120,-160,260);scene.add(d);
+  const ctl=new OrbitControls(cam,r.domElement);ctl.enableDamping=true;ctl.enablePan=false;
+  const size=()=>{const w=el.clientWidth,h=el.clientHeight;r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
+  new ResizeObserver(size).observe(el);size();
+  new STLLoader().load(url,geo=>{geo.computeVertexNormals();geo.center();geo.computeBoundingSphere();const R=geo.boundingSphere.radius;
+    const g=new THREE.Group();g.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x2f8f80,metalness:.15,roughness:.55})));
+    g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo,30),new THREE.LineBasicMaterial({color:0x16211f,transparent:true,opacity:.3})));
+    g.rotation.x=-Math.PI/2;scene.add(g);cam.position.set(R*1.3,R*1.5,R*1.9);ctl.target.set(0,0,0);ctl.update()});
+  (function loop(){requestAnimationFrame(loop);ctl.update();r.render(scene,cam)})();
+}
+function opts(sel,items,val,none){sel.innerHTML=(none?`<option value="">${none}</option>`:'')+items.map(i=>`<option value="${esc(i.id)}" ${i.id===val?'selected':''}>${esc(i.name)}</option>`).join('')}
+function render(d){
+  opts($('board'),d.boards.map(b=>({id:b.partId,name:b.name})),d.settings.boardId,'Choose your board');
+  opts($('bb'),d.breadboards.map(b=>({id:b.partId,name:b.name})),d.settings.breadboardId,'Choose your breadboard');
+  opts($('printer'),d.printers.map(p=>({id:p.printerId,name:`${p.name} (${p.bed_mm.join(' x ')} mm)`})),d.printer.printerId);
+  const L=d.library;$('std').innerHTML=L.standard?`<span>Standard <b>${esc(L.standard)}</b></span><span>Grid <b>${L.pitch_mm} mm</b></span><span>Connector <b>${esc(L.connector)}</b></span><span>Hinge pin <b>${esc(L.hinge_pin)}</b></span><span>Print <b>${esc(L.print)}</b></span>`:'The tray library has not been generated yet.';
+  const pick=new Set(d.suggestion?d.suggestion.pieces:[]);
+  const a=$('advice');a.hidden=!d.suggestion;
+  if(d.suggestion){const names=d.pieces.filter(p=>pick.has(p.pieceId));
+    a.innerHTML=`<b>Print these ${names.length} pieces to start benchtopping</b><ul>${names.map(p=>`<li>${esc(p.name)}${p.fitsPrinter?'':' — too large for your printer bed'}</li>`).join('')}</ul>${d.suggestion.notes.map(n=>`<p style="margin-top:8px">${esc(n)}</p>`).join('')}`}
+  const box=$('pieces');
+  for(const p of d.pieces){let c=document.getElementById('pc-'+p.pieceId);
+    if(!c){c=document.createElement('div');c.id='pc-'+p.pieceId;c.className='piece';c.innerHTML=`<div class="view"></div><div class="meta"></div>`;box.appendChild(c);viewer(c.firstChild,`/library/trays/${p.pieceId}.stl`)}
+    c.classList.toggle('pick',pick.has(p.pieceId));
+    c.lastChild.innerHTML=`<b>${esc(p.name)}</b><span class="dim">${p.bbox.join(' x ')} mm · ${p.volume_cm3} cm³</span><div class="acts">${pick.has(p.pieceId)?'<span class="tag verified">suggested</span>':''}<span class="tag ${p.fitsPrinter?'verified':'failed'}">${p.fitsPrinter?'fits your printer':'too large for your bed'}</span></div><div class="acts"><a class="btn sm" href="/library/trays/${p.pieceId}.stl" download>STL</a><a class="btn sm ghost" href="/library/trays/${p.pieceId}.step" download>STEP</a></div>`}
+}
+async function load(){render(await (await fetch('/bench?user='+encodeURIComponent(user))).json())}
+$('save').onclick=async()=>{const r=await fetch('/bench',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,printerId:$('printer').value,boardId:$('board').value||null,breadboardId:$('bb').value||null})});
+  if(r.ok){render(await r.json());$('saved').textContent='Saved.'}else{$('saved').textContent='Could not save: '+(await r.text()).slice(0,120)}};
+load();
+</script></body></html>

@@ -1,0 +1,77 @@
+[
+ {
+  "partId": "bb-830",
+  "name": "Solderless breadboard, 830 tie points",
+  "category": "breadboard",
+  "v1Allowed": true,
+  "unitCost1": 6.0,
+  "vendor": "generic",
+  "mech": {
+   "bbox": [
+    165.1,
+    54.6,
+    8.5
+   ]
+  },
+  "strips": {
+   "columns": 63,
+   "pitch": 2.54,
+   "rows_top": "abcde",
+   "rows_bottom": "fghij",
+   "centre_gap_mm": 7.62,
+   "power_rails": 4
+  },
+  "verified": false,
+  "source": "typical dimensions; makers differ by about 1 mm, measure yours"
+ },
+ {
+  "partId": "bb-400",
+  "name": "Solderless breadboard, 400 tie points (half size)",
+  "category": "breadboard",
+  "v1Allowed": true,
+  "unitCost1": 4.0,
+  "vendor": "generic",
+  "mech": {
+   "bbox": [
+    82.0,
+    54.6,
+    8.5
+   ]
+  },
+  "strips": {
+   "columns": 30,
+   "pitch": 2.54,
+   "rows_top": "abcde",
+   "rows_bottom": "fghij",
+   "centre_gap_mm": 7.62,
+   "power_rails": 4
+  },
+  "verified": false,
+  "source": "typical dimensions; makers differ by about 1 mm, measure yours"
+ },
+ {
+  "partId": "bb-170",
+  "name": "Mini breadboard, 170 tie points",
+  "category": "breadboard",
+  "v1Allowed": true,
+  "unitCost1": 2.5,
+  "vendor": "generic",
+  "mech": {
+   "bbox": [
+    45.7,
+    34.3,
+    8.5
+   ]
+  },
+  "strips": {
+   "columns": 17,
+   "pitch": 2.54,
+   "rows_top": "abcde",
+   "rows_bottom": "fghij",
+   "centre_gap_mm": 7.62,
+   "power_rails": 0
+  },
+  "verified": false,
+  "source": "typical dimensions; makers differ by about 1 mm, measure yours"
+ }
+]

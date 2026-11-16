@@ -1,0 +1,448 @@
+{
+ "partId": "board-nano",
+ "name": "Arduino Nano (ATmega328P)",
+ "category": "dev_board",
+ "v1Allowed": true,
+ "unitCost1": 24.9,
+ "vendor": "Arduino",
+ "fqbn": "arduino:avr:nano",
+ "logic_v": 5.0,
+ "limits": {
+  "gpio_mA": 20,
+  "gpio_abs_max_mA": 40,
+  "total_gpio_mA": 200,
+  "rail_5V_mA_usb": 400,
+  "rail_3V3_mA": 50
+ },
+ "mount": "breadboard",
+ "mech": {
+  "bbox": [
+   17.78,
+   43.18,
+   7.5
+  ],
+  "pcb_t": 1.6,
+  "header": {
+   "rows": 2,
+   "pins_per_row": 15,
+   "pitch": 2.54,
+   "row_spacing": 15.24,
+   "pins_down": true
+  },
+  "holes": [
+   {
+    "x": -7.62,
+    "y": 1.27,
+    "d": 1.78
+   },
+   {
+    "x": 7.62,
+    "y": 1.27,
+    "d": 1.78
+   },
+   {
+    "x": -7.62,
+    "y": 41.91,
+    "d": 1.78
+   },
+   {
+    "x": 7.62,
+    "y": 41.91,
+    "d": 1.78
+   }
+  ],
+  "ports": [
+   {
+    "name": "usb",
+    "kind": "mini-B",
+    "face": "-y",
+    "pos": [
+     0,
+     0,
+     3.6
+    ],
+    "size": [
+     7.7,
+     9.2,
+     3.9
+    ],
+    "mate_clearance_mm": 30
+   }
+  ]
+ },
+ "pins": [
+  {
+   "name": "D13",
+   "row": "A",
+   "index": 0,
+   "x_mm": -7.62,
+   "y_mm": 3.81,
+   "caps": [
+    "din",
+    "dout",
+    "spi"
+   ],
+   "max_mA": 20,
+   "gpio": 13,
+   "note": "on-board LED and resistor load this pin"
+  },
+  {
+   "name": "3V3",
+   "row": "A",
+   "index": 1,
+   "x_mm": -7.62,
+   "y_mm": 6.35,
+   "power": "3V3 out"
+  },
+  {
+   "name": "AREF",
+   "row": "A",
+   "index": 2,
+   "x_mm": -7.62,
+   "y_mm": 8.89,
+   "power": "ADC reference"
+  },
+  {
+   "name": "A0",
+   "row": "A",
+   "index": 3,
+   "x_mm": -7.62,
+   "y_mm": 11.43,
+   "caps": [
+    "din",
+    "dout",
+    "adc"
+   ],
+   "max_mA": 20,
+   "gpio": 14
+  },
+  {
+   "name": "A1",
+   "row": "A",
+   "index": 4,
+   "x_mm": -7.62,
+   "y_mm": 13.97,
+   "caps": [
+    "din",
+    "dout",
+    "adc"
+   ],
+   "max_mA": 20,
+   "gpio": 15
+  },
+  {
+   "name": "A2",
+   "row": "A",
+   "index": 5,
+   "x_mm": -7.62,
+   "y_mm": 16.51,
+   "caps": [
+    "din",
+    "dout",
+    "adc"
+   ],
+   "max_mA": 20,
+   "gpio": 16
+  },
+  {
+   "name": "A3",
+   "row": "A",
+   "index": 6,
+   "x_mm": -7.62,
+   "y_mm": 19.05,
+   "caps": [
+    "din",
+    "dout",
+    "adc"
+   ],
+   "max_mA": 20,
+   "gpio": 17
+  },
+  {
+   "name": "A4",
+   "row": "A",
+   "index": 7,
+   "x_mm": -7.62,
+   "y_mm": 21.59,
+   "caps": [
+    "din",
+    "dout",
+    "adc",
+    "i2c"
+   ],
+   "max_mA": 20,
+   "gpio": 18
+  },
+  {
+   "name": "A5",
+   "row": "A",
+   "index": 8,
+   "x_mm": -7.62,
+   "y_mm": 24.13,
+   "caps": [
+    "din",
+    "dout",
+    "adc",
+    "i2c"
+   ],
+   "max_mA": 20,
+   "gpio": 19
+  },
+  {
+   "name": "A6",
+   "row": "A",
+   "index": 9,
+   "x_mm": -7.62,
+   "y_mm": 26.67,
+   "caps": [
+    "adc"
+   ],
+   "max_mA": 0,
+   "gpio": 20
+  },
+  {
+   "name": "A7",
+   "row": "A",
+   "index": 10,
+   "x_mm": -7.62,
+   "y_mm": 29.21,
+   "caps": [
+    "adc"
+   ],
+   "max_mA": 0,
+   "gpio": 21
+  },
+  {
+   "name": "5V",
+   "row": "A",
+   "index": 11,
+   "x_mm": -7.62,
+   "y_mm": 31.75,
+   "power": "5V rail"
+  },
+  {
+   "name": "RST",
+   "row": "A",
+   "index": 12,
+   "x_mm": -7.62,
+   "y_mm": 34.29,
+   "power": "reset (active low)"
+  },
+  {
+   "name": "GND",
+   "row": "A",
+   "index": 13,
+   "x_mm": -7.62,
+   "y_mm": 36.83,
+   "power": "ground"
+  },
+  {
+   "name": "VIN",
+   "row": "A",
+   "index": 14,
+   "x_mm": -7.62,
+   "y_mm": 39.37,
+   "power": "7-12 V in"
+  },
+  {
+   "name": "D12",
+   "row": "B",
+   "index": 0,
+   "x_mm": 7.62,
+   "y_mm": 3.81,
+   "caps": [
+    "din",
+    "dout",
+    "spi"
+   ],
+   "max_mA": 20,
+   "gpio": 12
+  },
+  {
+   "name": "D11",
+   "row": "B",
+   "index": 1,
+   "x_mm": 7.62,
+   "y_mm": 6.35,
+   "caps": [
+    "din",
+    "dout",
+    "pwm",
+    "spi"
+   ],
+   "max_mA": 20,
+   "gpio": 11
+  },
+  {
+   "name": "D10",
+   "row": "B",
+   "index": 2,
+   "x_mm": 7.62,
+   "y_mm": 8.89,
+   "caps": [
+    "din",
+    "dout",
+    "pwm",
+    "spi"
+   ],
+   "max_mA": 20,
+   "gpio": 10
+  },
+  {
+   "name": "D9",
+   "row": "B",
+   "index": 3,
+   "x_mm": 7.62,
+   "y_mm": 11.43,
+   "caps": [
+    "din",
+    "dout",
+    "pwm"
+   ],
+   "max_mA": 20,
+   "gpio": 9
+  },
+  {
+   "name": "D8",
+   "row": "B",
+   "index": 4,
+   "x_mm": 7.62,
+   "y_mm": 13.97,
+   "caps": [
+    "din",
+    "dout"
+   ],
+   "max_mA": 20,
+   "gpio": 8
+  },
+  {
+   "name": "D7",
+   "row": "B",
+   "index": 5,
+   "x_mm": 7.62,
+   "y_mm": 16.51,
+   "caps": [
+    "din",
+    "dout"
+   ],
+   "max_mA": 20,
+   "gpio": 7
+  },
+  {
+   "name": "D6",
+   "row": "B",
+   "index": 6,
+   "x_mm": 7.62,
+   "y_mm": 19.05,
+   "caps": [
+    "din",
+    "dout",
+    "pwm"
+   ],
+   "max_mA": 20,
+   "gpio": 6
+  },
+  {
+   "name": "D5",
+   "row": "B",
+   "index": 7,
+   "x_mm": 7.62,
+   "y_mm": 21.59,
+   "caps": [
+    "din",
+    "dout",
+    "pwm"
+   ],
+   "max_mA": 20,
+   "gpio": 5
+  },
+  {
+   "name": "D4",
+   "row": "B",
+   "index": 8,
+   "x_mm": 7.62,
+   "y_mm": 24.13,
+   "caps": [
+    "din",
+    "dout"
+   ],
+   "max_mA": 20,
+   "gpio": 4
+  },
+  {
+   "name": "D3",
+   "row": "B",
+   "index": 9,
+   "x_mm": 7.62,
+   "y_mm": 26.67,
+   "caps": [
+    "din",
+    "dout",
+    "pwm"
+   ],
+   "max_mA": 20,
+   "gpio": 3
+  },
+  {
+   "name": "D2",
+   "row": "B",
+   "index": 10,
+   "x_mm": 7.62,
+   "y_mm": 29.21,
+   "caps": [
+    "din",
+    "dout"
+   ],
+   "max_mA": 20,
+   "gpio": 2
+  },
+  {
+   "name": "GND",
+   "row": "B",
+   "index": 11,
+   "x_mm": 7.62,
+   "y_mm": 31.75,
+   "power": "ground"
+  },
+  {
+   "name": "RST",
+   "row": "B",
+   "index": 12,
+   "x_mm": 7.62,
+   "y_mm": 34.29,
+   "power": "reset (active low)"
+  },
+  {
+   "name": "RX0",
+   "row": "B",
+   "index": 13,
+   "x_mm": 7.62,
+   "y_mm": 36.83,
+   "caps": [
+    "din",
+    "dout",
+    "uart"
+   ],
+   "max_mA": 20,
+   "gpio": 0,
+   "reserved": "USB serial; avoid for general I/O"
+  },
+  {
+   "name": "TX1",
+   "row": "B",
+   "index": 14,
+   "x_mm": 7.62,
+   "y_mm": 39.37,
+   "caps": [
+    "din",
+    "dout",
+    "uart"
+   ],
+   "max_mA": 20,
+   "gpio": 1,
+   "reserved": "USB serial; avoid for general I/O"
+  }
+ ],
+ "verified": false,
+ "source": "Arduino Nano pinout and ATmega328P datasheet limits, entered from memory; check every value against the official pinout PDF and board drawing before relying on it"
+}

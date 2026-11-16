@@ -20,6 +20,7 @@
   <div class="ask"><textarea id="ask" placeholder="A simple flashlight with a toggle button, 500 lumens"></textarea>
     <button class="go" id="forgebtn" onclick="newIdea()" aria-label="Forge"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
   <div class="note" id="note"></div>
+  <a class="benchcard" id="benchcard" href="/bench.html" hidden></a>
   <div class="lib" id="lib"></div>
 </section>
 <section class="idea" id="idea" hidden>
@@ -132,5 +133,10 @@ async function tick(){try{if(slug){render(await (await fetch(`/thread?slug=${enc
   else{const s=await (await fetch(`/state?after=${after}`)).json();render({runner:s.runner,log:s.log});home()}}catch(e){}}
 $('ask').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();newIdea()}});
 $('steer').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();steer()}});
-route();setInterval(tick,1000);
+async function bench(){try{const b=await (await fetch('/bench?user='+USER)).json(),c=$('benchcard');c.hidden=false;c.href='/bench.html?user='+USER;
+  const nm=(L,id)=>(L.find(x=>x.partId===id)||{}).name;
+  c.innerHTML=b.onboarded?`<b>Your bench</b><span>${esc(nm(b.boards,b.settings.boardId)||'No board chosen')} · ${esc(nm(b.breadboards,b.settings.breadboardId))} · ${esc(b.printer.name)}</span><i>Tray library and settings →</i>`
+    :`<b>Set up your bench first</b><span>Tell Gadget Forge which dev board, breadboard and 3D printer you have, and print the suggested tray pieces.</span><i>Set up →</i>`;
+  c.classList.toggle('todo',!b.onboarded)}catch(e){}}
+bench();route();setInterval(tick,1000);
 </script></body></html>

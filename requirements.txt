@@ -13,3 +13,4 @@ mongomock
 python-dotenv
 langchain-anthropic
 langchain-openai
+build123d

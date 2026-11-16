@@ -239,3 +239,39 @@ def test_wall_powered_needs_no_runtime(tmp_path):
     (d / "behaviour.json").write_text('[{"name":"a","expect_led":"on"},{"name":"b","expect_led":"off"}]')
     ok, out, _ = gate_physics(tmp_path)
     assert ok, out
+
+
+def test_tray_library_manifest_matches_standard():
+    """The committed library was generated from the current standard and catalogue."""
+    from forge import tray
+    m = json.loads((tray.ROOT / "library" / "trays" / "manifest.json").read_text())
+    assert m["standard"] == tray.STANDARD and m["pitch_mm"] == tray.PITCH
+    ids = {p["pieceId"] for p in m["pieces"]}
+    for part in tray.bench_parts().values():
+        if part["category"] == "breadboard":
+            assert f"tray-{part['partId']}" in ids
+            pc = next(p for p in m["pieces"] if p["pieceId"] == f"tray-{part['partId']}")
+            assert pc["pocket"][0] > part["mech"]["bbox"][0] and pc["pocket"][1] > part["mech"]["bbox"][1]
+            assert all(abs(s / tray.MODULE - round(s / tray.MODULE)) < 1e-6 for s in pc["size"])
+    for p in m["pieces"]:
+        assert (tray.ROOT / "library" / "trays" / f"{p['pieceId']}.stl").stat().st_size > 1000
+
+
+def test_tray_pieces_mate_and_seat():
+    build123d = pytest.importorskip("build123d")
+    from forge import tray
+    printer, cat = tray.printers()["generic-220"], tray.bench_parts()
+    c = printer["fit_clearance_mm"]
+    a_spec, b_spec = tray.spec_for(cat["bb-170"], c), tray.plate_spec(3, 3)
+    a, b = tray.build(a_spec, c), tray.build(b_spec, c)
+    assert tray.check(a_spec, a, printer, cat) == [] and tray.check(b_spec, b, printer, cat) == []
+    assert tray.check_pair(a_spec, a, b_spec, b) == [] and tray.check_pair(b_spec, b, a_spec, a) == []
+    tight = tray.spec_for(cat["bb-170"], c)
+    tight["pocket"] = [40.0, 30.0]                       # a pocket smaller than the breadboard must be caught
+    assert any("pocket" in p or "collides" in p for p in tray.check(tight, tray.build(tight), printer, cat))
+
+
+def test_bench_suggestion_for_a_pins_down_board():
+    from forge import tray
+    s = tray.suggest("board-nano", "bb-400")
+    assert s["pieces"][0] == "tray-bb-400" and "tray-board-nano" not in s["pieces"] and s["notes"]
