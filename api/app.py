@@ -13,22 +13,20 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from pymongo import MongoClient
 
 import forge
-from api.supervisor import supervisor
-from forge import gitops, ledger
+from forge import gitops, session
 from forge.plan import load_catalogue
 
 forge.require_config()
-app = FastAPI(title="Gadget Forge runner API")
+app = FastAPI(title="Gadget Forge viewer API")
 _db = None
 
 
 def db():
     global _db
     if _db is None:
-        _db = MongoClient(os.environ["MONGODB_URI"])[os.environ.get("MONGODB_DB", "forge")]
+        _db = forge.connect()
     return _db
 
 
@@ -40,22 +38,6 @@ class Forge(BaseModel):
     prompt: str
     user: str = "demo"
     slug: str | None = None
-
-
-@app.post("/jobs")
-def create_job(body: Forge):
-    """No slug: a new idea (its own folder, lands on main when its gates pass).
-    With the slug of an existing idea: a change on a branch of that idea, ending in a merge review."""
-    if body.slug and db().jobs.find_one({"createdBy": body.user, "ideaSlug": body.slug}):
-        slug, evolve = body.slug, True
-    else:
-        base = re.sub(r"[^a-z0-9]+", "-", body.prompt.lower())[:32].strip("-") or "idea"
-        slug, n = base, 2
-        while db().jobs.find_one({"createdBy": body.user, "ideaSlug": slug}):
-            slug, n = f"{base}-{n}", n + 1
-        evolve = False
-    job_id = ledger.create_job(db(), slug, body.prompt, body.user, evolve=evolve)
-    return {"jobId": str(job_id), "slug": slug, "kind": "evolve" if evolve else "new"}
 
 
 @app.get("/jobs")
@@ -72,61 +54,24 @@ def get_job(job_id: str):
     return _j({"job": job, "actions": actions})
 
 
-def _transition(job_id, from_status, to_status, extra=None):
-    upd = {"$set": {"status": to_status}}
-    if extra:
-        upd.update(extra)
-    r = db().jobs.update_one({"_id": ObjectId(job_id), "status": {"$in": from_status}}, upd)
-    if not r.modified_count:
-        raise HTTPException(409, f"job is not in {from_status}")
-    return {"status": to_status}
-
-
 @app.post("/jobs/{job_id}/cancel")
 def cancel(job_id: str):
-    return _transition(job_id, ["queued", "running", "awaiting_merge"], "cancel")
+    return session.cancel(db(), job_id)
 
 
 @app.post("/jobs/{job_id}/merge")
 def merge(job_id: str):
-    return _transition(job_id, ["awaiting_merge"], "merge_approved")
-
-
-@app.post("/jobs/{job_id}/reverify")
-def reverify(job_id: str):
-    """Re-queue as a new run. Gates whose dependsOn hashes are unchanged are skipped by the runner."""
-    return _transition(job_id, ["awaiting_merge", "done", "failed", "cancel"], "queued",
-                       {"$inc": {"run": 1}})
-
-
-# ---- runner supervision (active when started with `python -m gadgetforge`) ----------------------
-@app.on_event("startup")
-def _start_runner():
-    if os.environ.get("GF_SUPERVISE") == "1":
-        supervisor.start()
-
-
-@app.on_event("shutdown")
-def _stop_runner():
-    supervisor.kill()
-
-
-@app.post("/runner/kill")
-def runner_kill():
-    return {"killed": supervisor.kill(), **supervisor.status()}
-
-
-@app.post("/runner/start")
-def runner_start():
-    return {"started": supervisor.start(), **supervisor.status()}
+    """The user approving a change from the page is the human merge review."""
+    r = session.merge(db(), job_id)
+    if not r["merged"]:
+        raise HTTPException(409, r["reason"])
+    return r
 
 
 @app.get("/state")
 def state(job: str | None = None, after: int = 0):
     """Everything the page needs in one poll: job, ledger, runner status, new runner log lines."""
-    out = {"runner": supervisor.status() if os.environ.get("GF_SUPERVISE") == "1"
-           else {"supervised": False, "alive": None},
-           "log": supervisor.tail(after), "job": None, "actions": []}
+    out = {"job": None, "actions": []}
     j = (db().jobs.find_one({"_id": ObjectId(job)}) if job
          else db().jobs.find_one(sort=[("createdAt", -1)]))
     if j:
@@ -208,9 +153,7 @@ def thread(slug: str, user: str = "demo", after: int = 0):
     jobs = []
     for j in db().jobs.find({"createdBy": user, "ideaSlug": slug}).sort("createdAt", 1):
         jobs.append({"job": j, "actions": list(db().actions.find({"jobId": j["_id"]}).sort("ts", 1))})
-    return _j({"runner": supervisor.status() if os.environ.get("GF_SUPERVISE") == "1"
-               else {"supervised": False, "alive": None},
-               "log": supervisor.tail(after), "jobs": jobs})
+    return _j({"jobs": jobs})
 
 
 @app.get("/jobs/{job_id}/model.stl")

@@ -10,15 +10,13 @@
   <span class="title" id="title"></span>
   <div class="rail" id="rail"></div>
   <span class="grow"></span>
-  <span id="pill" class="pill"><i></i><span id="pilltxt">runner</span></span>
-  <button id="killbtn" class="btn danger" onclick="runner('kill')">Kill runner</button>
-  <button id="startbtn" class="btn go2" onclick="runner('start')" hidden>Restart runner</button>
+<span class="pill alive"><i></i>designed in Claude</span>
 </header>
 <main>
 <section class="home" id="home">
   <h1>What do you want to build?</h1>
-  <div class="ask"><textarea id="ask" placeholder="A simple flashlight with a toggle button, 500 lumens"></textarea>
-    <button class="go" id="forgebtn" onclick="newIdea()" aria-label="Forge"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+  <div class="askhint"><b>Ask Claude to forge it.</b> In the Claude desktop app, with the Gadget Forge plugin on, say for example
+    <q>Forge a desk light with a push button that toggles an LED</q>. Claude designs it; Gadget Forge checks it and shows it here.</div>
   <div class="note" id="note"></div>
   <a class="benchcard" id="benchcard" href="/bench.html" hidden></a>
   <div class="lib" id="lib"></div>
@@ -38,8 +36,8 @@
   </div>
   <aside class="side">
     <div class="log" id="chat"></div>
-    <div class="composer"><textarea id="steer" placeholder="Change this idea… (runs on a branch, you review the merge)"></textarea>
-      <button class="send icon" onclick="steer()" aria-label="Send"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></div>
+    <div class="composer hint">To change this idea, tell Claude: <q>change <span id="slugname"></span> so that …</q>. It runs on a branch and you review the merge.</div>
+</div>
   </aside>
 </section>
 </main>
@@ -50,12 +48,10 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const GATE={physics_calcs:['Physics','Calculations pass their tests'],electrical_bench:['Electrical','Dev board wiring passes the pre-power checks'],electrical_drc:['Electrical','KiCad rule check, off-the-shelf parts'],
   mechanical_fit:['3D model','Enclosure fits the parts, printable, closed solid'],merge_review:['Merge review','You approve the change onto main']};
 const KEY={'3d':'asm',wire:'asm',chk:'asm',fw:'asm',bom:'bom'};const TABS=[['3d','view3d'],['wire','viewwire'],['chk','viewchk'],['fw','viewfw'],['bom','viewbom']];
-let slug=null, after=0, logLines=[], open=new Set(), lastHtml='', shown={asm:null,bom:null}, wasDead=false, resumed=false, curTab='3d';
+let slug=null, open=new Set(), lastHtml='', shown={asm:null,bom:null}, curTab='3d';
 const post=async(u,b)=>(await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null})).json();
-window.runner=a=>post('/runner/'+a).then(tick);
 window.act=(id,a)=>post(`/jobs/${id}/${a}`).then(tick);
-window.newIdea=async()=>{const p=$('ask').value.trim()||$('ask').placeholder;const r=await post('/jobs',{prompt:p,user:USER});$('ask').value='';location.hash='#/idea/'+r.slug};
-window.steer=async()=>{const p=$('steer').value.trim();if(!p||!slug)return;await post('/jobs',{prompt:p,user:USER,slug});$('steer').value='';tick()};
+
 window.tab=t=>{curTab=t;for(const [k,el] of TABS)$(el).hidden=k!==t;$('netchips').hidden=t!=='3d';$('readouts').hidden=t!=='3d';if(t!=='3d')$('selinfo').hidden=true;
   [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',TABS[i][0]===t));$('nosim').hidden=!!shown[KEY[t]]};
 window.tog=(k,el)=>{el.open?open.add(k):open.delete(k)};
@@ -81,20 +77,13 @@ function renderJob(t){const j=t.job,A=t.actions,id=j._id;let h=`<div class="msg 
   else if(j.status==='cancel')h+=`<div class="landed bad">Discarded. Main is unchanged.</div>`;
   else if(['queued','running','merge_approved','merging'].includes(j.status))h+=`<div class="row"><span class="working"><i></i>${j.status==='queued'?'queued':j.status==='running'?'working':'merging'}</span>${['queued','running'].includes(j.status)?`<button class="btn ghost sm" onclick="act('${id}','cancel')">Cancel</button>`:''}</div>`;
   h+=`<div class="links"><a href="/ledger.html?job=${id}" target="_blank">Full ledger ↗</a></div></div>`;return h}
-function render(s){const r=s.runner,pill=$('pill');
-  if(!r.supervised){pill.className='pill';$('pilltxt').textContent='runner external';$('killbtn').hidden=true;$('startbtn').hidden=true}
-  else{pill.className='pill '+(r.alive?'alive':'dead');$('pilltxt').textContent=r.alive?`runner alive · pid ${r.pid}`:'runner dead';$('killbtn').hidden=!r.alive;$('startbtn').hidden=r.alive}
-  for(const l of s.log){after=Math.max(after,l.seq);logLines.push(l.text);if(logLines.length>300)logLines.shift()}
+function render(s){
   if(!slug)return;
   const T=s.jobs||[];if(!T.length)return;
-  const cur=T[T.length-1].job;$('title').textContent=T[0].job.prompt;
+  const cur=T[T.length-1].job;$('title').textContent=T[0].job.prompt;$('slugname').textContent=slug;
   $('rail').innerHTML=cur.gates.map((g,i)=>`<button class="${mark((g.gateId==='merge_review'&&cur.status==='awaiting_merge')?'running':g.status)}" title="${esc(GATE[g.gateId]?.[0]||g.gateId)}: ${esc(g.status)}">${i+1}</button>`).join('');
   let h='';
-  if(r.supervised&&!r.alive){wasDead=true;resumed=false;h+=`<div class="banner dead">Runner process killed. The job, its checkpoint and every verified row are safe in MongoDB Atlas. Restart the runner to resume.</div>`}
-  else if(wasDead&&r.alive){wasDead=false;resumed=true}
-  if(resumed&&r.alive)h+=`<div class="banner ok">New runner (pid ${r.pid}) resumed from the Atlas checkpoint. Verified gates were not re-run.</div>`;
   h+=T.map(renderJob).join('');
-  const lk='runnerlog';h+=`<details class="gate runlog" ${open.has(lk)?'open':''} ontoggle="tog('${lk}',this)"><summary><i class="m sq"></i><b>Runner trace</b><span class="gl">live process output</span><svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary><pre class="term">${logLines.slice(-80).map(t=>`<span class="${/SIGKILL|exited/.test(t)?'k':/VERIFIED|resum|started|\[main\]/.test(t)?'g':/FAILED/.test(t)?'f':''}">${esc(t)}</span>`).join('\n')}</pre></details>`;
   if(h!==lastHtml){const c=$('chat'),stick=c.scrollTop+c.clientHeight>=c.scrollHeight-80;c.innerHTML=h;lastHtml=h;if(stick)c.scrollTop=c.scrollHeight;const np=c.querySelector('.term');if(np)np.scrollTop=np.scrollHeight}
   const has=gate=>[...T].reverse().find(t=>t.actions.some(a=>a.gateId===gate&&a.kind==='commit'&&a.status==='verified'));
   const e=has('electrical_bench');if(e&&shown.asm!==e.job._id){shown.asm=e.job._id;shown.bom=e.job._id;loadBench(e.job._id);loadBom(e.job._id)}
@@ -126,10 +115,10 @@ async function loadBom(id){try{const b=await (await fetch(`/jobs/${id}/bom`)).js
   $('viewbom').innerHTML=`<table><tr><th>Part</th><th>Vendor</th><th>Qty</th><th class="r">Cost</th></tr>`+b.lines.map(l=>`<tr><td>${l.ref?`<span class="mono dim">${esc(l.ref)}</span> `:''}${esc(l.name)}${l.reusable?' <span class="tag pending">reusable</span>':''}</td><td>${esc(l.vendor)}</td><td>${l.qty}</td><td class="r mono">$${l.cost.toFixed(2)}</td></tr>`).join('')+`<tr class="tot"><td colspan="3">Total, off-the-shelf parts only</td><td class="r mono">$${b.total.toFixed(2)}</td></tr></table>`}catch(e){}}
 async function home(){try{const L=await (await fetch('/ideas?user='+USER)).json();
   $('lib').innerHTML=L.map(i=>`<button class="tile" onclick="location.hash='#/idea/${encodeURIComponent(i.slug)}'"><svg class="i cube" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><b>${esc(i.title)}</b><span class="rail mini">${(i.gates||[]).map(g=>`<i class="${mark(g)}"></i>`).join('')}</span><span class="st">${esc((i.status||'').replace('_',' '))}${i.jobs>1?` · ${i.jobs} runs`:''}</span></button>`).join('')}catch(e){}}
-async function tick(){try{if(slug){render(await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}&after=${after}`)).json())}
-  else{const s=await (await fetch(`/state?after=${after}`)).json();render({runner:s.runner,log:s.log});home()}}catch(e){}}
-$('ask').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();newIdea()}});
-$('steer').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();steer()}});
+async function tick(){try{if(slug){render(await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}`)).json())}
+  else home()}catch(e){}}
+
+
 async function bench(){try{const b=await (await fetch('/bench?user='+USER)).json(),c=$('benchcard');c.hidden=false;c.href='/bench.html?user='+USER;
   const nm=(L,id)=>(L.find(x=>x.partId===id)||{}).name;
   c.innerHTML=b.onboarded?`<b>Your bench</b><span>${esc(nm(b.boards,b.settings.boardId)||'No board chosen')} · ${esc(nm(b.breadboards,b.settings.breadboardId))} · ${esc(b.printer.name)}</span><i>Tray library and settings →</i>`

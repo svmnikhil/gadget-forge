@@ -1,0 +1,336 @@
+"""A forge session driven from outside: Claude (in the desktop app) does the design thinking, this module
+does everything else. There is no model call anywhere in Gadget Forge.
+
+    start()  -> a job on its own branch
+    brief()  -> what the current gate needs: role, task, reference data, the schema to fill, past failures
+    submit() -> code writes the artefacts, runs the gate, records the ledger, commits, moves on
+    merge()  -> human approval for a change to an existing idea
+
+State lives in the ledger (jobs and actions), so a session can stop at any point and pick up later.
+"""
+import json
+import re
+import uuid
+from pathlib import Path
+from typing import Optional
+
+from bson import ObjectId
+from pydantic import BaseModel, Field, ValidationError
+
+from . import bench, gitops, hashes, ledger
+from . import gates as gate_checks
+from .learnings import write_learning
+from .plan import gate_defs
+
+MAX_ATTEMPTS = 4
+OWNER = "claude-desktop"
+ROOT = Path(__file__).resolve().parent.parent
+
+
+# ---- what each gate asks for ---------------------------------------------------------------------------
+
+class Scenario(BaseModel):
+    name: str = Field(description="short name, e.g. 'button pressed' or 'dark room'")
+    switch: Optional[str] = Field(None, description="'on' or 'off' if the gadget has a switch or button, else null")
+    light: Optional[str] = Field(None, description="'dark' or 'bright' if it senses ambient light, else null")
+    knob: Optional[float] = Field(None, description="0.0 (fully down) to 1.0 (fully up) if it has a knob, else null")
+    expect_led: str = Field(description="'on' or 'off': what the light must do in this situation")
+
+
+class PhysicsDesign(BaseModel):
+    calcs_py: str = Field(description="Standalone Python, standard library only, fixed constants. Its LAST printed line "
+                          "must be JSON with numeric keys led_current_a, power_w, runtime_h, junction_temp_c. "
+                          "runtime_h must be null if the gadget has no battery (USB powered).")
+    behaviour: list[Scenario] = Field(description="2 to 4 acceptance scenarios from the idea, at least one 'on' and one 'off'")
+    assumptions_md: str = Field(description="Markdown stating the LED, supply and assumptions. It MUST end with the line "
+                                "'Results: led_current_a = X A, runtime_h = Y h' using exactly the numbers the script "
+                                "prints (leave out runtime_h if there is no battery).")
+
+
+class BenchPart(BaseModel):
+    ref: str = Field(description="reference such as R1, D1, SW1 (never U1: that is the dev board)")
+    partId: str = Field(description="a partId from the bench parts list in the brief")
+    value: Optional[str] = Field(None, description="required for resistors, e.g. '220' or '10k'; else null")
+
+
+class BenchNet(BaseModel):
+    name: str = Field(description="short net name, e.g. 5V, GND, LED_DRV, BTN")
+    pins: list[str] = Field(description="every pin joined by this net, as 'U1.<board pin>' or '<ref>.<part pin>'")
+    purpose: str = Field(description="what this connection is for, in a few words")
+
+
+class PinMode(BaseModel):
+    pin: str = Field(description="board pin name without 'U1.', e.g. D9 or A0")
+    mode: str = Field(description="one of dout, pwm, din, din_pullup, adc")
+    purpose: str
+
+
+class BringUp(BaseModel):
+    step: str
+    measure: str
+    expect: str
+
+
+class BenchDesign(BaseModel):
+    parts: list[BenchPart]
+    nets: list[BenchNet]
+    pin_modes: list[PinMode] = Field(description="one entry for every board GPIO pin that appears in a net")
+    firmware: str = Field(description="a complete Arduino sketch (setup and loop) implementing the behaviour, using exactly the pins in pin_modes")
+    bringup: list[BringUp] = Field(description="3 to 6 ordered checks a person does with the built circuit and a multimeter")
+    rationale: str = Field(description="two or three sentences: why these parts, pins and values")
+
+
+SCHEMAS = {"gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign}
+RUN = {"gate_physics": gate_checks.gate_physics, "gate_electrical_bench": gate_checks.gate_electrical_bench}
+
+
+def _write_physics(design, ddir, record, _job):
+    d = ddir / "phase-3"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "calcs.py").write_text(design.calcs_py)
+    record("write", "phase-3/calcs.py")
+    (d / "assumptions.md").write_text(design.assumptions_md)
+    record("write", "phase-3/assumptions.md")
+    (d / "behaviour.json").write_text(json.dumps([b.model_dump(exclude_none=True) for b in design.behaviour], indent=1))
+    record("write", "phase-3/behaviour.json", result=f"{len(design.behaviour)} scenarios")
+
+
+def _bench_ids(db, user):
+    s = db.settings.find_one({"_id": user}) or {}
+    return s.get("boardId") or "board-nano", s.get("breadboardId") or "bb-830"
+
+
+def _write_bench(design, ddir, record, job, db=None):
+    board_id, bb_id = _bench_ids(db, job["createdBy"])
+    board, breadboard, cat = bench.load_board(board_id, bb_id)
+    data = design.model_dump()
+    firmware = data.pop("firmware")
+    data.update({"boardId": board_id, "breadboardId": bb_id})
+    p5 = ddir / "phase-5"
+    (p5 / "firmware").mkdir(parents=True, exist_ok=True)
+    (p5 / "design.json").write_text(json.dumps(data, indent=1))
+    record("write", "phase-5/design.json", result=f"{len(data['parts'])} parts, {len(data['nets'])} nets; {data['rationale']}"[:400])
+    conn, problems = bench.place(data, board, breadboard, cat)
+    (p5 / "connections.json").write_text(json.dumps(conn, indent=1))
+    record("write", "phase-5/connections.json",
+           result=(f"{len(conn['parts'])} parts placed, {len(conn['wires'])} jumper wires" + ("; " + "; ".join(problems) if problems else ""))[:400])
+    (p5 / "firmware" / "firmware.ino").write_text(firmware)
+    record("write", "phase-5/firmware/firmware.ino", result=f"{len(firmware.splitlines())} lines")
+    (p5 / "wiring.md").write_text(bench.wiring_table(conn))
+    record("write", "phase-5/wiring.md")
+    bom = [{"partId": board_id, "qty": 1, "ref": "U1", "reusable": True}, {"partId": bb_id, "qty": 1, "ref": "BB1", "reusable": True}]
+    bom += [{"partId": p["partId"], "qty": 1, "ref": p["ref"], "value": p.get("value")} for p in data["parts"]]
+    bom.append({"partId": "wire-jumper-kit", "qty": 1, "ref": "W", "reusable": True})
+    (p5 / "bom.json").write_text(json.dumps(bom, indent=1))
+    record("write", "phase-5/bom.json", result=f"{len(bom)} lines")
+
+
+WRITE = {"gate_physics": _write_physics, "gate_electrical_bench": _write_bench}
+
+
+# ---- helpers -------------------------------------------------------------------------------------------
+
+def _job(db, job_id):
+    job = db.jobs.find_one({"_id": ObjectId(str(job_id))})
+    if not job:
+        raise ValueError(f"no job {job_id}")
+    return job
+
+
+def _idea_text(job):
+    f = gitops.design_dir(job["createdBy"], job["ideaSlug"]) / "idea.md"
+    return f.read_text().strip() if f.exists() else job["prompt"]
+
+
+def _current(db, job):
+    """-> (index, gate, system hashes) of the first gate that still needs work, or (None, None, None)."""
+    ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+    for i, gate in enumerate(job["gates"]):
+        if gate["check"] == "human":
+            return i, gate, {}
+        sysh = hashes.system_hashes(gate["dependsOn"], ddir)
+        if ledger.gate_cache_hit(db, job["_id"], gate["gateId"], sysh):
+            continue
+        return i, gate, sysh
+    return None, None, None
+
+
+def _attempt(db, job, gate):
+    return 1 + db.actions.count_documents({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "gate",
+                                           "status": {"$in": ["verified", "failed"]}})
+
+
+def _land(db, job, note):
+    sha = gitops.merge_to_main(job["branch"])
+    db.actions.insert_one({"jobId": job["_id"], "gateId": None, "kind": "commit", "label": note, "status": "verified",
+                           "commitSha": sha, "attempt": 1, "planned": False, "ts": ledger.now()})
+    first = db.jobs.find_one({"createdBy": job["createdBy"], "ideaSlug": job["ideaSlug"]}, sort=[("createdAt", 1)])
+    db.ideas.update_one({"userId": job["createdBy"], "slug": job["ideaSlug"]},
+                        {"$set": {"mainSha": sha, "status": "verified", "summary": first["prompt"]}}, upsert=True)
+    ledger.set_job(db, job["_id"], status="done")
+    return sha
+
+
+# ---- the four calls ------------------------------------------------------------------------------------
+
+def start(db, idea, user="demo", slug=None):
+    """A new idea gets its own folder and lands on main when its gates pass. Naming the slug of an existing idea
+    starts a change on a branch of it, which ends in a merge review."""
+    if slug and db.jobs.find_one({"createdBy": user, "ideaSlug": slug}):
+        evolve = True
+    else:
+        base = re.sub(r"[^a-z0-9]+", "-", idea.lower())[:32].strip("-") or "idea"
+        slug, n = base, 2
+        while db.jobs.find_one({"createdBy": user, "ideaSlug": slug}):
+            slug, n = f"{base}-{n}", n + 1
+        evolve = False
+    job_id = ledger.create_job(db, slug, idea, user, evolve=evolve)
+    job = _job(db, job_id)
+    sha = gitops.ensure_branch(job["branch"], user, slug, idea)
+    db.actions.insert_one({"jobId": job_id, "gateId": None, "kind": "commit", "label": "c0", "status": "verified",
+                           "commitSha": sha, "attempt": 1, "planned": False, "ts": ledger.now()})
+    ledger.set_job(db, job_id, status="running", runnerId=OWNER)
+    return {"jobId": str(job_id), "slug": slug, "kind": "evolve" if evolve else "new",
+            "gates": [g["gateId"] for g in job["gates"]]}
+
+
+def brief(db, job_id):
+    job = _job(db, job_id)
+    out = {"jobId": str(job["_id"]), "slug": job["ideaSlug"], "status": job["status"], "idea": _idea_text(job)}
+    if job["status"] in ("done", "failed", "cancelled"):
+        return {**out, "state": job["status"]}
+    idx, gate, _ = _current(db, job)
+    if gate is None:
+        return {**out, "state": "ready_to_land"}
+    if gate["check"] == "human":
+        ledger.set_job(db, job["_id"], status="awaiting_merge")
+        return {**out, "state": "awaiting_merge",
+                "next": "Every gate passed. This is a change to an existing idea, so the user must approve the merge. "
+                        "Ask them, and call forge_merge only after they say yes."}
+    attempt = _attempt(db, job, gate)
+    if attempt > MAX_ATTEMPTS:
+        ledger.set_job(db, job["_id"], status="failed")
+        return {**out, "state": "failed", "reason": f"{gate['gateId']} failed {MAX_ATTEMPTS} times"}
+    ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+    role_file = ROOT / "roles" / f"{gate['role']}.md"
+    last_fail = db.actions.find_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "gate", "passed": False},
+                                    sort=[("ts", -1)])
+    b = {**out, "state": "design", "gate": gate["gateId"], "role": gate["role"], "attempt": attempt, "max_attempts": MAX_ATTEMPTS,
+         "role_instructions": role_file.read_text() if role_file.exists() else "",
+         "previous_failure": (last_fail or {}).get("output"),
+         "lessons": ledger.recent_lessons(db, job["createdBy"], gate["gateId"]),
+         "submit_schema": SCHEMAS[gate["check"]].model_json_schema()}
+    if gate["check"] == "gate_physics":
+        b["task"] = ("Work out the numbers this gadget depends on and state how it must behave. Write the calculation as a "
+                     "script whose output the gate re-runs, and the acceptance scenarios the later stages are held to.")
+        b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
+    else:
+        board_id, bb_id = _bench_ids(db, job["createdBy"])
+        board, breadboard, cat = bench.load_board(board_id, bb_id)
+        beh = ddir / "phase-3" / "behaviour.json"
+        b["task"] = (f"Design the benchtop circuit on the user's {board['name']} (reference U1, {board['logic_v']} V logic, powered "
+                     f"over USB) on a {breadboard['name']}. You decide parts, nets, pin modes, firmware and bring-up steps; code "
+                     "places the parts, routes the jumper wires and checks the result.")
+        b["board"] = {"name": board["name"], "power_pins": ["U1.5V", "U1.3V3", "U1.GND", "U1.VIN"], "limits": board["limits"],
+                      "gpio": [{"pin": p["name"], "can": p["caps"], **({"note": p.get("reserved") or p.get("note")} if p.get("reserved") or p.get("note") else {})}
+                               for p in board["pins"] if "caps" in p]}
+        b["bench_parts"] = [{"partId": p["partId"], "name": p["name"], "pins": [{x["name"]: x["role"]} for x in p["pins"]],
+                             **({"note": p["note"]} if p.get("note") else {})}
+                            for p in cat.values() if p.get("v1Allowed") and "pins" in p and p["category"] != "dev_board"]
+        b["rules_the_code_checks"] = [
+            "every part pin is in exactly one net; there is a net containing U1.GND, and one containing U1.5V only if a part needs the supply directly",
+            "every board GPIO pin in a net has a pin mode it supports; RX0 and TX1 are not used",
+            "every LED has a series resistor sized for at most 20 mA; no pin carries more than 20 mA",
+            "a button input uses din_pullup (button to GND) or has its own resistor to a rail; no input floats",
+            "the sketch uses exactly the pins in pin_modes; use only partIds from bench_parts; add no part the idea does not need"]
+        b["behaviour_to_implement"] = json.loads(beh.read_text()) if beh.exists() else []
+        b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
+    return b
+
+
+def submit(db, job_id, gate_id, design, lesson=None):
+    job = _job(db, job_id)
+    if job["status"] in ("done", "failed", "cancelled"):
+        return {"accepted": False, "reason": f"job is {job['status']}"}
+    idx, gate, sysh = _current(db, job)
+    if gate is None or gate["gateId"] != gate_id or gate["check"] == "human":
+        return {"accepted": False, "reason": f"the gate that needs work now is {gate['gateId'] if gate else 'none'}, not {gate_id}; call forge_brief"}
+    attempt = _attempt(db, job, gate)
+    if attempt > MAX_ATTEMPTS:
+        ledger.set_job(db, job["_id"], status="failed")
+        return {"accepted": False, "reason": f"{gate_id} already failed {MAX_ATTEMPTS} times"}
+    if lesson and attempt > 1:                              # what the designer learned from the last failure
+        write_learning(db, job["createdBy"], job["ideaSlug"], gate_id, lesson[:600], kind="lesson")
+        db.actions.insert_one({"jobId": job["_id"], "gateId": gate_id, "kind": "plan", "label": "lesson learned",
+                               "status": "verified", "attempt": attempt, "planned": False, "ts": ledger.now(), "result": lesson[:600]})
+    exec_id = uuid.uuid4().hex[:8]
+    ledger.begin_execution(db, job["_id"], gate_id, exec_id)
+    ledger.set_gate_status(db, job["_id"], gate_id, "running")
+    ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+
+    def record(kind, label, **extra):
+        ledger.record_sent(db, job["_id"], gate_id, kind, label, attempt, exec_id, **extra)
+
+    try:
+        model = SCHEMAS[gate["check"]].model_validate(design)
+        writer = WRITE[gate["check"]]
+        writer(model, ddir, record, job, db) if writer is _write_bench else writer(model, ddir, record, job)
+        passed, output, paths = RUN[gate["check"]](ddir)
+    except ValidationError as e:
+        passed, paths = False, []
+        output = "the submission does not match the schema: " + "; ".join(f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:6])
+    except Exception as e:
+        passed, output, paths = False, f"could not build the artefacts: {type(e).__name__}: {e}"[:600], []
+    ledger.record_gate(db, job["_id"], gate_id, gate["check"], attempt, passed, hashes.input_hash(paths), sysh, output, exec_id)
+    result = {"accepted": True, "gate": gate_id, "attempt": attempt, "passed": passed, "output": output}
+    checks_file = ddir / "phase-5" / "checks.json"
+    if gate["check"] == "gate_electrical_bench" and checks_file.exists():
+        result["checks"] = json.loads(checks_file.read_text())["checks"]
+    if not passed:
+        write_learning(db, job["createdBy"], job["ideaSlug"], gate_id, output)
+        left = MAX_ATTEMPTS - attempt
+        if left <= 0:
+            ledger.set_job(db, job["_id"], status="failed")
+            result["state"] = "failed"
+        else:
+            result.update({"state": "design", "attempts_left": left,
+                           "next": "Fix the design and call forge_submit again for this gate. Pass `lesson`: one or two sentences "
+                                   "on what was wrong and the rule you will follow, so later designs avoid it."})
+        return result
+    sha = gitops.commit(f"{job['ideaSlug']}: {gate_id} verified")
+    ledger.record_commit(db, job["_id"], gate_id, sha)
+    job = _job(db, job_id)
+    nxt = brief(db, job_id)
+    if nxt["state"] == "ready_to_land":
+        result.update({"state": "done", "commit": _land(db, job, "new idea created on main")})
+    else:
+        result.update({"state": nxt["state"], "next_gate": nxt.get("gate"), "next": nxt.get("next") or "Call forge_brief for the next gate."})
+    return result
+
+
+def merge(db, job_id):
+    job = _job(db, job_id)
+    idx, gate, _ = _current(db, job)
+    if gate is None or gate["check"] != "human":
+        return {"merged": False, "reason": "this job is not waiting for a merge review"}
+    ledger.record_gate(db, job["_id"], "merge_review", "human", 1, True, "approved", {}, "merged by user")
+    return {"merged": True, "commit": _land(db, job, "merged into the idea on main")}
+
+
+def cancel(db, job_id):
+    job = _job(db, job_id)
+    if job["status"] in ("done", "cancelled"):
+        return {"cancelled": False, "reason": f"job is {job['status']}"}
+    ledger.set_job(db, job["_id"], status="cancelled")
+    return {"cancelled": True}
+
+
+def status(db, job_id):
+    job = _job(db, job_id)
+    gates = []
+    for g in job["gates"]:
+        tries = list(db.actions.find({"jobId": job["_id"], "gateId": g["gateId"], "kind": "gate",
+                                      "status": {"$in": ["verified", "failed"]}}).sort("ts", 1))
+        gates.append({"gate": g["gateId"], "status": g.get("status", "pending"), "attempts": len(tries),
+                      "last_output": tries[-1].get("output") if tries else None})
+    return {"jobId": str(job["_id"]), "slug": job["ideaSlug"], "kind": job["kind"], "status": job["status"], "idea": job["prompt"], "gates": gates}

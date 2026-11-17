@@ -1,0 +1,51 @@
+---
+name: forge-gadget
+description: >
+  Design a hardware gadget as a benchtop build on the user's dev board with Gadget Forge. Use when the user says
+  "forge a ...", "design a gadget", "build me a circuit for ...", "make a night light / desk light / button box on
+  my Arduino", "change my <idea> so that ...", or asks to continue or check a Gadget Forge job.
+---
+
+# Forge a gadget
+
+Gadget Forge turns an idea into a verified benchtop design: a dev board on a breadboard with off-the-shelf parts.
+You are the engineer. Gadget Forge's code places the parts, routes the jumper wires, runs the checks, records every
+step in its ledger and commits the design. A design counts as verified only when the code says so.
+
+Use the `gadgetforge` tools (`forge_bench`, `forge_start`, `forge_brief`, `forge_submit`, `forge_status`,
+`forge_ideas`, `forge_merge`, `forge_cancel`).
+
+## Workflow
+
+1. **Bench.** Call `forge_bench`. If no board or breadboard is chosen, ask the user which they have (offer the
+   listed choices), then call `forge_set_bench`. Do not guess.
+2. **Start.** Call `forge_start` with the idea in the user's own words. To change an existing idea, call
+   `forge_ideas`, find its slug and pass it as `slug`.
+3. **For each gate, in order:**
+   1. Call `forge_brief`. Read all of it: the role instructions, the task, the board's pins and limits, the parts
+      you may use, the rules the code checks, the behaviour to implement, the previous failure and the lessons.
+   2. Design as that role would. Work the numbers before choosing values: for an LED on a 5 V pin,
+      R = (5 - Vf) / I, and stay well under the pin limit. Use only pins and parts listed in the brief.
+   3. Call `forge_submit` with an object matching `submit_schema` exactly.
+   4. If it fails, read `output` and `checks`, find the cause, fix the design and submit again. Pass `lesson`:
+      one or two sentences on what was wrong and the rule to follow. Each gate allows four attempts; do not
+      spend one on a design you have not re-checked against the failure.
+4. **Finish.** When `state` is `done`, tell the user what was built and give the `view` link. When `state` is
+   `awaiting_merge`, summarise the change and ask the user whether to merge; call `forge_merge` only after they
+   say yes in this conversation.
+
+## Reporting to the user
+
+- Lead with the outcome: which gates passed, on which attempt, and the link to the 3D assembly view.
+- Say plainly what is not proven. Today the firmware is written but not compiled or run, so behaviour is not yet
+  verified; only the wiring is.
+- Give the parts and the pin assignments in a short table, then the bring-up steps.
+- Never say a gate passed unless `forge_submit` returned `passed: true`. If a gate failed four times, say so and
+  show the last failure.
+
+## Limits
+
+- Parts come only from the brief's `bench_parts`. If the idea needs a part that is not there, tell the user which
+  part is missing instead of substituting something that changes the behaviour.
+- Do not edit files in the Gadget Forge folder or its ideas repository to get a design through; submit through
+  the tools.

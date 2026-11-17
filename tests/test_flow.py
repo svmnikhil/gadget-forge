@@ -1,15 +1,11 @@
-"""End-to-end dry run of the architecture with fake role agents, an in-memory Mongo and an
-in-memory checkpointer: plan -> lease -> gates -> retry with learning -> crash/resume -> merge."""
+"""Dry run of the whole flow against an in-memory Mongo and a temporary ideas repository. Scripted
+designs stand in for Claude: start -> brief -> submit -> retry with a lesson -> land on main -> change -> merge."""
 import json
 from pathlib import Path
 
 import mongomock
 import pytest
-from langgraph.checkpoint.memory import MemorySaver
-
-from forge import gitops, ledger, plan
-from runner.graph import build_graph
-from runner.main import step
+from forge import gitops, ledger, plan, session
 
 PROMPT = "A simple flashlight with a toggle button to click ON/OFF. 500 lumens."
 NETLIST = '''Components (5):
@@ -30,27 +26,9 @@ Nets (6):
 CALCS = 'import json\nprint(json.dumps({"led_current_a":1.4,"power_w":4.3,"runtime_h":2.0,"junction_temp_c":85}))\n'
 
 
-def fake_physics(ctx):
-    d = Path(ctx["design_dir"]) / "phase-3"
-    d.mkdir(parents=True, exist_ok=True)
-    (d / "calcs.py").write_text(CALCS)
-    ctx["record"]("write", "phase-3/calcs.py")
-    (d / "assumptions.md").write_text("LED current 1.4 A, runtime 2.0 h on one 18650.")
-    ctx["record"]("write", "phase-3/assumptions.md")
-    (d / "behaviour.json").write_text(json.dumps([{"name": "switch on", "switch": "on", "expect_led": "on"},
-                                                  {"name": "switch off", "switch": "off", "expect_led": "off"}]))
-    ctx["record"]("write", "phase-3/behaviour.json")
-
-
-def fake_mechanical(ctx):
-    from forge import mech
-    d = Path(ctx["design_dir"]) / "phase-6"
-    d.mkdir(parents=True, exist_ok=True)
-    p = {"body_outer_d_mm": 24, "head_outer_d_mm": 28, "wall_mm": 2, "body_len_mm": 96, "head_len_mm": 14}
-    (d / "enclosure.json").write_text(json.dumps(p))
-    ctx["record"]("write", "phase-6/enclosure.json")
-    mech.write_stl(p, d / "enclosure.stl")
-    ctx["record"]("write", "phase-6/enclosure.stl")
+PHYSICS = {"calcs_py": 'import json\nprint(json.dumps({"led_current_a": 0.008, "power_w": 0.04, "runtime_h": None, "junction_temp_c": 30}))\n',
+           "assumptions_md": "USB powered desk light.\nResults: led_current_a = 0.008 A\n",
+           "behaviour": [{"name": "pressed", "switch": "on", "expect_led": "on"}, {"name": "released", "switch": "off", "expect_led": "off"}]}
 
 
 BENCH_FW = "const int LED = 9;\nvoid setup(){ pinMode(LED, OUTPUT); pinMode(2, INPUT_PULLUP); }\nvoid loop(){ digitalWrite(LED, !digitalRead(2)); }\n"
@@ -68,26 +46,11 @@ def bench_design(resistor="220"):
             "bringup": [], "rationale": "test"}
 
 
-def make_electrical(crash_on_attempt=None):
-    def fake_electrical(ctx):
-        from forge import bench
-        if ctx["attempt"] == crash_on_attempt:
-            ctx["record"]("write", "phase-5/design.json")         # work was sent, then the process died
-            raise KeyboardInterrupt("simulated kill -9")
-        d = Path(ctx["design_dir"]) / "phase-5"
-        (d / "firmware").mkdir(parents=True, exist_ok=True)
-        design = bench_design("1" if ctx["attempt"] == 1 else "220")   # first try: no real current limiting
-        board, bb, cat = bench.load_board("board-nano", "bb-400")
-        conn, _ = bench.place(design, board, bb, cat)
-        (d / "design.json").write_text(json.dumps(design))
-        (d / "connections.json").write_text(json.dumps(conn))
-        (d / "firmware" / "firmware.ino").write_text(BENCH_FW)
-        (d / "wiring.md").write_text(bench.wiring_table(conn))
-        (d / "bom.json").write_text(json.dumps([{"partId": p["partId"], "qty": 1} for p in design["parts"]]))
-        for label in ["phase-5/design.json", "phase-5/connections.json", "phase-5/firmware/firmware.ino",
-                      "phase-5/wiring.md", "phase-5/bom.json"]:
-            ctx["record"]("write", label)
-    return fake_electrical
+def bench_submission(resistor="220"):
+    d = bench_design(resistor)
+    for k in ("boardId", "breadboardId"):
+        d.pop(k)
+    return {**d, "firmware": BENCH_FW, "rationale": "a button on a pull-up input toggles an LED through a series resistor"}
 
 
 @pytest.fixture
@@ -97,7 +60,9 @@ def env(tmp_path, monkeypatch):
     for k, v in {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t",
                  "GIT_COMMITTER_EMAIL": "t@t"}.items():
         monkeypatch.setenv(k, v)
-    return mongomock.MongoClient().forge, MemorySaver()
+    db = mongomock.MongoClient().forge
+    db.settings.insert_one({"_id": "nikhil", "boardId": "board-nano", "breadboardId": "bb-400"})
+    return db
 
 
 def test_plan_validator_enforces_v1_rule():
@@ -110,125 +75,106 @@ def test_plan_validator_enforces_v1_rule():
                                                "tool delete_everything not on the electrical_drc allowlist"]
 
 
-def test_full_run_with_retry_and_merge(env):
-    db, saver = env
-    job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-    assert db.actions.count_documents({"jobId": job_id, "status": "pending"}) == 12   # plan exists first
-    graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical(), "Mechanical": fake_mechanical}, saver)
+def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
+    db = env
+    job = session.start(db, PROMPT, "nikhil")
+    assert job["kind"] == "new" and job["gates"] == ["physics_calcs", "electrical_bench"]
+    jid = job["jobId"]
+    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 12   # planned up front
 
-    assert step(db, graph, "R1")
-    job = db.jobs.find_one({"_id": job_id})
-    assert job["kind"] == "new" and job["status"] == "done"                            # new idea: straight to main
-    assert [g["gateId"] for g in job["gates"]] == ["physics_calcs", "electrical_bench"]
-    assert all(g["status"] == "verified" for g in job["gates"])
-    gates = list(db.actions.find({"jobId": job_id, "gateId": "electrical_bench", "kind": "gate"}).sort("attempt", 1))
-    assert [(g["attempt"], g["passed"]) for g in gates] == [(1, False), (2, True)]
-    assert db.learnings.count_documents({"gate": "electrical_bench"}) == 1               # failure became a lesson
-    main1 = gitops.git("rev-parse", "main")
-    assert db.ideas.find_one({"slug": "flashlight-500"})["mainSha"] == main1
-    assert not db.actions.count_documents({"jobId": job_id, "status": "pending"})
+    b = session.brief(db, jid)
+    assert b["state"] == "design" and b["gate"] == "physics_calcs" and b["attempt"] == 1 and "calcs_py" in b["submit_schema"]["properties"]
+    wrong = session.submit(db, jid, "electrical_bench", bench_submission())            # out of order is refused
+    assert not wrong["accepted"]
+    r = session.submit(db, jid, "physics_calcs", PHYSICS)
+    assert r["passed"] and r["next_gate"] == "electrical_bench"
 
-    # A change to the existing idea: runs on a branch and waits for a human merge review.
-    job2 = ledger.create_job(db, "flashlight-500", "Make it 800 lumens", "nikhil")
-    assert step(db, graph, "R1")
-    j2 = db.jobs.find_one({"_id": job2})
-    assert j2["kind"] == "evolve" and j2["status"] == "awaiting_merge"
-    assert gitops.git("rev-parse", "main") == main1                                    # main untouched until merge
-    assert "Change request: Make it 800 lumens" in gitops.git("show", f"{j2['branch']}:ideas/nikhil/flashlight-500/idea.md")
-    db.jobs.update_one({"_id": job2}, {"$set": {"status": "merge_approved"}})          # UI merge button
-    assert step(db, graph, "R1")
-    assert db.jobs.find_one({"_id": job2})["status"] == "done"
-    assert gitops.git("rev-parse", "main") != main1
+    b = session.brief(db, jid)
+    assert b["gate"] == "electrical_bench" and b["board"]["name"].startswith("Arduino Nano") and b["behaviour_to_implement"]
+    assert any(p["partId"] == "res-tht" for p in b["bench_parts"])
+    r = session.submit(db, jid, "electrical_bench", bench_submission("1"))             # LED with no real current limiting
+    assert r["accepted"] and not r["passed"] and "series resistor" in r["output"] and r["attempts_left"] == 3
+    assert any(not c["ok"] for c in r["checks"])
+    b = session.brief(db, jid)
+    assert b["attempt"] == 2 and "series resistor" in b["previous_failure"]
+    r = session.submit(db, jid, "electrical_bench", bench_submission(), lesson="Size the LED resistor from (5 V - Vf) / I.")
+    assert r["passed"] and r["state"] == "done" and r["commit"]
 
+    j = db.jobs.find_one()
+    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified", "verified"]
+    assert db.ideas.find_one({"slug": j["ideaSlug"]})["mainSha"] == r["commit"]
+    assert (gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-5" / "connections.json").exists()
+    dead = list(db.actions.find({"jobId": j["_id"], "superseded": True}))
+    assert dead and all(d["status"] == "sent" for d in dead)                            # the failed try's rows never turn verified
+    assert db.learnings.find_one({"kind": "lesson"})["text"].startswith("Size the LED resistor")
+    assert db.actions.find_one({"jobId": j["_id"], "label": "lesson learned"})
+    assert session.brief(db, jid)["state"] == "done"
 
-def test_crash_mid_electrical_resumes_without_replaying_physics(env):
-    db, saver = env
-    job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-    calls = []
-    physics = lambda ctx: (calls.append("physics"), fake_physics(ctx))
-    crashing = build_graph(db, {"Physics": physics, "Electrical": make_electrical(crash_on_attempt=1), "Mechanical": fake_mechanical}, saver)
-    with pytest.raises(KeyboardInterrupt):
-        step(db, crashing, "R1")
-    assert db.jobs.find_one({"_id": job_id})["status"] == "running"                    # dead runner, live lease
-
-    db.jobs.update_one({"_id": job_id}, {"$set": {"leaseUntil": ledger.now().replace(year=2000)}})  # lease expires
-    healthy = build_graph(db, {"Physics": physics, "Electrical": make_electrical(), "Mechanical": fake_mechanical}, saver)
-    assert step(db, healthy, "R2")
-    job = db.jobs.find_one({"_id": job_id})
-    assert job["status"] == "done" and job["runnerId"] == "R2"
-    assert calls == ["physics"]                                                        # Physics ran once only
-    dead = list(db.actions.find({"jobId": job_id, "superseded": True}))
-    assert dead and all(d["status"] == "sent" for d in dead)                          # sent, never verified
-    assert sum(d["label"] == "phase-5/design.json" for d in dead) == 2                   # the crash + failed try
-    assert db.actions.count_documents({"jobId": job_id, "label": "phase-5/design.json", "status": "verified"}) == 1
+    # a later job on the same gate is briefed with the lesson
+    other = session.start(db, "A night light", "nikhil")
+    session.submit(db, other["jobId"], "physics_calcs", PHYSICS)
+    assert "Size the LED resistor" in session.brief(db, other["jobId"])["lessons"][0]
 
 
-def test_reverify_reruns_only_gates_whose_system_changed(env, monkeypatch):
-    db, saver = env
-    job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-    calls = []
-    roles = {"Physics": lambda c: (calls.append("P"), fake_physics(c)),
-             "Electrical": lambda c: (calls.append("E"), make_electrical()(c))[1], "Mechanical": fake_mechanical}
-    graph = build_graph(db, roles, saver)
-    step(db, graph, "R1")
-    calls.clear()
+def test_change_to_an_existing_idea_ends_in_a_merge_review(env):
+    db = env
+    first = session.start(db, PROMPT, "nikhil")
+    session.submit(db, first["jobId"], "physics_calcs", PHYSICS)
+    session.submit(db, first["jobId"], "electrical_bench", bench_submission())
+    change = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])
+    assert change["kind"] == "evolve" and change["gates"][-1] == "merge_review"
+    jid = change["jobId"]
+    session.submit(db, jid, "physics_calcs", PHYSICS)
+    r = session.submit(db, jid, "electrical_bench", bench_submission("330"))
+    assert r["passed"] and r["state"] == "awaiting_merge"
+    assert session.status(db, jid)["status"] == "awaiting_merge"
+    main_before = db.ideas.find_one({"slug": first["slug"]})["mainSha"]
+    assert session.merge(db, first["jobId"])["merged"] is False                         # only a waiting change can merge
+    m = session.merge(db, jid)
+    assert m["merged"] and m["commit"] != main_before
+    design = json.loads((gitops.repo() / "ideas" / "nikhil" / first["slug"] / "phase-5" / "design.json").read_text())
+    assert design["parts"][0]["value"] == "330"
+
+
+def test_a_stopped_session_picks_up_where_it_left_off(env):
+    db = env
+    jid = session.start(db, PROMPT, "nikhil")["jobId"]
+    session.submit(db, jid, "physics_calcs", PHYSICS)
+    # Claude's session ends here. A new session only knows the job id.
+    b = session.brief(db, jid)
+    assert b["gate"] == "electrical_bench" and b["attempt"] == 1                        # Physics is not asked for again
+    assert session.status(db, jid)["gates"][0]["status"] == "verified"
+
+
+def test_gate_gives_up_after_four_failures_and_cancel_stops_a_job(env):
+    db = env
+    jid = session.start(db, PROMPT, "nikhil")["jobId"]
+    session.submit(db, jid, "physics_calcs", PHYSICS)
+    for i in range(4):
+        r = session.submit(db, jid, "electrical_bench", bench_submission("1"))
+    assert r["state"] == "failed" and session.brief(db, jid)["state"] == "failed"
+    assert not session.submit(db, jid, "electrical_bench", bench_submission())["accepted"]
+    other = session.start(db, "Another", "nikhil")["jobId"]
+    assert session.cancel(db, other)["cancelled"] and session.brief(db, other)["state"] == "cancelled"
+
+
+def test_a_malformed_submission_fails_the_gate_with_a_readable_reason(env):
+    db = env
+    jid = session.start(db, PROMPT, "nikhil")["jobId"]
+    r = session.submit(db, jid, "physics_calcs", {"calcs_py": "print(1)"})
+    assert r["accepted"] and not r["passed"] and "schema" in r["output"] and "behaviour" in r["output"]
+
+
+def test_a_catalogue_change_reopens_only_the_gates_that_depend_on_it(env, monkeypatch):
+    db = env
+    jid = session.start(db, PROMPT, "nikhil")["jobId"]
+    session.submit(db, jid, "physics_calcs", PHYSICS)
+    session.submit(db, jid, "electrical_bench", bench_submission())
     from forge import hashes
-    monkeypatch.setattr(hashes, "catalogue_hash", lambda: "a-part-changed")           # the parts catalogue changes
-    db.jobs.update_one({"_id": job_id}, {"$set": {"status": "queued"}, "$inc": {"run": 1}})
-    step(db, graph, "R1")
-    assert calls == ["E"]                                                              # Physics stayed verified
-    assert db.jobs.find_one({"_id": job_id})["status"] == "done"
-
-
-def test_cancel_halts_before_work(env):
-    db, saver = env
-    job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-    graph = build_graph(db, {"Physics": fake_physics, "Electrical": make_electrical(), "Mechanical": fake_mechanical}, saver)
-    job = ledger.lease(db, "R1")
-    db.jobs.update_one({"_id": job_id}, {"$set": {"status": "cancel"}})
-    out = graph.invoke({"job_id": str(job_id)}, {"configurable": {"thread_id": "t", "runner_id": "R1"}})
-    assert out["halt_reason"] == "cancelled"
-    assert not db.actions.count_documents({"jobId": job_id, "status": "sent"})
-
-
-def test_role_crash_fails_the_gate_but_not_the_runner(env):
-    db, saver = env
-    job_id = ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-
-    def broken(ctx):
-        raise RuntimeError("KiCad MCP server not found")
-    graph = build_graph(db, {"Physics": fake_physics, "Electrical": broken, "Mechanical": fake_mechanical}, saver)
-    assert step(db, graph, "R1")                                                       # no exception escapes
-    job = db.jobs.find_one({"_id": job_id})
-    assert job["status"] == "failed" and job["gates"][0]["status"] == "verified"
-    fails = list(db.actions.find({"jobId": job_id, "gateId": "electrical_bench", "kind": "gate"}))
-    assert len(fails) == 4 and "KiCad MCP server not found" in fails[0]["output"]
-
-
-def test_parse_erc():
-    from runner.roles import parse_erc
-    assert parse_erc("ERC result: 0 violation(s)") == []
-    assert parse_erc("ERC result: 2 violation(s)\n  Errors: 0  Warnings: 2  Info: 0\n\n1. [warning] x") == []
-    assert len(parse_erc("ERC result: 1 violation(s)\n  Errors: 1  Warnings: 0\n\n1. [error] Pin not connected @ (1, 2)")) == 1
-    assert parse_erc("Failed to run ERC: kicad-cli not found")
-
-
-def test_failed_gate_becomes_a_lesson_for_the_retry_and_for_later_jobs(env):
-    db, saver = env
-    seen = []
-    def electrical(ctx):
-        seen.append(list(ctx["recall"]))
-        return make_electrical()(ctx)
-    reflect = lambda gate, idea, failure, trace: f"lesson: keep 0.2 mm clearance ({len(trace)} steps seen)"
-    graph = build_graph(db, {"Physics": fake_physics, "Electrical": electrical, "Mechanical": fake_mechanical},
-                        saver, reflect=reflect)
-    ledger.create_job(db, "flashlight-500", PROMPT, "nikhil")
-    step(db, graph, "R1")
-    assert seen[0] == [] and any("LESSON" in r for r in seen[1]) and any("FAILED the check" in r for r in seen[1])
-    assert db.actions.count_documents({"label": "lesson learned"}) == 1
-    ledger.create_job(db, "another-light", "A desk lamp", "nikhil")                    # a different idea, later
-    step(db, graph, "R1")
-    assert any("LESSON" in r for r in seen[2])                                         # starts with the lesson
+    monkeypatch.setattr(hashes, "catalogue_hash", lambda: "a-part-changed")
+    db.jobs.update_one({}, {"$set": {"status": "running"}})                              # re-opened for verification
+    b = session.brief(db, jid)
+    assert b["gate"] == "electrical_bench"                                              # Physics does not depend on the catalogue
 
 
 def test_simulation_catches_a_circuit_that_passes_erc_but_does_the_wrong_thing(tmp_path):

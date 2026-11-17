@@ -38,11 +38,6 @@ def main():
     db.actions.create_index([("jobId", ASCENDING), ("gateId", ASCENDING), ("attempt", ASCENDING)], name="job_gate_attempt")
     db.actions.create_index([("jobId", ASCENDING), ("kind", ASCENDING), ("ts", ASCENDING)], name="job_kind_ts")
     db.learnings.create_index("ttlAt", expireAfterSeconds=0, name="ttl")
-    if "learnings_vector" not in [i["name"] for i in db.learnings.list_search_indexes()]:
-        db.learnings.create_search_index(SearchIndexModel(name="learnings_vector", type="vectorSearch",
-            definition={"fields": [
-                {"type": "vector", "path": "embedding", "numDimensions": EMBED_DIMS, "similarity": "cosine"},
-                {"type": "filter", "path": "userId"}, {"type": "filter", "path": "gate"}]}))
     print("Atlas ready:", db.name, db.list_collection_names())
 
 

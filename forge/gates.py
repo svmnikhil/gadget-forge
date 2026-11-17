@@ -98,7 +98,7 @@ def gate_electrical(design_dir, rules):
     beh, netfile = Path(design_dir) / "phase-3" / "behaviour.json", d / "netlist.txt"
     if beh.exists() and netfile.exists():
         from . import sim
-        from runner.wiring import parse_netlist
+        from .kicad_netlist import parse_netlist
         text = netfile.read_text()
         try:
             sim_problems, results = sim.run_scenarios(parse_netlist(text), sim.parse_components(text), cat,

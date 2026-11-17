@@ -1,42 +1,37 @@
-# gadgetforge-runner
+# Gadget Forge
 
-Headless runner for Gadget Forge. MongoDB "Agents in Context Toronto", track 3: Finish the Job.
+Turn a plain-language gadget idea into a verified benchtop design: a dev board on a breadboard with
+off-the-shelf parts, wired, checked and shown in 3D.
 
-A Forge click becomes a job. The job is split into gates before any runner touches it. A LangGraph
-runner leases the job, has role agents do the work, and lets code decide whether each gate passed.
-MongoDB Atlas holds the queue, the ledger, the checkpoints and the experience memory.
+Claude (in the desktop app) does the design thinking through the plugin in `plugin/gadgetforge`. This
+repository is everything else, and it never calls a model:
 
-| Track-3 question | Answer | Where |
-|---|---|---|
-| Took effect vs only sent | Rows go `pending -> sent -> verified`. Only a passing gate (code) flips `sent` to `verified`. | `forge/ledger.py`, `forge/gates.py` |
-| Resume without replay | Checkpoint after every node; expired lease lets another runner continue the same thread. | `runner/main.py`, `runner/graph.py` |
-| Systems change underneath | Each gate names `dependsOn`; a gate is skipped only if its system hashes still match. | `forge/hashes.py`, `ledger.gate_cache_hit` |
-| Past experience | Gate failures are embedded into `learnings`; recalled by vector search + rerank on retry. | `forge/learnings.py` |
-| Stop mid-run | `POST /jobs/{id}/cancel`; checked before every gate. | `api/app.py` |
+| Piece | Where |
+|---|---|
+| Session: start, brief, submit, merge; state lives in the ledger | `forge/session.py` |
+| Local MCP server exposing the session as tools, and starting the viewer | `gadgetforge/mcp_server.py` |
+| Gates: code that decides whether a design passed | `forge/gates.py`, `forge/bench.py`, `method/gates.yaml` |
+| Breadboard placement, jumper routing, pre-power checks, DC solver | `forge/bench.py`, `forge/sim.py` |
+| Ledger of every action, planned up front, in MongoDB Atlas | `forge/ledger.py` |
+| One folder per idea, one branch per change, merge review for changes | `forge/gitops.py` |
+| Parts, dev boards, breadboards, printers | `catalogue/` |
+| Reusable printed tray system (standard v1) and its generator | `forge/tray.py`, `library/trays/`, `scripts/build_trays.py` |
+| Viewer: 3D assembly, wiring, checks, firmware, parts, bench, ledger | `api/` |
 
-## Run (one command, one URL)
+## Setup
+
 ```
-python -m gadgetforge      # API + supervised runner; opens http://localhost:8000
-```
-The page has Forge, Cancel, Merge, and a **Kill runner** button that sends a real SIGKILL to the
-runner process; **Restart runner** starts a new one, which resumes the job from its Atlas checkpoint.
-
-## Run the pieces separately
-```
-pip install -r requirements.txt
-cp .env.example .env
-# edit .env (it is loaded automatically; no `source` needed)
-python -m scripts.setup_atlas          # collections, validators, indexes
-uvicorn api.app:app --port 8000        # UI + API
-python -m runner.main                  # the runner; kill and restart it freely
-python -m pytest -q tests              # full flow on in-memory Mongo with fake role agents
+./start.command          # first run: environment, dependencies, .env (needs MONGODB_URI)
+python -m scripts.setup_atlas   # once per database
 ```
 
-## Status
-- Tested (in-memory Mongo, fake roles): planning, lease, ledger, Physics and Electrical gates, retry
-  with a learning, crash and resume by a second runner, re-verify after a KiCad change, cancel, merge.
-- Not yet run against real services: Atlas (validators, change streams, vector index),
-  the Atlas Embedding/Reranking API calls, the model-backed Physics role, and the Electrical role
-  over the KiCad MCP server (tool names in `method/gates.yaml` must be checked against the server).
-- `api/static/index.html` is a debug page; replace it with the Gadget Forge UI artifact.
-- `roles/*.md` and `method/method.md` are placeholders for the existing files.
+Install the plugin from `plugin/gadgetforge` in the Claude desktop app, then say
+"Forge a desk light with a push button that toggles an LED". The viewer is at http://localhost:8000.
+
+## Tests
+
+```
+python -m pytest -q tests
+```
+
+Dormant, kept for the V2 PCB step: the KiCad gate (`gate_electrical`) and the old enclosure gate.

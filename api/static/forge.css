@@ -98,3 +98,6 @@ details.gate>summary{list-style:none;display:flex;align-items:center;gap:9px;pad
 .selinfo h3{font-size:16px;margin-bottom:2px}.selinfo p{color:var(--pencil);margin-bottom:8px}.selinfo .cn{display:flex;gap:8px;margin:8px 0}.selinfo .cn>i{flex:none;width:6px;border-radius:3px}
 .selinfo .cn span{color:var(--pencil)}.selinfo ul{margin:3px 0 0;padding-left:16px}.selinfo li{margin:1px 0}.selinfo .btn{margin-top:6px}
 @media print{.bar,.side,.steps,.netchips,.selinfo,.readouts{display:none!important}.idea{display:block}.stage{background:#fff;overflow:visible}.pane.doc{position:static;padding:0}}
+.askhint{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:16px 18px;font-size:15.5px;line-height:1.5;max-width:720px}
+.askhint b{font-family:var(--display)}.askhint q,.composer.hint q{font-family:var(--mono);font-size:.92em;background:var(--sunk);border-radius:6px;padding:1px 6px;quotes:none}
+.composer.hint{display:block;font-size:13.5px;color:var(--pencil);padding:12px 14px;line-height:1.5}

@@ -3,8 +3,6 @@ import os
 import sys
 from pathlib import Path
 
-# LangGraph checkpoints expire after this long; the ledger and git keep the permanent record.
-CHECKPOINT_TTL_S = int(os.environ.get("CHECKPOINT_TTL_DAYS", "30")) * 86400
 
 try:
     from dotenv import load_dotenv
@@ -19,7 +17,22 @@ def require_config():
     problems = []
     if not uri or "CLUSTER.mongodb.net" in uri or "<" in uri:
         problems.append("MONGODB_URI in .env is missing or still the template value")
-    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("OPENAI_API_KEY")):
-        problems.append("no model key in .env (ANTHROPIC_API_KEY or OPENAI_API_KEY)")
     if problems:
         sys.exit("CONFIG ERROR: " + "; ".join(problems) + ". Fix with: open -e .env")
+
+
+_client = None
+
+
+def connect():
+    """One database handle per process, shared by the MCP tools and the viewer."""
+    global _client
+    if _client is None:
+        uri = os.environ["MONGODB_URI"]
+        if uri.startswith("mongomock://"):          # in-memory database for protocol tests
+            import mongomock
+            _client = mongomock.MongoClient()
+        else:
+            from pymongo import MongoClient
+            _client = MongoClient(uri, serverSelectionTimeoutMS=15000)
+    return _client[os.environ.get("MONGODB_DB", "forge")]

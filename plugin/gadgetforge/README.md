@@ -1,0 +1,26 @@
+# Gadget Forge plugin
+
+Design benchtop gadgets with Claude. Claude does the design thinking on your Claude plan; Gadget Forge runs on
+your computer and does the placing, wiring, checking, record-keeping and the 3D view. No model API key is used.
+
+## Components
+
+| Component | What it does |
+|---|---|
+| Skill `forge-gadget` | The design workflow: bench, start, brief, design, submit, fix, finish |
+| Skill `bench-setup` | Choose board, breadboard and printer; which tray pieces to print |
+| MCP server `gadgetforge` | Local tools backed by Gadget Forge's code and ledger; also starts the viewer at http://localhost:8000 |
+
+## Setup
+
+1. Have the Gadget Forge repository at `~/Desktop/code/gadgetforge-runner` (or set `GADGETFORGE_HOME` to its folder).
+2. Run `start.command` in that folder once. It creates the Python environment and a `.env`; put your MongoDB
+   connection string in `MONGODB_URI`.
+3. Install this plugin and restart Claude.
+
+## Usage
+
+- "Set up my bench" 
+- "Forge a desk light with a push button that toggles an LED"
+- "Change my desk light so the LED fades in"
+- "Where is my last Gadget Forge job?"
