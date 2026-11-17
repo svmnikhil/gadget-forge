@@ -2,7 +2,9 @@
   "mcpServers": {
     "gadgetforge": {
       "command": "bash",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/launch.sh"]
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server-launch.sh"
+      ]
     }
   }
 }
