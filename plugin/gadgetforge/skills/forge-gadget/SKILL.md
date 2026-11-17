@@ -3,7 +3,7 @@ name: forge-gadget
 description: >
   Design a hardware gadget as a benchtop build on the user's dev board with Gadget Forge. Use when the user says
   "forge a ...", "design a gadget", "build me a circuit for ...", "make a night light / desk light / button box on
-  my Arduino", "change my <idea> so that ...", or asks to continue or check a Gadget Forge job.
+  my Arduino", "change my lamp so that ...", or asks to continue or check a Gadget Forge job.
 ---
 
 # Forge a gadget
