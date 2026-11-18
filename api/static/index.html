@@ -46,7 +46,7 @@
 import {mountAssembly, describe, mountCoverScene} from '/assembly.js';
 const $=id=>document.getElementById(id), USER='demo';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const GATE={physics_calcs:['Physics','Calculations pass their tests'],electrical_bench:['Electrical','Dev board wiring passes the pre-power checks'],mechanical_bench:['Mechanical','Hinged cover clears the parts and exposes the controls'],electrical_drc:['Electrical','KiCad rule check, off-the-shelf parts'],
+const GATE={goal_spec:['Goal spec','Testable requirements, interfaces and acceptance before any design'],physics_calcs:['Physics','Calculations pass their tests'],electrical_bench:['Electrical','Dev board wiring passes the pre-power checks'],mechanical_bench:['Mechanical','Hinged cover clears the parts and exposes the controls'],electrical_drc:['Electrical','KiCad rule check, off-the-shelf parts'],
   mechanical_fit:['3D model','Enclosure fits the parts, printable, closed solid'],merge_review:['Merge review','You approve the change onto main']};
 const KEY={'3d':'asm',wire:'asm',chk:'asm',fw:'asm',cov:'cov',bom:'bom'};const TABS=[['3d','view3d'],['wire','viewwire'],['chk','viewchk'],['fw','viewfw'],['cov','viewcov'],['bom','viewbom']];
 let slug=null, open=new Set(), lastHtml='', shown={asm:null,cov:null,bom:null}, curTab='3d';
@@ -64,13 +64,16 @@ const ev=a=>a.commitSha?('commit '+a.commitSha.slice(0,10)):(a.output||a.result|
 function gateLine(g,A){const r=A.filter(a=>a.gateId===g.gateId&&a.kind==='gate').pop();if(!r||!r.output)return GATE[g.gateId]?.[1]||'';
   if(g.gateId==='physics_calcs'&&r.passed){try{const o=JSON.parse(r.output.replace(/^ok /,''));return `${o.led_current_a} A · ${o.runtime_h==null?'wall powered':o.runtime_h+' h runtime'} · ${o.junction_temp_c} °C`}catch(e){}}
   return r.output.replace(/^ok: /,'')}
+function reviewHtml(t,g){const R=(t.reviews||[]).filter(r=>r.gateId===g.gateId);if(!R.length)return '';
+  const r=R[R.length-1],n=r.findings.length,b=r.findings.filter(f=>f.severity==='blocking').length;
+  return `<div class="shrev ${r.verdict==='accept'&&!b?'ok':'warn'}"><b>Shadow review: ${esc(r.verdict)}</b><span>${n?`${n} finding${n>1?'s':''}${b?`, ${b} blocking`:''}`:'no findings'} · never blocks (calibration)</span>${r.findings.map(f=>`<div class="fnd"><span class="tag ${f.severity==='blocking'?'failed':'pending'}">${esc(f.severity)}</span><div><b>${esc(f.claim)}</b><br><span class="dim">${esc(f.category)} · evidence: ${esc(f.evidence)}${f.proposed_check?` · proposed check: ${esc(f.proposed_check)}`:''}</span></div></div>`).join('')}</div>`}
 function renderJob(t){const j=t.job,A=t.actions,id=j._id;let h=`<div class="msg user">${esc(j.prompt)}</div><div class="msg assistant wide">`;
   h+=`<div class="kind">${j.kind==='evolve'?`Change on branch <code>${esc(j.branch)}</code>. It reaches main only after your merge review.`:`New idea. Its folder lands on main once every gate verifies.`}</div>`;
   const awaiting=j.status==='awaiting_merge';
   for(const g of j.gates){const st=(g.gateId==='merge_review'&&awaiting)?'running':g.status,k=id+g.gateId,rows=A.filter(a=>a.gateId===g.gateId);
     const dead=rows.filter(a=>a.superseded&&a.status==='sent').length;
     h+=`<details class="gate ${mark(st)}" ${open.has(k)?'open':''} ontoggle="tog('${k}',this)"><summary><i class="m"></i><b>${esc(GATE[g.gateId]?.[0]||g.gateId)}</b><span class="gl">${esc(st==='running'?(g.gateId==='merge_review'?'waiting for you':'working…'):gateLine(g,A))}</span>${dead?`<span class="tag warn">${dead} sent, never verified</span>`:''}<svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary><div class="trace">`+
-      rows.map(a=>{const d=a.superseded&&a.status==='sent';return `<div class="tr ${d?'dead':''}"><span class="k">${esc(a.kind)}</span><span class="l">${esc(a.label)}</span><span class="tag ${d?'warn':esc(a.status)}">${d?'sent · never verified':esc(a.status)}</span><span class="e" title="${esc(ev(a))}">${esc(ev(a))}</span></div>`}).join('')+`</div></details>`}
+      rows.map(a=>{const d=a.superseded&&a.status==='sent';return `<div class="tr ${d?'dead':''}"><span class="k">${esc(a.kind)}</span><span class="l">${esc(a.label)}</span><span class="tag ${d?'warn':esc(a.status)}">${d?'sent · never verified':esc(a.status)}</span><span class="e" title="${esc(ev(a))}">${esc(ev(a))}</span></div>`}).join('')+`</div></details>`+reviewHtml(t,g)}
   const land=A.filter(a=>a.kind==='commit'&&!a.gateId&&a.label!=='c0').pop();
   if(awaiting)h+=`<div class="review"><b>Ready for merge review.</b> Every gate verified on the branch. Merge this change into the idea on main?<div class="row"><button class="btn go2" onclick="act('${id}','merge')">Merge to main</button><button class="btn ghost" onclick="act('${id}','cancel')">Discard</button></div></div>`;
   else if(j.status==='done'&&land)h+=`<div class="landed">On main at <code>${esc(land.commitSha.slice(0,10))}</code> · ${esc(land.label)}</div>`;

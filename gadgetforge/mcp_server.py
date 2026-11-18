@@ -5,6 +5,7 @@ The viewer (http://localhost:8000) is started alongside so every result can be l
 Nothing here calls a model, so no API key is needed.
 """
 import contextlib
+import json
 import os
 import socket
 import sys
@@ -111,6 +112,30 @@ def forge_submit(job_id: str, gate: str, design: dict, lesson: str = "") -> dict
     r = _quiet(session.submit, db(), job_id, gate, design, lesson or None)
     r["view"] = _view(session.status(db(), job_id)["slug"])
     return r
+
+
+@mcp.tool()
+def forge_evidence(job_id: str, gate: str) -> list:
+    """The evidence pack for reviewing a passed gate: the goal spec, the gate's artefacts and output as
+    text, and the renders as images. Use it before forge_review."""
+    from mcp.server.fastmcp import Image
+    out = _quiet(session.evidence, db(), job_id, gate)
+    renders = out.pop("renders", [])
+    parts = [json.dumps(out, indent=1)]
+    for f in renders[:6]:
+        try:
+            parts.append(Image(path=f))
+        except Exception:
+            parts.append(f"render unavailable: {f}")
+    return parts
+
+
+@mcp.tool()
+def forge_review(job_id: str, gate: str, verdict: str, findings: list[dict] = [], notes: str = "") -> dict:
+    """Record your shadow review of a passed gate. verdict: accept | concerns. Each finding:
+    {severity: blocking|advisory, category, claim (measurable), evidence (artefact or render),
+    proposed_check (optional)}. Shadow mode: nothing is blocked, everything is remembered."""
+    return _quiet(session.review, db(), job_id, gate, verdict, findings, notes or None)
 
 
 @mcp.tool()

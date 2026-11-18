@@ -209,6 +209,34 @@ def check(meta, cover_solid, spec, tray_solid, conn, catalogue, printer, thresho
     add("hinge", "The cover's knuckles interleave the tray's on the same 3 mm pin", probs,
         f"{len(meta['cover_knuckles_x'])} knuckles between the tray's {len(tks)}, bore {tray.HINGE_BORE} mm")
 
+    probs = []                                                      # layer 1: thin webs between openings
+    tw, _ = spec["size"]
+    half_x = (tw + 2 * FIT) / 2
+    cy = spec["pocket_centre"][1]
+    holes = [(a["x"], cy + a["y"], a["diameter_mm"] / 2) for a in meta["apertures"] if a["treatment"] != "none"]
+    for i, (x1, y1, r1) in enumerate(holes):
+        edge = half_x - abs(x1) - r1
+        if edge < thresholds.get("min_web_mm", 1.5):
+            probs.append(f"only {edge:.1f} mm of plastic between {meta['apertures'][i]['ref']}'s opening and the side wall")
+        for j in range(i + 1, len(holes)):
+            x2, y2, r2 = holes[j]
+            web = math.hypot(x2 - x1, y2 - y1) - r1 - r2
+            if web < thresholds.get("min_web_mm", 1.5):
+                probs.append(f"only {web:.1f} mm of plastic between two openings")
+    add("webs", "No opening leaves a thin web that snaps in printing or use", probs,
+        f"all webs at least {thresholds.get('min_web_mm', 1.5)} mm")
+
+    probs = []                                                      # layer 2: closed-form load sanity
+    weight_g = (cover_solid.volume + tray_solid.volume) / 1000 * 1.24          # PLA density
+    meta["assembly_weight_g"] = round(weight_g, 0)
+    keyhole_limit_g = 2000                                          # one coarse screw in drywall anchor, conservative
+    if weight_g > keyhole_limit_g:
+        probs.append(f"assembly weighs ~{weight_g:.0f} g, over the {keyhole_limit_g} g wall-hanging allowance")
+    pin_area_mm2 = 2 * math.pi * (3.0 / 2) ** 2                     # the 3 mm pin is in double shear per knuckle pair
+    add("load", "Wall-hanging and hinge loads are trivially inside closed-form limits", probs,
+        f"assembly ~{weight_g:.0f} g against {keyhole_limit_g} g on the keyholes; hinge pin carries it over "
+        f"{pin_area_mm2:.0f} mm2 of steel or nylon in double shear")
+
     probs = []
     bed = printer["bed_mm"]
     s = meta["size_mm"]
@@ -244,4 +272,9 @@ def write_all(design_dir, conn, catalogue, printer, clearance_mm, choices, recor
            result=f"route {meta['route']}; " + ", ".join(f"{a['ref']} {a['treatment']}" for a in meta["apertures"]))
     (d / "print.md").write_text(print_sheet(meta))
     record("write", "phase-6/print.md")
+    from . import render
+    tray_stl = tray.ROOT / "library" / "trays" / f"{meta['trayPieceId']}.stl"
+    views = render.cover_views(d / "cover.stl", tray_stl, d / "renders") if tray_stl.exists() else []
+    if views:
+        record("write", "phase-6/renders", result=f"{len(views)} evidence views for the reviewer")
     return meta

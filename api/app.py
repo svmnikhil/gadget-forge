@@ -165,7 +165,8 @@ def thread(slug: str, user: str = "demo", after: int = 0):
     """Everything the idea screen needs in one poll: every job on this idea with its ledger."""
     jobs = []
     for j in db().jobs.find({"createdBy": user, "ideaSlug": slug}).sort("createdAt", 1):
-        jobs.append({"job": j, "actions": list(db().actions.find({"jobId": j["_id"]}).sort("ts", 1))})
+        jobs.append({"job": j, "actions": list(db().actions.find({"jobId": j["_id"]}).sort("ts", 1)),
+                     "reviews": list(db().reviews.find({"jobId": j["_id"]}).sort("ts", 1))})
     return _j({"jobs": jobs})
 
 

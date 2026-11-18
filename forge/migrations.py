@@ -48,8 +48,23 @@ def _v1_collections_validators_indexes(db):
     db.learnings.create_index("ttlAt", expireAfterSeconds=0, name="ttl")
 
 
+ACTIONS_V2 = {"$jsonSchema": {"bsonType": "object",
+              "required": ["jobId", "kind", "label", "status", "attempt", "ts"],
+              "properties": {
+                  "kind": {"enum": ["plan", "write", "tool_call", "gate", "commit", "review", "spec"]},
+                  "status": {"enum": ["pending", "sent", "verified", "failed"]}}}}
+
+
+def _v2_reviews_shadow(db):
+    if "reviews" not in db.list_collection_names():
+        db.create_collection("reviews")
+    db.reviews.create_index([("jobId", ASCENDING), ("gateId", ASCENDING)], name="job_gate")
+    db.command("collMod", "actions", validator=ACTIONS_V2)
+
+
 MIGRATIONS = [
     (1, "collections, validators and indexes", _v1_collections_validators_indexes),
+    (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

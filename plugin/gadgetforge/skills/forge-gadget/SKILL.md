@@ -20,7 +20,10 @@ Use the `gadgetforge` tools (`forge_bench`, `forge_start`, `forge_brief`, `forge
 1. **Bench.** Call `forge_bench`. If no board or breadboard is chosen, ask the user which they have (offer the
    listed choices), then call `forge_set_bench`. Do not guess.
 2. **Start.** Call `forge_start` with the idea in the user's own words. To change an existing idea, call
-   `forge_ideas`, find its slug and pass it as `slug`.
+   `forge_ideas`, find its slug and pass it as `slug`. The first gate is always the goal spec: the ideal the
+   whole job is judged against. Write it from the user's idea and ordinary expectations only — every line
+   testable, every user-facing interface listed — because the firmware, the simulator and the cover's
+   openings are all derived from it.
 3. **For each gate, in order:**
    1. Call `forge_brief`. Read all of it: the role instructions, the task, the board's pins and limits, the parts
       you may use, the rules the code checks, the behaviour to implement, the previous failure and the lessons.
@@ -30,6 +33,12 @@ Use the `gadgetforge` tools (`forge_bench`, `forge_start`, `forge_brief`, `forge
    4. If it fails, read `output` and `checks`, find the cause, fix the design and submit again. Pass `lesson`:
       one or two sentences on what was wrong and the rule to follow. Each gate allows four attempts; do not
       spend one on a design you have not re-checked against the failure.
+   5. When it passes, the result carries a `shadow_review` block. Switch roles completely: you are now a
+      sceptical engineer who did not design this. Call `forge_evidence` for that gate, study the artefacts
+      and renders against the goal spec and the rubric, and call `forge_review` with your verdict. Blocking
+      findings need measurable claims and the artefact or render that shows them; propose the code check
+      that would catch each one. Review honestly — praising your own work defeats the purpose — then
+      continue to the next gate either way (shadow mode never blocks).
 4. **Finish.** When `state` is `done`, tell the user what was built and give the `view` link. When `state` is
    `awaiting_merge`, summarise the change and ask the user whether to merge; call `forge_merge` only after they
    say yes in this conversation.
@@ -37,6 +46,7 @@ Use the `gadgetforge` tools (`forge_bench`, `forge_start`, `forge_brief`, `forge
 ## Reporting to the user
 
 - Lead with the outcome: which gates passed, on which attempt, and the link to the 3D assembly view.
+- Report your own review findings to the user plainly, including the ones against your design.
 - Say plainly what is not proven. Today the firmware is written but not compiled or run, so behaviour is not yet
   verified; only the wiring is.
 - Give the parts and the pin assignments in a short table, then the bring-up steps.

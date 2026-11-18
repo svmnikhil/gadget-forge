@@ -1,6 +1,16 @@
 # The method decides WHAT must be proven. Deterministic; no model reads or writes this at run time.
 v1_rule: "Benchtop build from off-the-shelf parts (catalogue v1Allowed): a programmable dev board on a breadboard or perfboard. No custom PCB before V2."
 gates:
+  - gateId: goal_spec
+    role: Strategist
+    check: gate_goal_spec
+    dependsOn: [method]
+    # The ideal, written before any design: what the gadget must do, for whom, and how we will know.
+    # The reviewer judges every later gate against this.
+    thresholds: {min_acceptance: 2}
+    steps:
+      - {kind: write, label: "phase-1/goalspec.json"}
+      - {kind: write, label: "phase-3/behaviour.json"}
   - gateId: physics_calcs
     role: Physics
     check: gate_physics
@@ -9,7 +19,6 @@ gates:
     steps:
       - {kind: write, label: "phase-3/calcs.py"}
       - {kind: write, label: "phase-3/assumptions.md"}
-      - {kind: write, label: "phase-3/behaviour.json"}
   - gateId: electrical_bench
     role: Electrical
     check: gate_electrical_bench

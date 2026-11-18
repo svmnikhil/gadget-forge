@@ -37,11 +37,30 @@ class Scenario(BaseModel):
     expect_led: str = Field(description="'on' or 'off': what the light must do in this situation")
 
 
+class Requirement(BaseModel):
+    id: str = Field(description="short unique id, e.g. F1, C1, I1")
+    text: str = Field(description="one testable sentence")
+
+
+class Interface(BaseModel):
+    id: str
+    kind: str = Field(description="press, light, knob, sense_light, sound or usb")
+    need: str = Field(description="what the user must be able to do or perceive, e.g. 'press without opening the cover'")
+
+
+class GoalSpec(BaseModel):
+    intent: str = Field(description="one sentence: what this gadget is for")
+    use_context: str = Field(description="where it lives and how it is used: bench, wall, desk; who touches it and when")
+    functional: list[Requirement] = Field(description="2 to 5 functional requirements, each testable")
+    constraints: list[Requirement] = Field(description="0 to 4 constraints (cost, size, power), each testable")
+    interfaces: list[Interface] = Field(description="every point where a person meets the gadget; the cover is judged against these")
+    acceptance: list[Scenario] = Field(description="2 to 4 scenarios; at least one light-on and one light-off")
+
+
 class PhysicsDesign(BaseModel):
     calcs_py: str = Field(description="Standalone Python, standard library only, fixed constants. Its LAST printed line "
                           "must be JSON with numeric keys led_current_a, power_w, runtime_h, junction_temp_c. "
                           "runtime_h must be null if the gadget has no battery (USB powered).")
-    behaviour: list[Scenario] = Field(description="2 to 4 acceptance scenarios from the idea, at least one 'on' and one 'off'")
     assumptions_md: str = Field(description="Markdown stating the LED, supply and assumptions. It MUST end with the line "
                                 "'Results: led_current_a = X A, runtime_h = Y h' using exactly the numbers the script "
                                 "prints (leave out runtime_h if there is no battery).")
@@ -93,9 +112,21 @@ class CoverDesign(BaseModel):
     rationale: str = Field(description="one or two sentences: why these exposures fit the idea")
 
 
-SCHEMAS = {"gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_mechanical_bench": CoverDesign}
-RUN = {"gate_physics": gate_checks.gate_physics, "gate_electrical_bench": gate_checks.gate_electrical_bench,
+SCHEMAS = {"gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_mechanical_bench": CoverDesign}
+RUN = {"gate_goal_spec": gate_checks.gate_goal_spec, "gate_physics": gate_checks.gate_physics, "gate_electrical_bench": gate_checks.gate_electrical_bench,
        "gate_mechanical_bench": gate_checks.gate_mechanical_bench}
+
+
+def _write_spec(design, ddir, record, _job, db=None):
+    d = ddir / "phase-1"
+    d.mkdir(parents=True, exist_ok=True)
+    spec = design.model_dump()
+    (d / "goalspec.json").write_text(json.dumps(spec, indent=1))
+    record("write", "phase-1/goalspec.json", result=f"{design.intent}"[:300])
+    b = ddir / "phase-3"
+    b.mkdir(parents=True, exist_ok=True)
+    (b / "behaviour.json").write_text(json.dumps([a.model_dump(exclude_none=True) for a in design.acceptance], indent=1))
+    record("write", "phase-3/behaviour.json", result=f"{len(design.acceptance)} acceptance scenarios")
 
 
 def _write_physics(design, ddir, record, _job):
@@ -105,8 +136,6 @@ def _write_physics(design, ddir, record, _job):
     record("write", "phase-3/calcs.py")
     (d / "assumptions.md").write_text(design.assumptions_md)
     record("write", "phase-3/assumptions.md")
-    (d / "behaviour.json").write_text(json.dumps([b.model_dump(exclude_none=True) for b in design.behaviour], indent=1))
-    record("write", "phase-3/behaviour.json", result=f"{len(design.behaviour)} scenarios")
 
 
 def _bench_ids(db, user):
@@ -150,7 +179,21 @@ def _write_cover(design, ddir, record, job, db=None):
     record("plan", "cover route", result=f"{meta['route']}: {design.rationale}"[:300])
 
 
-WRITE = {"gate_physics": _write_physics, "gate_electrical_bench": _write_bench, "gate_mechanical_bench": _write_cover}
+WRITE = {"gate_goal_spec": _write_spec, "gate_physics": _write_physics, "gate_electrical_bench": _write_bench, "gate_mechanical_bench": _write_cover}
+
+
+RUBRIC = {
+    "goal_spec": ["Does every acceptance scenario follow from the idea as the user stated it?",
+                  "Is anything a user would obviously expect missing from the interfaces?"],
+    "physics_calcs": ["Are the constants real for the named parts, not convenient?",
+                      "Would the numbers change if the gadget ran for an hour?"],
+    "electrical_bench": ["Does the wiring implement every acceptance scenario, not just pass checks?",
+                         "Is any pin or part doing something the spec never asked for?",
+                         "Would a first-time builder wire this from the table without guessing?"],
+    "mechanical_bench": ["Looking at the renders: can a hand actually use every interface through the cover?",
+                         "Does anything in the renders look thin, floating or misaligned? State it as a measurable claim.",
+                         "Would the cover survive being opened fifty times?"],
+}
 
 
 # ---- helpers -------------------------------------------------------------------------------------------
@@ -245,9 +288,18 @@ def brief(db, job_id):
          "previous_failure": (last_fail or {}).get("output"),
          "lessons": ledger.recent_lessons(db, job["createdBy"], gate["gateId"]),
          "submit_schema": SCHEMAS[gate["check"]].model_json_schema()}
-    if gate["check"] == "gate_physics":
-        b["task"] = ("Work out the numbers this gadget depends on and state how it must behave. Write the calculation as a "
-                     "script whose output the gate re-runs, and the acceptance scenarios the later stages are held to.")
+    specf = ddir / "phase-1" / "goalspec.json"
+    if specf.exists():
+        b["goal_spec"] = json.loads(specf.read_text())
+    if gate["check"] == "gate_goal_spec":
+        b["task"] = ("Write the goal spec: the ideal this gadget is judged against, before anything is designed. "
+                     "State only what follows from the user's idea and ordinary expectations; every line must be "
+                     "testable. Acceptance scenarios drive the firmware and the simulator later, and interfaces "
+                     "drive the cover's openings.")
+        b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
+    elif gate["check"] == "gate_physics":
+        b["task"] = ("Work out the numbers this gadget depends on. Write the calculation as a script whose output "
+                     "the gate re-runs. The acceptance scenarios are already fixed in the goal spec.")
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
     elif gate["check"] == "gate_mechanical_bench":
         from . import cover
@@ -345,6 +397,12 @@ def submit(db, job_id, gate_id, design, lesson=None):
                            "next": "Fix the design and call forge_submit again for this gate. Pass `lesson`: one or two sentences "
                                    "on what was wrong and the rule you will follow, so later designs avoid it."})
         return result
+    result["shadow_review"] = {
+        "mode": "shadow (recorded, never blocking)",
+        "instructions": "Before moving on, review this gate's output as a sceptical engineer who did not design it. "
+                        "Call forge_evidence for the artefacts and renders, judge them against the goal spec and the "
+                        "rubric, then call forge_review. Every blocking finding needs a measurable claim.",
+        "rubric": RUBRIC.get(gate_id, [])}
     sha = gitops.commit(f"{job['ideaSlug']}: {gate_id} verified")
     ledger.record_commit(db, job["_id"], gate_id, sha)
     job = _job(db, job_id)
@@ -382,3 +440,69 @@ def status(db, job_id):
         gates.append({"gate": g["gateId"], "status": g.get("status", "pending"), "attempts": len(tries),
                       "last_output": tries[-1].get("output") if tries else None})
     return {"jobId": str(job["_id"]), "slug": job["ideaSlug"], "kind": job["kind"], "status": job["status"], "idea": job["prompt"], "gates": gates}
+
+
+class Finding(BaseModel):
+    severity: str = Field(description="blocking or advisory (shadow mode records both; neither stops the job yet)")
+    category: str = Field(description="function, usability, assembly, manufacture, spec_gap or other")
+    claim: str = Field(description="a measurable statement, e.g. 'no opening within 3 mm of SW1', never a feeling")
+    evidence: str = Field(description="which artefact or render shows it, e.g. 'renders/closed-front.png' or 'cover.json apertures'")
+    proposed_check: Optional[str] = Field(None, description="the deterministic check that would catch this in code next time")
+
+
+def review(db, job_id, gate_id, verdict, findings, notes=None):
+    """Record the shadow reviewer's verdict against a passed gate. Never blocks; always remembered."""
+    job = _job(db, job_id)
+    gate = next((g for g in job["gates"] if g["gateId"] == gate_id), None)
+    if gate is None or gate.get("status") != "verified":
+        return {"recorded": False, "reason": f"{gate_id} is not a verified gate on this job"}
+    if verdict not in ("accept", "concerns"):
+        return {"recorded": False, "reason": "verdict must be accept or concerns"}
+    try:
+        fs = [Finding.model_validate(f).model_dump() for f in (findings or [])]
+    except ValidationError as e:
+        return {"recorded": False, "reason": "findings do not match the schema: " + "; ".join(
+            f"{'.'.join(map(str, x['loc']))}: {x['msg']}" for x in e.errors()[:5])}
+    if verdict == "concerns" and not fs:
+        return {"recorded": False, "reason": "a concerns verdict needs at least one finding"}
+    doc = {"jobId": job["_id"], "gateId": gate_id, "mode": "shadow", "verdict": verdict,
+           "findings": fs, "notes": (notes or "")[:600], "ts": ledger.now()}
+    db.reviews.insert_one(doc)
+    db.actions.insert_one({"jobId": job["_id"], "gateId": gate_id, "kind": "review",
+                           "label": f"shadow review: {verdict}", "status": "verified", "attempt": 1, "planned": False,
+                           "ts": ledger.now(),
+                           "result": "; ".join(f"[{f['severity']}] {f['claim']}" for f in fs)[:400] or "no findings"})
+    blocking = sum(1 for f in fs if f["severity"] == "blocking")
+    return {"recorded": True, "verdict": verdict, "findings": len(fs), "blocking": blocking,
+            "note": "shadow mode: nothing is blocked; the findings are in the ledger and will calibrate the "
+                    "blocking reviewer later"}
+
+
+def evidence(db, job_id, gate_id):
+    """The artefacts the reviewer judges: texts inline, render file paths listed."""
+    job = _job(db, job_id)
+    ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+
+    def txt(rel, limit=6000):
+        f = ddir / rel
+        return f.read_text()[:limit] if f.exists() else None
+
+    out = {"jobId": str(job["_id"]), "gate": gate_id, "goal_spec": txt("phase-1/goalspec.json"), "renders": []}
+    if gate_id == "goal_spec":
+        out["idea"] = _idea_text(job)
+    elif gate_id == "physics_calcs":
+        out["calcs_py"] = txt("phase-3/calcs.py")
+        out["assumptions_md"] = txt("phase-3/assumptions.md")
+        out["behaviour"] = txt("phase-3/behaviour.json")
+    elif gate_id == "electrical_bench":
+        out["design"] = txt("phase-5/design.json")
+        out["checks"] = txt("phase-5/checks.json")
+        out["wiring_md"] = txt("phase-5/wiring.md")
+        out["firmware"] = txt("phase-5/firmware/firmware.ino")
+    elif gate_id == "mechanical_bench":
+        out["cover"] = txt("phase-6/cover.json")
+        out["print_md"] = txt("phase-6/print.md")
+        out["renders"] = sorted(str(f) for f in (ddir / "phase-6" / "renders").glob("*.png")) if (ddir / "phase-6" / "renders").exists() else []
+    gate_row = db.actions.find_one({"jobId": job["_id"], "gateId": gate_id, "kind": "gate", "passed": True}, sort=[("ts", -1)])
+    out["gate_output"] = (gate_row or {}).get("output")
+    return out
