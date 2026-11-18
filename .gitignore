@@ -6,4 +6,7 @@ ideas-repo/
 .venv/
 .env.bak
 vendor/
-.loop/\n.mongodb/\ndata/\n
+.loop/
+.mongodb/
+data/
+catalogue/datasheets/

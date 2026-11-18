@@ -333,9 +333,12 @@ def brief(db, job_id):
                                for p in board["pins"] if "caps" in p]}
         b["bench_parts"] = [{"partId": p["partId"], "name": p["name"], "pins": [{x["name"]: x["role"]} for x in p["pins"]],
                              **({"electrical": {k: v for k, v in p["sim"].items() if k != "type"}} if {k for k in p.get("sim", {})} - {"type"} else {}),
+                             **({"datasheet_constraints": p["datasheet"]["key_constraints"],
+                                 "source": p["sources"][0]["vendor"]} if (p.get("datasheet") or {}).get("key_constraints") and p.get("sources") else {}),
                              **({"note": p["note"]} if p.get("note") else {})}
                             for p in cat.values() if p.get("v1Allowed") and "pins" in p and p["category"] != "dev_board"]
         b["rules_the_code_checks"] = [
+            "every part carries datasheet_constraints from its source of truth: read them before placing the part, and change the circuit when they demand it (the gate refuses unsourced parts)",
             "every part pin is in exactly one net; there is a net containing U1.GND, and one containing U1.5V only if a part needs the supply directly",
             "every board GPIO pin in a net has a pin mode it supports; RX0 and TX1 are not used",
             "every LED is current-limited under its own max_mA (20 mA for 5 mm parts); no board pin carries more than 20 mA",

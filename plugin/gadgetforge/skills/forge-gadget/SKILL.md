@@ -55,6 +55,9 @@ Use the `gadgetforge` tools (`forge_bench`, `forge_start`, `forge_brief`, `forge
 
 ## Limits
 
+- Every part in `bench_parts` carries `datasheet_constraints` from its recorded vendor source. Read them
+  before placing the part; when a real constraint contradicts your plan (forward voltage, current limit,
+  power rating), change the circuit to fit the part, never the other way round.
 - Parts come only from the brief's `bench_parts`. If the idea needs a part that is not there, tell the user which
   part is missing instead of substituting something that changes the behaviour. Substituting down is the worst
   failure: a 13 mA indicator LED is not a desk light, a buzzer is not a speaker. The spec's numbers (lumens,

@@ -28,3 +28,13 @@ MOSFET's drain; source to GND, gate to a GPIO pin. The feed's ground must join t
 or the gate voltage means nothing. Work the lumen number back to current before picking parts: if
 the spec's lumens need more than the strongest bench emitter gives, stop and tell the user which
 part to order - a weaker LED that "passes the wiring checks" is a failed design.
+
+## Sources of truth
+
+Every bench part carries `datasheet_constraints` extracted from its vendor listing or manufacturer
+datasheet (Canadian vendors are recorded per part; `scripts/fetch_datasheets.py` pulls the originals).
+Read a part's constraints BEFORE placing it, and let them drive the circuit: the 3 W module's real
+Vf of 3.4-3.6 V (not a convenient 3.1) changes its ballast resistor; the MOSFET's gate threshold
+spread (1.0-2.0 V) is why a gate pull-down is required at boot. If a constraint makes the original
+circuit wrong, rectify the circuit - never bend the numbers. The gate refuses any part with no
+recorded source of truth.

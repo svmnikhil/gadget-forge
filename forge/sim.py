@@ -56,7 +56,7 @@ def build(nets, comps, catalogue, scenario):
             total = parse_value(value, 1e4)
             lin += [("R", n(ref, "1"), n(ref, "2"), k * total + 1), ("R", n(ref, "2"), n(ref, "3"), (1 - k) * total + 1)]
         elif t == "led":
-            nonlin.append(("LED", ref, n(ref, "2"), n(ref, "1"), sim.get("vf", 3.0)))     # anode pin 2, cathode pin 1
+            nonlin.append(("LED", ref, n(ref, "2"), n(ref, "1"), sim.get("vf", 3.0), sim.get("rd", 2.0)))     # anode pin 2, cathode pin 1
             leds.append(ref)
         elif t == "npn":
             nonlin.append(("NPN", ref, n(ref, "3"), n(ref, "2"), n(ref, "1"), sim.get("beta", 150)))   # C, B, E
@@ -76,7 +76,7 @@ def solve(lin, nonlin, states, ground):
     for (kind, ref, *a), st in zip(nonlin, states):
         if kind == "LED" and st == "on":
             mid = f"_led_{ref}"
-            els += [("V", a[0], mid, a[2], f"led:{ref}"), ("R", mid, a[1], 2.0)]
+            els += [("V", a[0], mid, a[2], f"led:{ref}"), ("R", mid, a[1], a[3] if len(a) > 3 else 2.0)]
         elif kind == "NPN" and st != "off":
             c, b, e, beta = a
             els.append(("V", b, e, 0.7, f"be:{ref}"))

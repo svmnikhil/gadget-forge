@@ -97,3 +97,22 @@ def test_quarter_watt_resistor_in_heavy_branch_is_refused(db):
     burner = lamp_design(limiter=("res-tht", "2.2"))         # 0.43 W into a 0.25 W part
     r = session.submit(db, jid, "electrical_bench", burner)
     assert r["accepted"] and not r["passed"] and "dissipate" in r["output"]
+
+
+def test_unsourced_part_is_refused(db, tmp_path, monkeypatch):
+    # strip the module's source of truth from the loaded catalogue -> the gate must refuse it
+    import json, pathlib
+    import forge.tray as tray
+    src_root = pathlib.Path(__file__).resolve().parent.parent
+    cat = json.loads((src_root / "catalogue" / "bench.json").read_text())
+    for p in cat:
+        if p["partId"] == "led-module-3w-white":
+            p.pop("datasheet", None); p.pop("sources", None)
+    real = tray.load_json
+    monkeypatch.setattr(tray, "load_json", lambda rel: cat if rel == "catalogue/bench.json" else real(rel))
+
+    jid = session.start(db, "a desk lamp", user="demo")["jobId"]
+    assert session.submit(db, jid, "goal_spec", LAMP_SPEC)["passed"]
+    assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
+    r = session.submit(db, jid, "electrical_bench", lamp_design())
+    assert r["accepted"] and not r["passed"] and "source of truth" in r["output"]

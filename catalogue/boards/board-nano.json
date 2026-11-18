@@ -444,5 +444,27 @@
   }
  ],
  "verified": false,
- "source": "Arduino Nano pinout and ATmega328P datasheet limits, entered from memory; check every value against the official pinout PDF and board drawing before relying on it"
+ "source": "Arduino Nano pinout and ATmega328P datasheet limits, entered from memory; check every value against the official pinout PDF and board drawing before relying on it",
+ "sources": [
+  {
+   "vendor": "Canada Robotix",
+   "country": "CA (Markham, ON)",
+   "url": "https://canadarobotix.com/collections/arduino-and-accessories"
+  },
+  {
+   "vendor": "Universal Solder (CANADUINO)",
+   "country": "CA (Windsor, ON)",
+   "url": "https://www.universal-solder.ca/"
+  }
+ ],
+ "datasheet": {
+  "url": "https://www.microchip.com/en-us/product/ATmega328P",
+  "file": "catalogue/datasheets/board-nano-atmega328p.html",
+  "key_constraints": {
+   "per_pin_ma": "40 abs max, 20 recommended",
+   "total_io_ma": 200,
+   "vcc": "5 V",
+   "design_note": "clone boards vary in regulator and CH340 vs FT232 USB; the 5 V rail budget depends on the USB source"
+  }
+ }
 }

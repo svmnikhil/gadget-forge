@@ -22,7 +22,22 @@
    "power_rails": 4
   },
   "verified": false,
-  "source": "typical dimensions; makers differ by about 1 mm, measure yours"
+  "source": "typical dimensions; makers differ by about 1 mm, measure yours",
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/bb-830.html",
+   "key_constraints": {
+    "contact_rating_a": "~1 A per contact, degrades with wear",
+    "design_note": "solderless contacts: keep sustained branches under ~500 mA and expect 30-50 milliohm per worn contact"
+   }
+  }
  },
  {
   "partId": "bb-400",
@@ -47,7 +62,22 @@
    "power_rails": 4
   },
   "verified": false,
-  "source": "typical dimensions; makers differ by about 1 mm, measure yours"
+  "source": "typical dimensions; makers differ by about 1 mm, measure yours",
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/bb-400.html",
+   "key_constraints": {
+    "contact_rating_a": "~1 A per contact, degrades with wear",
+    "design_note": "solderless contacts: keep sustained branches under ~500 mA and expect 30-50 milliohm per worn contact"
+   }
+  }
  },
  {
   "partId": "bb-170",
@@ -72,7 +102,22 @@
    "power_rails": 0
   },
   "verified": false,
-  "source": "typical dimensions; makers differ by about 1 mm, measure yours"
+  "source": "typical dimensions; makers differ by about 1 mm, measure yours",
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/bb-170.html",
+   "key_constraints": {
+    "contact_rating_a": "~1 A per contact, degrades with wear",
+    "design_note": "solderless contacts: keep sustained branches under ~500 mA and expect 30-50 milliohm per worn contact"
+   }
+  }
  },
  {
   "partId": "led-5mm-red",
@@ -127,6 +172,27 @@
    "kind": "light",
    "treatment": "window",
    "d": 9
+  },
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "X2 Robotics",
+    "country": "CA",
+    "url": "https://x2robotics.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/led-5mm-red.html",
+   "key_constraints": {
+    "vf_v": "1.8-2.2",
+    "if_ma_max": 20,
+    "design_note": "indicator class (~1 lm)"
+   }
   }
  },
  {
@@ -182,6 +248,27 @@
    "kind": "light",
    "treatment": "window",
    "d": 9
+  },
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "X2 Robotics",
+    "country": "CA",
+    "url": "https://x2robotics.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/led-5mm-white.html",
+   "key_constraints": {
+    "vf_v": "2.8-3.4",
+    "if_ma_max": 20,
+    "design_note": "indicator class (~3 lm); not an illumination part"
+   }
   }
  },
  {
@@ -230,7 +317,27 @@
   "verified": false,
   "source": "typical through-hole part; check the datasheet of the one you buy",
   "needsValue": true,
-  "note": "state its value, e.g. '220' or '10k'"
+  "note": "state its value, e.g. '220' or '10k'",
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "X2 Robotics",
+    "country": "CA",
+    "url": "https://x2robotics.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/res-tht.html",
+   "key_constraints": {
+    "rating_w": 0.25,
+    "design_note": "signal-level only; 0.2 W derated ceiling"
+   }
+  }
  },
  {
   "partId": "btn-tact-6mm",
@@ -283,6 +390,27 @@
    "treatment": "hole",
    "d": 14,
    "must_expose": true
+  },
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "X2 Robotics",
+    "country": "CA",
+    "url": "https://x2robotics.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/btn-tact-6mm.html",
+   "key_constraints": {
+    "type": "6 mm tactile momentary",
+    "rating": "12 V 50 mA typical",
+    "design_note": "signal-level only; never switch the lamp branch through it"
+   }
   }
  },
  {
@@ -346,6 +474,27 @@
    "treatment": "hole",
    "d": 12,
    "must_expose": true
+  },
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "X2 Robotics",
+    "country": "CA",
+    "url": "https://x2robotics.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/pot-10k-trim.html",
+   "key_constraints": {
+    "ohms": 10000,
+    "rating_w": 0.1,
+    "design_note": "wiper current must stay in the mA range"
+   }
   }
  },
  {
@@ -399,6 +548,27 @@
    "kind": "sense_light",
    "treatment": "hole",
    "d": 7
+  },
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "X2 Robotics",
+    "country": "CA",
+    "url": "https://x2robotics.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/ldr-gl5528.html",
+   "key_constraints": {
+    "r_bright_ohm": "~5-10k",
+    "r_dark_ohm": ">=1M",
+    "design_note": "wide part-to-part spread; thresholds need per-unit calibration"
+   }
   }
  },
  {
@@ -451,6 +621,27 @@
    "kind": "sound",
    "treatment": "hole",
    "d": 10
+  },
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "X2 Robotics",
+    "country": "CA",
+    "url": "https://x2robotics.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/buzzer-active-5v.html",
+   "key_constraints": {
+    "v": 5,
+    "i_ma": "~30",
+    "design_note": "active type: drive with DC, it tones itself"
+   }
   }
  },
  {
@@ -461,7 +652,22 @@
   "unitCost1": 3.5,
   "vendor": "generic",
   "verified": false,
-  "source": "any kit"
+  "source": "any kit",
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/wire-jumper-kit.html",
+   "key_constraints": {
+    "contact_rating_a": "~1 A per contact, degrades with wear",
+    "design_note": "solderless contacts: keep sustained branches under ~500 mA and expect 30-50 milliohm per worn contact"
+   }
+  }
  },
  {
   "partId": "led-module-3w-white",
@@ -494,10 +700,11 @@
   ],
   "sim": {
    "type": "led",
-   "vf": 3.1,
+   "vf": 3.5,
    "max_mA": 700,
-   "lumens_typ": 230,
-   "at_mA": 600
+   "lumens_typ": 240,
+   "at_mA": 675,
+   "rd": 1.0
   },
   "shape3d": {
    "type": "buzzer",
@@ -510,14 +717,34 @@
     14
    ]
   },
-  "verified": false,
-  "source": "typical part; check the datasheet of the one you buy",
+  "verified": true,
+  "source": "PCBoard.ca spec page for WWL-3W-120-02; confirm against the shipped part",
   "note": "1-3 W star emitter with wire leads into the breadboard; the star sits flat beside them. Dissipates real heat: it must stay exposed (window) and never run fully covered.",
   "interface": {
    "kind": "light",
    "treatment": "window",
    "d": 24,
    "must_expose": true
+  },
+  "sources": [
+   {
+    "vendor": "PCBoard.ca",
+    "country": "CA",
+    "url": "https://www.pcboard.ca/high-power-led-and-accessories/high-power-led/high-power-led-3-watt.html"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.pcboard.ca/high-power-led-and-accessories/high-power-led/high-power-led-3-watt.html",
+   "file": "catalogue/datasheets/led-module-3w-white.html",
+   "key_constraints": {
+    "model": "WWL-3W-120-02 (warm white 3 W star)",
+    "vf_v": "3.4-3.6 (typ 3.5)",
+    "if_ma_typ": "650-700",
+    "lumens": 240,
+    "cct_k": 3500,
+    "viewing_deg": 120,
+    "design_note": "Vf is a full volt above a 5 mm LED: size the ballast from (5 - 3.5) V, and keep worst-case current (Vf 3.4) under 700 mA. The star alone cannot shed 3 W continuously - keep it in free air or add a heatsink"
+   }
   }
  },
  {
@@ -574,9 +801,29 @@
     20
    ]
   },
-  "verified": false,
-  "source": "typical part; check the datasheet of the one you buy",
-  "note": "switches heavy loads (LED modules, strips) on its drain; gate drives directly from a 5 V pin through a small resistor. Fully on at 5 V gate drive."
+  "verified": true,
+  "source": "Infineon datasheet Rev 2.1 (2026-08-12) via Digi-Key Canada listing",
+  "note": "switches heavy loads (LED modules, strips) on its drain; gate drives directly from a 5 V pin through a small resistor. Fully on at 5 V gate drive.",
+  "sources": [
+   {
+    "vendor": "Digi-Key Canada",
+    "country": "CA storefront (ships from US)",
+    "url": "https://www.digikey.ca/en/products/detail/infineon-technologies/IRLZ44NPBF/811808"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.infineon.com/assets/row/public/documents/24/49/infineon-irlz44npbf-datasheet-en.pdf",
+   "file": "catalogue/datasheets/mosfet-irlz44n.pdf",
+   "key_constraints": {
+    "vgs_th_v": "1.0 min / 2.0 max (at 250 uA)",
+    "rds_on_ohm": "0.022 max at Vgs 10 V (slightly higher at 5 V)",
+    "id_a_25c": 47,
+    "vgs_abs_max_v": 16,
+    "vdss_v": 55,
+    "package": "TO-220AB",
+    "design_note": "logic-level: fully enhanced at 5 V gate drive; gate floats below threshold at boot, so a gate pull-down to source is required when switching a live supply"
+   }
+  }
  },
  {
   "partId": "res-power-5w",
@@ -625,7 +872,29 @@
   "verified": false,
   "source": "typical part; check the datasheet of the one you buy",
   "needsValue": true,
-  "note": "for current-limiting at hundreds of mA, where a 1/4 W resistor would burn; state its value, e.g. '2.2' or '3.3'"
+  "note": "for current-limiting at hundreds of mA, where a 1/4 W resistor would burn; state its value, e.g. '2.2' or '3.3'",
+  "sources": [
+   {
+    "vendor": "Digi-Key Canada",
+    "country": "CA storefront (ships from US)",
+    "url": "https://www.digikey.ca/en/products/filter/through-hole-resistors/53?s=N4IgTCBcDaIE4FMDOBLABAYwPYDsAuAhgDYgC6AvkA"
+   },
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.digikey.ca/en/products/filter/through-hole-resistors/53",
+   "file": "catalogue/datasheets/res-power-5w.html",
+   "key_constraints": {
+    "rating_w": 5,
+    "type": "wirewound, axial",
+    "tolerance": "5% typical",
+    "design_note": "derate to 80% (4 W) in still air; body runs hot at rated power - keep clear of plastic"
+   }
+  }
  },
  {
   "partId": "psu-5v-2a",
@@ -679,6 +948,27 @@
    "kind": "usb",
    "treatment": "hole",
    "d": 10
+  },
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "Canada Robotix",
+    "country": "CA (Markham, ON)",
+    "url": "https://canadarobotix.com/collections/arduino-and-accessories"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/psu-5v-2a.html",
+   "key_constraints": {
+    "v_out": "5.0 V nominal (USB adapter)",
+    "i_max_a": 2.0,
+    "design_note": "output quality depends on the wall adapter; share ground with the dev board or gate drive is unreferenced"
+   }
   }
  }
 ]

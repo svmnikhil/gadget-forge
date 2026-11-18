@@ -279,7 +279,7 @@ def _elements(conn, catalogue, board, level, pressed, knob, light):
             w = nd(f"{ref}.{names[1]}")
             lin += [("R", a, w, knob * s["ohms"] + 1), ("R", w, b, (1 - knob) * s["ohms"] + 1)]
         elif t == "led":
-            nonlin.append(("LED", ref, nd(f"{ref}.A"), nd(f"{ref}.K"), s.get("vf", 2.0)))
+            nonlin.append(("LED", ref, nd(f"{ref}.A"), nd(f"{ref}.K"), s.get("vf", 2.0), s.get("rd", 2.0)))
             leds.append(ref)
         elif t == "nmos":
             nonlin.append(("NMOS", ref, nd(f"{ref}.D"), nd(f"{ref}.G"), nd(f"{ref}.S"), s.get("vth", 2.0)))
@@ -330,6 +330,11 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
     cost = sum((catalogue.get(p["partId"]) or {}).get("unitCost1", 0) for p in design["parts"])
     if cost > thresholds["max_parts_cost"]:
         probs.append(f"parts cost {cost:.2f} exceeds {thresholds['max_parts_cost']:.2f} (board and breadboard not counted)")
+    unsourced = sorted({p["partId"] for p in design["parts"]
+                        if not (catalogue.get(p["partId"], {}).get("datasheet") or {}).get("key_constraints")})
+    add("sourced", "Every part has a source of truth (vendor listing and datasheet constraints)",
+        [f"no source of truth for {', '.join(unsourced)}: record a vendor source and datasheet constraints in the catalogue before designing with it"] if unsourced else [],
+        "all parts sourced" if not unsourced else "")
     add("parts", "Parts are off-the-shelf catalogue parts", probs, f"{len(refs)} parts, {cost:.2f} excluding the reusable board and breadboard")
 
     # 2. nets and pins
