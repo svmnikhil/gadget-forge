@@ -181,3 +181,38 @@ def gate_electrical_bench(design_dir):
           f"{len(conn['parts'])} parts; worst pin {facts.get('worst_pin_mA', 0)} mA, 5 V rail {facts.get('rail5_mA', 0)} mA. "
           "Firmware not compiled or run yet")
     return True, ok, files + [d / "checks.json"]
+
+
+def gate_mechanical_bench(design_dir):
+    """The hinged cover: rebuild it from cover.json and hold it to the engineering checks."""
+    from . import cover
+    from .tray import bench_parts, printers
+    t = _thresholds("mechanical_bench")
+    d = Path(design_dir) / "phase-6"
+    files = [d / "cover.json", d / "cover.stl", d / "print.md"]
+    conn_file = Path(design_dir) / "phase-5" / "connections.json"
+    if not files[0].exists() or not conn_file.exists():
+        return False, "missing cover.json or the electrical connections it covers", files
+    meta = json.loads(files[0].read_text())
+    conn = json.loads(conn_file.read_text())
+    cat = bench_parts()
+    printer = printers().get(meta.get("printerId")) or printers()["generic-220"]
+    try:
+        rebuilt = {k: v for k, v in meta.items() if k not in ("size_mm", "cover_knuckles_x", "volume_cm3")}
+        spec, tray_solid = cover.tray_context(conn, cat, printer)
+        solid = cover.build(rebuilt, spec, conn)
+        checks = cover.check(rebuilt, solid, spec, tray_solid, conn, cat, printer, t)
+    except Exception as e:
+        return False, f"cover.json does not rebuild: {type(e).__name__}: {e}"[:600], files
+    if not files[1].exists() or files[1].stat().st_size < 1000:
+        checks.append({"id": "stl", "title": "The printable file exists", "ok": False, "detail": "cover.stl is missing or empty"})
+    elif abs(solid.volume / 1000 - meta.get("volume_cm3", -1)) > max(0.5, solid.volume / 100000):
+        checks.append({"id": "stl", "title": "The printable file matches the design", "ok": False,
+                       "detail": f"rebuilt volume {solid.volume / 1000:.1f} cm3 differs from the recorded {meta.get('volume_cm3')} cm3"})
+    bad = [c for c in checks if not c["ok"]]
+    if bad:
+        return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files
+    s = rebuilt["size_mm"]
+    ok = (f"ok: cover {s[0]} x {s[1]} x {s[2]} mm on {rebuilt['trayPieceId']} (route: {meta.get('route')}), "
+          f"{checks[1]['detail']}, hinge and bed checks clean. Not load-tested; fit needs a real print")
+    return True, ok, files

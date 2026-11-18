@@ -2,6 +2,7 @@
 // Click a part, a wire or a board pin (or a net chip) to see what it connects to.
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
 
 const P = 2.54, ROWY = {'T+': 0, 'T-': 1, a: 3.5, b: 4.5, c: 5.5, d: 6.5, e: 7.5, f: 10.5, g: 11.5, h: 12.5, i: 13.5, j: 14.5, 'B-': 17, 'B+': 18};
 const BB_H = 8.5, MARGIN = 4;
@@ -152,4 +153,32 @@ export function describe(sel, nets, data) {
   else if (sel.kind === 'board') { title = conn.board.name; sub = 'every connection that starts at the board'; }
   const list = nets.map(nt => `<div class="cn"><i style="background:${esc(nt.colour)}"></i><div><b>${esc(nt.name)}</b> <span>${esc(nt.purpose || '')}</span><ul>${nt.pins.map(p => `<li>${pinLabel(p)}</li>`).join('')}</ul></div></div>`).join('');
   return `<h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}${list}`;
+}
+
+
+// tray + cover scene for the Cover tab: STLs straight from the gate's artefacts
+export function mountCoverScene(el, trayUrl, coverUrl) {
+  el.innerHTML = '';
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(34, 1, 1, 4000);
+  const ren = new THREE.WebGLRenderer({antialias: true, alpha: true}); ren.setPixelRatio(Math.min(devicePixelRatio, 2)); el.appendChild(ren.domElement);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a9a96, 1.15));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.3); sun.position.set(120, 240, 160); scene.add(sun);
+  const root = new THREE.Group(); root.rotation.x = -Math.PI / 2; scene.add(root);
+  const ctl = new OrbitControls(cam, ren.domElement); ctl.enableDamping = true;
+  const fit = () => { const w = el.clientWidth || 600, h = el.clientHeight || 420; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+  new ResizeObserver(fit).observe(el); fit();
+  let coverMesh = null, lift = 48, open = true, alive = true;
+  const loader = new STLLoader();
+  loader.load(trayUrl, g => { g.computeVertexNormals(); root.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({color: 0x2f8f80, metalness: .15, roughness: .55}))); });
+  loader.load(coverUrl, g => {
+    g.computeVertexNormals(); g.computeBoundingBox();
+    const span = Math.max(g.boundingBox.max.x - g.boundingBox.min.x, g.boundingBox.max.y - g.boundingBox.min.y);
+    coverMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({color: 0xc98a3a, metalness: .1, roughness: .5, transparent: true, opacity: .95}));
+    coverMesh.position.z = lift; root.add(coverMesh);
+    const R = span * 2.3; cam.position.set(-R * .3, R * .55, R * .75); ctl.target.set(0, 32, -5); ctl.update();
+  });
+  (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update();
+    if (coverMesh) { const t = open ? lift : 0; coverMesh.position.z += (t - coverMesh.position.z) * .12; }
+    ren.render(scene, cam); })();
+  return {toggle() { open = !open; return open; }, dispose() { alive = false; ren.dispose(); }};
 }

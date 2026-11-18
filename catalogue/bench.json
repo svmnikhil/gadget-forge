@@ -120,7 +120,12 @@
    ]
   },
   "verified": false,
-  "source": "typical through-hole part; check the datasheet of the one you buy"
+  "source": "typical through-hole part; check the datasheet of the one you buy",
+  "interface": {
+   "kind": "light",
+   "treatment": "window",
+   "d": 9
+  }
  },
  {
   "partId": "led-5mm-white",
@@ -168,7 +173,12 @@
    ]
   },
   "verified": false,
-  "source": "typical through-hole part; check the datasheet of the one you buy"
+  "source": "typical through-hole part; check the datasheet of the one you buy",
+  "interface": {
+   "kind": "light",
+   "treatment": "window",
+   "d": 9
+  }
  },
  {
   "partId": "res-tht",
@@ -263,7 +273,13 @@
   },
   "verified": false,
   "source": "typical through-hole part; check the datasheet of the one you buy",
-  "note": "straddles the centre gap, so each pin joins the top and bottom strip of its column"
+  "note": "straddles the centre gap, so each pin joins the top and bottom strip of its column",
+  "interface": {
+   "kind": "press",
+   "treatment": "hole",
+   "d": 14,
+   "must_expose": true
+  }
  },
  {
   "partId": "pot-10k-trim",
@@ -320,7 +336,13 @@
    ]
   },
   "verified": false,
-  "source": "typical through-hole part; check the datasheet of the one you buy"
+  "source": "typical through-hole part; check the datasheet of the one you buy",
+  "interface": {
+   "kind": "knob",
+   "treatment": "hole",
+   "d": 12,
+   "must_expose": true
+  }
  },
  {
   "partId": "ldr-gl5528",
@@ -368,7 +390,12 @@
    ]
   },
   "verified": false,
-  "source": "typical through-hole part; check the datasheet of the one you buy"
+  "source": "typical through-hole part; check the datasheet of the one you buy",
+  "interface": {
+   "kind": "sense_light",
+   "treatment": "hole",
+   "d": 7
+  }
  },
  {
   "partId": "buzzer-active-5v",
@@ -415,7 +442,12 @@
    ]
   },
   "verified": false,
-  "source": "typical through-hole part; check the datasheet of the one you buy"
+  "source": "typical through-hole part; check the datasheet of the one you buy",
+  "interface": {
+   "kind": "sound",
+   "treatment": "hole",
+   "d": 10
+  }
  },
  {
   "partId": "wire-jumper-kit",

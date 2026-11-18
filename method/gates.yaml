@@ -23,6 +23,17 @@ gates:
       - {kind: write, label: "phase-5/firmware/firmware.ino"}
       - {kind: write, label: "phase-5/wiring.md"}
       - {kind: write, label: "phase-5/bom.json"}
+  - gateId: mechanical_bench
+    role: Mechanical
+    check: gate_mechanical_bench
+    dependsOn: [method, catalogue]
+    # The hinged cover for the bench tray (tray standard v1): code builds the solid, the designer only
+    # chooses clearance and how each user-facing part is exposed.
+    thresholds: {min_clearance_mm: 3.0}
+    steps:
+      - {kind: write, label: "phase-6/cover.json"}
+      - {kind: write, label: "phase-6/cover.stl"}
+      - {kind: write, label: "phase-6/print.md"}
   - gateId: merge_review
     role: null
     check: human

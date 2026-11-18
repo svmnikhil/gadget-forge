@@ -46,6 +46,12 @@ def bench_design(resistor="220"):
             "bringup": [], "rationale": "test"}
 
 
+COVER = {"clearance_mm": 6.0,
+         "apertures": [{"ref": "SW1", "treatment": "hole", "diameter_mm": None},
+                       {"ref": "D1", "treatment": "window", "diameter_mm": None}],
+         "rationale": "the button must be pressable and the LED visible"}
+
+
 def bench_submission(resistor="220"):
     d = bench_design(resistor)
     for k in ("boardId", "breadboardId"):
@@ -78,9 +84,9 @@ def test_plan_validator_enforces_v1_rule():
 def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     db = env
     job = session.start(db, PROMPT, "nikhil")
-    assert job["kind"] == "new" and job["gates"] == ["physics_calcs", "electrical_bench"]
+    assert job["kind"] == "new" and job["gates"] == ["physics_calcs", "electrical_bench", "mechanical_bench"]
     jid = job["jobId"]
-    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 12   # planned up front
+    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 17   # planned up front
 
     b = session.brief(db, jid)
     assert b["state"] == "design" and b["gate"] == "physics_calcs" and b["attempt"] == 1 and "calcs_py" in b["submit_schema"]["properties"]
@@ -98,10 +104,22 @@ def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     b = session.brief(db, jid)
     assert b["attempt"] == 2 and "series resistor" in b["previous_failure"]
     r = session.submit(db, jid, "electrical_bench", bench_submission(), lesson="Size the LED resistor from (5 V - Vf) / I.")
+    assert r["passed"] and r["state"] == "design" and r["next_gate"] == "mechanical_bench"
+
+    b = session.brief(db, jid)
+    assert b["gate"] == "mechanical_bench" and {a["ref"] for a in b["proposal"]["apertures"]} == {"SW1", "D1"}
+    assert b["proposal"]["apertures"][0]["must_expose"] in (True, False) and "tallest" in b["proposal"]
+    bad_cover = {**COVER, "apertures": [{"ref": "SW1", "treatment": "none", "diameter_mm": None},
+                                        {"ref": "D1", "treatment": "window", "diameter_mm": None}]}
+    r = session.submit(db, jid, "mechanical_bench", bad_cover)                     # the button sealed under the cover
+    assert r["accepted"] and not r["passed"] and "usable" in r["output"]
+    r = session.submit(db, jid, "mechanical_bench", COVER, lesson="A pressable control always keeps its opening.")
     assert r["passed"] and r["state"] == "done" and r["commit"]
+    cov = json.loads((gitops.repo() / "ideas" / "nikhil" / db.jobs.find_one()["ideaSlug"] / "phase-6" / "cover.json").read_text())
+    assert cov["route"] == "library" and (gitops.repo() / "ideas" / "nikhil" / db.jobs.find_one()["ideaSlug"] / "phase-6" / "cover.stl").stat().st_size > 10000
 
     j = db.jobs.find_one()
-    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified", "verified"]
+    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified", "verified", "verified"]
     assert db.ideas.find_one({"slug": j["ideaSlug"]})["mainSha"] == r["commit"]
     assert (gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-5" / "connections.json").exists()
     dead = list(db.actions.find({"jobId": j["_id"], "superseded": True}))
@@ -121,11 +139,13 @@ def test_change_to_an_existing_idea_ends_in_a_merge_review(env):
     first = session.start(db, PROMPT, "nikhil")
     session.submit(db, first["jobId"], "physics_calcs", PHYSICS)
     session.submit(db, first["jobId"], "electrical_bench", bench_submission())
+    session.submit(db, first["jobId"], "mechanical_bench", COVER)
     change = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])
     assert change["kind"] == "evolve" and change["gates"][-1] == "merge_review"
     jid = change["jobId"]
     session.submit(db, jid, "physics_calcs", PHYSICS)
-    r = session.submit(db, jid, "electrical_bench", bench_submission("330"))
+    session.submit(db, jid, "electrical_bench", bench_submission("330"))
+    r = session.submit(db, jid, "mechanical_bench", COVER)
     assert r["passed"] and r["state"] == "awaiting_merge"
     assert session.status(db, jid)["status"] == "awaiting_merge"
     main_before = db.ideas.find_one({"slug": first["slug"]})["mainSha"]
@@ -170,6 +190,7 @@ def test_a_catalogue_change_reopens_only_the_gates_that_depend_on_it(env, monkey
     jid = session.start(db, PROMPT, "nikhil")["jobId"]
     session.submit(db, jid, "physics_calcs", PHYSICS)
     session.submit(db, jid, "electrical_bench", bench_submission())
+    session.submit(db, jid, "mechanical_bench", COVER)
     from forge import hashes
     monkeypatch.setattr(hashes, "catalogue_hash", lambda: "a-part-changed")
     db.jobs.update_one({}, {"$set": {"status": "running"}})                              # re-opened for verification
@@ -287,3 +308,27 @@ def test_bench_gate_passes_a_sound_design_and_names_each_fault(tmp_path):
         c["wires"].append({"id": "WX", "from": "b12", "to": "b14", "net": "x", "colour": "#000"})
     ok, out, _ = _bench_gate(bench_design(), tmp_path, mutate_conn=cross)    # a stray jumper from 5V to GND
     assert not ok and "joins pins" in out
+
+
+def test_cover_gate_rejects_an_unknown_part_and_a_tampered_record(env):
+    db = env
+    jid = session.start(db, PROMPT, "nikhil")["jobId"]
+    session.submit(db, jid, "physics_calcs", PHYSICS)
+    session.submit(db, jid, "electrical_bench", bench_submission())
+    r = session.submit(db, jid, "mechanical_bench",
+                       {**COVER, "apertures": COVER["apertures"] + [{"ref": "R9", "treatment": "hole", "diameter_mm": None}]})
+    assert r["accepted"] and not r["passed"] and "R9" in r["output"]
+    r = session.submit(db, jid, "mechanical_bench", COVER)
+    assert r["passed"], r["output"]
+    f = gitops.repo() / "ideas" / "nikhil" / db.jobs.find_one({"_id": ledger_id(jid)})["ideaSlug"] / "phase-6" / "cover.json"
+    meta = json.loads(f.read_text())
+    meta["volume_cm3"] = 1.0                                       # the record no longer matches the solid
+    f.write_text(json.dumps(meta))
+    from forge import gates
+    ok, out, _ = gates.gate_mechanical_bench(f.parent.parent)
+    assert not ok and "differs" in out
+
+
+def ledger_id(jid):
+    from bson import ObjectId
+    return ObjectId(str(jid))

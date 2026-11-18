@@ -28,11 +28,12 @@
     <div id="viewwire" class="pane doc" hidden></div>
     <div id="viewchk" class="pane doc" hidden></div>
     <div id="viewfw" class="pane doc" hidden></div>
+    <div id="viewcov" class="pane cov" hidden><div id="cov3d"></div><div id="covinfo"></div></div>
     <div id="viewbom" class="pane bom" hidden></div>
     <div class="nosim" id="nosim"><div><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><p>Appears when its gate verifies.</p></div></div>
     <div class="readouts" id="readouts"></div>
     <div class="steps"><div class="seg" id="tabs">
-      <button aria-pressed="true" onclick="tab('3d')">Assembly</button><button aria-pressed="false" onclick="tab('wire')">Wiring</button><button aria-pressed="false" onclick="tab('chk')">Checks</button><button aria-pressed="false" onclick="tab('fw')">Firmware</button><button aria-pressed="false" onclick="tab('bom')">Parts</button></div></div>
+      <button aria-pressed="true" onclick="tab('3d')">Assembly</button><button aria-pressed="false" onclick="tab('wire')">Wiring</button><button aria-pressed="false" onclick="tab('chk')">Checks</button><button aria-pressed="false" onclick="tab('fw')">Firmware</button><button aria-pressed="false" onclick="tab('cov')">Cover</button><button aria-pressed="false" onclick="tab('bom')">Parts</button></div></div>
   </div>
   <aside class="side">
     <div class="log" id="chat"></div>
@@ -42,13 +43,13 @@
 </section>
 </main>
 <script type="module">
-import {mountAssembly, describe} from '/assembly.js';
+import {mountAssembly, describe, mountCoverScene} from '/assembly.js';
 const $=id=>document.getElementById(id), USER='demo';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const GATE={physics_calcs:['Physics','Calculations pass their tests'],electrical_bench:['Electrical','Dev board wiring passes the pre-power checks'],electrical_drc:['Electrical','KiCad rule check, off-the-shelf parts'],
+const GATE={physics_calcs:['Physics','Calculations pass their tests'],electrical_bench:['Electrical','Dev board wiring passes the pre-power checks'],mechanical_bench:['Mechanical','Hinged cover clears the parts and exposes the controls'],electrical_drc:['Electrical','KiCad rule check, off-the-shelf parts'],
   mechanical_fit:['3D model','Enclosure fits the parts, printable, closed solid'],merge_review:['Merge review','You approve the change onto main']};
-const KEY={'3d':'asm',wire:'asm',chk:'asm',fw:'asm',bom:'bom'};const TABS=[['3d','view3d'],['wire','viewwire'],['chk','viewchk'],['fw','viewfw'],['bom','viewbom']];
-let slug=null, open=new Set(), lastHtml='', shown={asm:null,bom:null}, curTab='3d';
+const KEY={'3d':'asm',wire:'asm',chk:'asm',fw:'asm',cov:'cov',bom:'bom'};const TABS=[['3d','view3d'],['wire','viewwire'],['chk','viewchk'],['fw','viewfw'],['cov','viewcov'],['bom','viewbom']];
+let slug=null, open=new Set(), lastHtml='', shown={asm:null,cov:null,bom:null}, curTab='3d';
 const post=async(u,b)=>(await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null})).json();
 window.act=(id,a)=>post(`/jobs/${id}/${a}`).then(tick);
 
@@ -56,7 +57,7 @@ window.tab=t=>{curTab=t;for(const [k,el] of TABS)$(el).hidden=k!==t;$('netchips'
   [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',TABS[i][0]===t));$('nosim').hidden=!!shown[KEY[t]]};
 window.tog=(k,el)=>{el.open?open.add(k):open.delete(k)};
 function route(){const m=location.hash.match(/^#\/idea\/(.+)$/);slug=m?decodeURIComponent(m[1]):null;$('home').hidden=!!slug;$('idea').hidden=!slug;
-  $('title').textContent='';$('rail').innerHTML='';lastHtml='';$('chat').innerHTML='';shown={asm:null,bom:null};clearAsm();$('viewbom').innerHTML='';$('readouts').innerHTML='';$('nosim').hidden=false;tick()}
+  $('title').textContent='';$('rail').innerHTML='';lastHtml='';$('chat').innerHTML='';shown={asm:null,cov:null,bom:null};clearAsm();clearCov();$('viewbom').innerHTML='';$('readouts').innerHTML='';$('nosim').hidden=false;tick()}
 addEventListener('hashchange',route);
 const mark=s=>s==='verified'?'done':s==='running'?'open':s==='failed'?'fail':'';
 const ev=a=>a.commitSha?('commit '+a.commitSha.slice(0,10)):(a.output||a.result||'');
@@ -87,9 +88,25 @@ function render(s){
   if(h!==lastHtml){const c=$('chat'),stick=c.scrollTop+c.clientHeight>=c.scrollHeight-80;c.innerHTML=h;lastHtml=h;if(stick)c.scrollTop=c.scrollHeight;const np=c.querySelector('.term');if(np)np.scrollTop=np.scrollHeight}
   const has=gate=>[...T].reverse().find(t=>t.actions.some(a=>a.gateId===gate&&a.kind==='commit'&&a.status==='verified'));
   const e=has('electrical_bench');if(e&&shown.asm!==e.job._id){shown.asm=e.job._id;shown.bom=e.job._id;loadBench(e.job._id);loadBom(e.job._id)}
+  const mb=has('mechanical_bench');if(mb&&shown.cov!==mb.job._id){shown.cov=mb.job._id;loadCover(mb.job._id)}
   $('nosim').hidden=!!shown[KEY[curTab]];
 }
-let asm=null;
+let asm=null, covScene=null;
+window.covToggle=()=>{if(covScene){const open=covScene.toggle();$('covtogbtn').textContent=open?'Close the cover':'Lift the cover'}};
+async function loadCover(id){try{const d=await (await fetch(`/jobs/${id}/cover?t=${Date.now()}`)).json();
+  if(covScene){covScene.dispose();covScene=null}
+  covScene=mountCoverScene($('cov3d'),d.tray_stl,`/jobs/${id}/cover.stl`);
+  const m=d.meta;
+  $('covinfo').innerHTML=`<h3>Hinged cover · ${esc(m.route)} route</h3>
+    <p class="dim">${m.size_mm.join(' x ')} mm · ${m.volume_cm3} cm³ · clears ${esc(m.tallest)} by ${m.clearance_mm} mm · tray ${esc(m.trayPieceId)}</p>
+    <ul>${m.apertures.map(a=>`<li><b>${esc(a.ref)}</b> ${esc(a.part)}: ${esc(a.treatment)}${a.treatment!=='none'?` Ø${a.diameter_mm} mm`:''}</li>`).join('')}
+    ${m.usb_slot?'<li><b>USB</b>: slot in the side wall</li>':''}</ul>
+    <div class="acts"><button class="btn sm" id="covtogbtn" onclick="covToggle()">Close the cover</button>
+    <a class="btn sm ghost" href="/jobs/${id}/cover.stl" download>Cover STL</a>
+    <a class="btn sm ghost" href="${esc(d.tray_stl)}" download>Tray STL</a></div>
+    <pre class="printnotes">${esc(d.print_md)}</pre>`;
+}catch(e){console.log('cover load failed',e)}}
+function clearCov(){if(covScene){covScene.dispose();covScene=null}$('cov3d').innerHTML='';$('covinfo').innerHTML=''}
 function clearAsm(){if(asm){asm.dispose();asm=null}for(const k of ['view3d','viewwire','viewchk','viewfw','netchips'])$(k).innerHTML='';$('selinfo').hidden=true}
 window.pickNet=n=>asm&&asm.select(n?{kind:'net',net:n}:null);
 function mdTable(md){let h='',open=false;for(const line of md.split('\n')){
