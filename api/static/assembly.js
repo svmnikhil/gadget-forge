@@ -58,6 +58,19 @@ function partMesh(p) {
   return g;
 }
 
+
+function frameScene(cam, ctl, obj, dir, pad = 1.12) {
+  const bb = new THREE.Box3().setFromObject(obj);
+  if (bb.isEmpty()) return;
+  const sph = bb.getBoundingSphere(new THREE.Sphere());
+  const v = THREE.MathUtils.degToRad(cam.fov / 2);
+  const h = Math.atan(Math.tan(v) * Math.max(cam.aspect || 1, .3));
+  const dist = (sph.radius * pad) / Math.sin(Math.min(v, h));
+  const d = new THREE.Vector3(...dir).normalize();
+  cam.position.copy(sph.center).addScaledVector(d, dist);
+  ctl.target.copy(sph.center); ctl.update();
+}
+
 export function mountAssembly(el, data, onSelect) {
   el.innerHTML = '';
   const conn = data.connections, cols = conn.breadboard.columns, W = (cols - 1) * P, D = 18 * P;
@@ -106,8 +119,9 @@ export function mountAssembly(el, data, onSelect) {
   });
 
   const ctl = new OrbitControls(cam, ren.domElement); ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI / 2.05;
-  const R = (W + 40) * 1.25; cam.position.set(-R * .08, R * .62, R * .78); ctl.target.set(0, BB_H, 0); ctl.update();
-  const fit = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+  let touched = false; ctl.addEventListener('start', () => { touched = true; });
+  const fit = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
+    if (!touched) frameScene(cam, ctl, scene, [-.1, .72, .9]); };
   new ResizeObserver(fit).observe(el); fit();
   let alive = true; (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); })();
 
@@ -175,7 +189,7 @@ export function mountCoverScene(el, trayUrl, coverUrl) {
     const span = Math.max(g.boundingBox.max.x - g.boundingBox.min.x, g.boundingBox.max.y - g.boundingBox.min.y);
     coverMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({color: 0xc98a3a, metalness: .1, roughness: .5, transparent: true, opacity: .95}));
     coverMesh.position.z = lift; root.add(coverMesh);
-    const R = span * 2.3; cam.position.set(-R * .3, R * .55, R * .75); ctl.target.set(0, 32, -5); ctl.update();
+    frameScene(cam, ctl, root, [-.4, .75, 1.0]);
   });
   (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update();
     if (coverMesh) { const t = open ? lift : 0; coverMesh.position.z += (t - coverMesh.position.z) * .12; }

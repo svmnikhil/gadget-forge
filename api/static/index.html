@@ -65,8 +65,8 @@ function gateLine(g,A){const r=A.filter(a=>a.gateId===g.gateId&&a.kind==='gate')
   if(g.gateId==='physics_calcs'&&r.passed){try{const o=JSON.parse(r.output.replace(/^ok /,''));return `${o.led_current_a} A · ${o.runtime_h==null?'wall powered':o.runtime_h+' h runtime'} · ${o.junction_temp_c} °C`}catch(e){}}
   return r.output.replace(/^ok: /,'')}
 function reviewHtml(t,g){const R=(t.reviews||[]).filter(r=>r.gateId===g.gateId);if(!R.length)return '';
-  const r=R[R.length-1],n=r.findings.length,b=r.findings.filter(f=>f.severity==='blocking').length;
-  return `<div class="shrev ${r.verdict==='accept'&&!b?'ok':'warn'}"><b>Shadow review: ${esc(r.verdict)}</b><span>${n?`${n} finding${n>1?'s':''}${b?`, ${b} blocking`:''}`:'no findings'} · never blocks (calibration)</span>${r.findings.map(f=>`<div class="fnd"><span class="tag ${f.severity==='blocking'?'failed':'pending'}">${esc(f.severity)}</span><div><b>${esc(f.claim)}</b><br><span class="dim">${esc(f.category)} · evidence: ${esc(f.evidence)}${f.proposed_check?` · proposed check: ${esc(f.proposed_check)}`:''}</span></div></div>`).join('')}</div>`}
+  const r=R[R.length-1],n=r.findings.length,b=r.findings.filter(f=>f.severity==='blocking').length,k=t.job._id+g.gateId+'rev';
+  return `<details class="shrev ${r.verdict==='accept'&&!b?'ok':'warn'}" ${open.has(k)?'open':''} ontoggle="tog('${k}',this)"><summary><b>Shadow review: ${esc(r.verdict)}</b><span>${n?`${n} finding${n>1?'s':''}${b?`, ${b} blocking`:''}`:'no findings'} · never blocks</span><svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary>${r.findings.map(f=>`<div class="fnd"><span class="tag ${f.severity==='blocking'?'failed':'pending'}">${esc(f.severity)}</span><div><b>${esc(f.claim)}</b><br><span class="dim">${esc(f.category)} · evidence: ${esc(f.evidence)}${f.proposed_check?` · proposed check: ${esc(f.proposed_check)}`:''}</span></div></div>`).join('')}</details>`}
 function renderJob(t){const j=t.job,A=t.actions,id=j._id;let h=`<div class="msg user">${esc(j.prompt)}</div><div class="msg assistant wide">`;
   h+=`<div class="kind">${j.kind==='evolve'?`Change on branch <code>${esc(j.branch)}</code>. It reaches main only after your merge review.`:`New idea. Its folder lands on main once every gate verifies.`}</div>`;
   const awaiting=j.status==='awaiting_merge';
@@ -87,7 +87,9 @@ function render(s){
   const cur=T[T.length-1].job;$('title').textContent=T[0].job.prompt;$('slugname').textContent=slug;
   $('rail').innerHTML=cur.gates.map((g,i)=>`<button class="${mark((g.gateId==='merge_review'&&cur.status==='awaiting_merge')?'running':g.status)}" title="${esc(GATE[g.gateId]?.[0]||g.gateId)}: ${esc(g.status)}">${i+1}</button>`).join('');
   let h='';
-  h+=T.map(renderJob).join('');
+  h+=T.map((t,i)=>{if(i===T.length-1)return renderJob(t);
+    const j=t.job,k=j._id+'run',done=j.status==='done'?'landed on main':j.status==='cancel'?'discarded':esc(j.status);
+    return `<details class="pastrun" ${open.has(k)?'open':''} ontoggle="tog('${k}',this)"><summary><span class="dim">Earlier run · ${done}</span><svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary>${renderJob(t)}</details>`}).join('');
   if(h!==lastHtml){const c=$('chat'),stick=c.scrollTop+c.clientHeight>=c.scrollHeight-80;c.innerHTML=h;lastHtml=h;if(stick)c.scrollTop=c.scrollHeight;const np=c.querySelector('.term');if(np)np.scrollTop=np.scrollHeight}
   const has=gate=>[...T].reverse().find(t=>t.actions.some(a=>a.gateId===gate&&a.kind==='commit'&&a.status==='verified'));
   const e=has('electrical_bench');if(e&&shown.asm!==e.job._id){shown.asm=e.job._id;shown.bom=e.job._id;loadBench(e.job._id);loadBom(e.job._id)}
