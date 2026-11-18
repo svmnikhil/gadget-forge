@@ -50,7 +50,9 @@ const GATE={goal_spec:['Goal spec','Testable requirements, interfaces and accept
   mechanical_fit:['3D model','Enclosure fits the parts, printable, closed solid'],merge_review:['Merge review','You approve the change onto main']};
 const KEY={'3d':'asm',wire:'asm',chk:'asm',fw:'asm',cov:'cov',bom:'bom'};const TABS=[['3d','view3d'],['wire','viewwire'],['chk','viewchk'],['fw','viewfw'],['cov','viewcov'],['bom','viewbom']];
 let slug=null, open=new Set(), lastHtml='', shown={asm:null,cov:null,bom:null}, curTab='3d';
-const post=async(u,b)=>(await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null})).json();
+const post=async(u,b)=>{const r=await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null});let d={};try{d=await r.json()}catch(e){}
+  if(!r.ok||d.error||d.reason)toast(d.error||d.reason||`request failed (${r.status})`);return d};
+window.toast=m=>{let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t)}t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),6000)};
 window.act=(id,a)=>post(`/jobs/${id}/${a}`).then(tick);
 
 window.tab=t=>{curTab=t;for(const [k,el] of TABS)$(el).hidden=k!==t;$('netchips').hidden=t!=='3d';$('readouts').hidden=t!=='3d';if(t!=='3d')$('selinfo').hidden=true;
@@ -88,7 +90,7 @@ function render(s){
   $('rail').innerHTML=cur.gates.map((g,i)=>`<button class="${mark((g.gateId==='merge_review'&&cur.status==='awaiting_merge')?'running':g.status)}" title="${esc(GATE[g.gateId]?.[0]||g.gateId)}: ${esc(g.status)}">${i+1}</button>`).join('');
   let h='';
   h+=T.map((t,i)=>{if(i===T.length-1)return renderJob(t);
-    const j=t.job,k=j._id+'run',done=j.status==='done'?'landed on main':j.status==='cancel'?'discarded':esc(j.status);
+    const j=t.job,k=j._id+'run',done=j.status==='done'?'landed on main':(j.status==='cancel'||j.status==='cancelled')?'discarded':esc(j.status);
     return `<details class="pastrun" ${open.has(k)?'open':''} ontoggle="tog('${k}',this)"><summary><span class="dim">Earlier run · ${done}</span><svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary>${renderJob(t)}</details>`}).join('');
   if(h!==lastHtml){const c=$('chat'),stick=c.scrollTop+c.clientHeight>=c.scrollHeight-80;c.innerHTML=h;lastHtml=h;if(stick)c.scrollTop=c.scrollHeight;const np=c.querySelector('.term');if(np)np.scrollTop=np.scrollHeight}
   const has=gate=>[...T].reverse().find(t=>t.actions.some(a=>a.gateId===gate&&a.kind==='commit'&&a.status==='verified'));

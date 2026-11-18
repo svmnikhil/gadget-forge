@@ -343,7 +343,8 @@ def brief(db, job_id):
             "every board GPIO pin in a net has a pin mode it supports; RX0 and TX1 are not used",
             "every LED is current-limited under its own max_mA (20 mA for 5 mm parts); no board pin carries more than 20 mA",
             "a resistor dissipates at most 80% of its rating (0.25 W for res-tht): heavy branches need res-power-5w",
-            "a branch drawing hundreds of mA never runs from the board's 5 V rail: feed it from psu-5v-2a and switch it with the MOSFET",
+            "a branch drawing hundreds of mA never runs from the board's 5 V rail: feed it from its own supply or battery and switch it with the MOSFET",
+            "every battery or supply + lead runs through a ptc-fuse (hold >= 1.3x worst-case draw); 6 or 9 V packs feed VIN, never the 5 V pin",
             "when the spec states a lumen requirement, the lit emitters must reach it; if no bench part can, say which part the user must order instead of substituting a weaker one",
             "a button input uses din_pullup (button to GND) or has its own resistor to a rail; no input floats",
             "the sketch uses exactly the pins in pin_modes; use only partIds from bench_parts; add no part the idea does not need"]

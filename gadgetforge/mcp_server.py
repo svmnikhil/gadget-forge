@@ -1,7 +1,7 @@
 """Gadget Forge as a local MCP server for the Claude desktop app: python -m gadgetforge.mcp_server
 
 Claude does the design thinking; these tools do the placing, checking, recording and committing.
-The viewer (http://localhost:8000) is started alongside so every result can be looked at.
+The viewer (http://localhost:7610 by default, GF_PORT to change) is started alongside so every result can be looked at.
 Nothing here calls a model, so no API key is needed.
 """
 import contextlib
@@ -19,7 +19,7 @@ from mcp.server.fastmcp import FastMCP  # noqa: E402
 
 from forge import session, tray  # noqa: E402
 
-PORT = int(os.environ.get("PORT", "8000"))
+PORT = int(os.environ.get("GF_PORT", os.environ.get("PORT", "7610")))
 USER = os.environ.get("GF_USER", "demo")
 _db = None
 mcp = FastMCP("gadgetforge")

@@ -55,6 +55,9 @@ Use the `gadgetforge` tools (`forge_bench`, `forge_start`, `forge_brief`, `forge
 
 ## Limits
 
+- Power is battery-first: portable gadgets run from a bench battery pack (6/9 V holders into VIN, or the
+  sealed 5 V Li-ion pack) with USB as the alternative; every supply + lead goes through a PTC fuse, and
+  the gate checks it.
 - Every part in `bench_parts` carries `datasheet_constraints` from its recorded vendor source. Read them
   before placing the part; when a real constraint contradicts your plan (forward voltage, current limit,
   power rating), change the circuit to fit the part, never the other way round.

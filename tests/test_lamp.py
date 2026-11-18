@@ -33,11 +33,13 @@ void loop() { int r = digitalRead(PIN_BTN); if (r != last && r == LOW) { on = !o
 def lamp_design(emitter="led-module-3w-white", limiter=("res-power-5w", "2.2")):
     return {
         "parts": [{"ref": "PSU1", "partId": "psu-5v-2a", "value": None},
+                  {"ref": "F1", "partId": "ptc-fuse", "value": "1.1"},
                   {"ref": "LM1", "partId": emitter, "value": None},
                   {"ref": "R1", "partId": limiter[0], "value": limiter[1]},
                   {"ref": "Q1", "partId": "mosfet-irlz44n", "value": None},
                   {"ref": "SW1", "partId": "btn-tact-6mm", "value": None}],
-        "nets": [{"name": "LED_PWR", "pins": ["PSU1.+", "LM1.A"], "purpose": "feed to the module"},
+        "nets": [{"name": "PWR_IN", "pins": ["PSU1.+", "F1.1"], "purpose": "feed through its fuse"},
+                 {"name": "LED_PWR", "pins": ["F1.2", "LM1.A"], "purpose": "fused feed to the module"},
                  {"name": "LED_K", "pins": ["LM1.K", "R1.1"], "purpose": "module to its limit"},
                  {"name": "DRN", "pins": ["R1.2", "Q1.D"], "purpose": "limit into the switch"},
                  {"name": "GATE", "pins": ["U1.D9", "Q1.G"], "purpose": "pin drives the gate"},
@@ -54,7 +56,8 @@ def lamp_design(emitter="led-module-3w-white", limiter=("res-power-5w", "2.2")):
 
 
 @pytest.fixture()
-def db(monkeypatch):
+def db(monkeypatch, tmp_path):
+    monkeypatch.setenv("IDEAS_REPO", str(tmp_path / "ideas-repo"))
     monkeypatch.setenv("MONGODB_URI", "mongomock://lamp")
     forge._CONNECTED = set() if not hasattr(forge, "_CONNECTED") else forge._CONNECTED
     d = forge.connect()
@@ -116,3 +119,68 @@ def test_unsourced_part_is_refused(db, tmp_path, monkeypatch):
     assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
     r = session.submit(db, jid, "electrical_bench", lamp_design())
     assert r["accepted"] and not r["passed"] and "source of truth" in r["output"]
+
+
+def test_every_status_session_writes_is_legal_in_the_validator():
+    # mongomock ignores validators, so this static check stands in for the real mongod:
+    # the 'cancelled' vs 'cancel' mismatch 500'd every Discard click in production.
+    import re, pathlib, copy
+    from forge import migrations as M
+    src = (pathlib.Path(__file__).resolve().parent.parent / "forge" / "session.py").read_text()
+    written = set(re.findall(r'status="(\w+)"', src)) | set(re.findall(r"status='(\w+)'", src))
+    v = copy.deepcopy(M.VALIDATORS["jobs"])  # apply v3 on top
+    class _Fake:  # collMod capture
+        def command(self, _c, _n, validator): self.v = validator
+    f = _Fake(); M._v3_cancelled_status(f)
+    allowed = set(f.v["$jsonSchema"]["properties"]["status"]["enum"])
+    gate_allowed = {"pending", "running", "verified", "failed"}
+    job_statuses = written - gate_allowed
+    assert job_statuses <= allowed | gate_allowed, job_statuses - allowed - gate_allowed
+
+
+BATT_SPEC = {**LAMP_SPEC,
+             "intent": "A portable battery-powered status indicator toggled by its push button",
+             "functional": [{"id": "F1", "text": "pressing the button toggles the indicator LED"}],
+             "constraints": [{"id": "C1", "text": "runs from its own battery pack; USB is the alternative"},
+                             {"id": "C2", "text": "parts cost under 25 dollars"}]}
+
+
+def battery_feed(pack="bh-6aa", dest="U1.VIN", fused=True):
+    parts = [{"ref": "BT1", "partId": pack, "value": None},
+             {"ref": "SW1", "partId": "btn-tact-6mm", "value": None},
+             {"ref": "D1", "partId": "led-5mm-red", "value": None},
+             {"ref": "R1", "partId": "res-tht", "value": "220"}]
+    nets = [{"name": "BTN", "pins": ["U1.D2", "SW1.1"], "purpose": "button"},
+            {"name": "LED_DRV", "pins": ["U1.D9", "R1.1"], "purpose": "led"},
+            {"name": "LED_A", "pins": ["R1.2", "D1.A"], "purpose": "led"},
+            {"name": "GND", "pins": ["U1.GND", "SW1.2", "D1.K", "BT1.-"], "purpose": "return"}]
+    if fused:
+        parts.append({"ref": "F1", "partId": "ptc-fuse", "value": "0.5"})
+        nets += [{"name": "PWR_IN", "pins": ["BT1.+", "F1.1"], "purpose": "pack through its fuse"},
+                 {"name": "VIN", "pins": ["F1.2", dest], "purpose": "fused pack to the board"}]
+    else:
+        nets += [{"name": "VIN", "pins": ["BT1.+", dest], "purpose": "pack straight in"}]
+    return {"parts": parts, "nets": nets,
+            "pin_modes": [{"pin": "D9", "mode": "dout", "purpose": "led"}, {"pin": "D2", "mode": "din_pullup", "purpose": "button"}],
+            "firmware": FIRMWARE, "bringup": [{"step": "s", "measure": "m", "expect": "e"}] * 3,
+            "rationale": "battery-first portable build"}
+
+
+def test_battery_pack_must_be_fused_and_land_on_vin(db):
+    jid = session.start(db, "a portable lamp", user="demo")["jobId"]
+    assert session.submit(db, jid, "goal_spec", BATT_SPEC)["passed"]
+    assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
+    r = session.submit(db, jid, "electrical_bench", battery_feed(fused=False))
+    assert r["accepted"] and not r["passed"] and "PTC fuse" in r["output"]
+    r = session.submit(db, jid, "electrical_bench", battery_feed(), lesson="every pack + lead runs through its fuse")
+    assert r["passed"], r["output"]
+    by_id = {c["id"]: c for c in r["checks"]}
+    assert by_id["power_protection"]["ok"]
+
+
+def test_six_volt_pack_on_the_5v_pin_is_refused(db):
+    jid = session.start(db, "a portable lamp", user="demo")["jobId"]
+    assert session.submit(db, jid, "goal_spec", BATT_SPEC)["passed"]
+    assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
+    r = session.submit(db, jid, "electrical_bench", battery_feed(dest="U1.5V"))
+    assert r["accepted"] and not r["passed"] and "feed VIN instead" in r["output"]

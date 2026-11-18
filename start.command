@@ -18,8 +18,9 @@ if [ ! -f .venv/.installed ] || [ requirements.txt -nt .venv/.installed ]; then
 fi
 # No database setup needed: Gadget Forge runs its own local MongoDB (first start downloads it once).
 # To use Atlas instead, put a MONGODB_URI line in .env.
-if lsof -ti :8000 >/dev/null 2>&1; then
-  echo "Gadget Forge is already running (started by Claude). Opening the viewer."; open http://localhost:8000; exit 0
+GFP="${GF_PORT:-7610}"
+if lsof -ti :"$GFP" >/dev/null 2>&1; then
+  echo "Gadget Forge is already running (started by Claude). Opening the viewer."; open "http://localhost:$GFP"; exit 0
 fi
 python -m gadgetforge
 read -r -p "Gadget Forge stopped. Press Return to close."

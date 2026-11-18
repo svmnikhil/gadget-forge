@@ -15,3 +15,8 @@ Think like the engineer who will later review the finished design against this d
   The gate refuses an illumination intent with no lumen number: without one, a 13 mA indicator LED
   "passes" as a desk light. The same thinking applies to sound (how loud), motion (how fast) and
   any other primary output: quantify what "does its job" means.
+- Power is battery-first. Gadgets are portable by default: the primary power path is a battery
+  pack from the bench (AA/AAA holder into VIN, or the sealed 5 V Li-ion pack), with the USB cable
+  as the stated alternative. Only a sustained heavy load the packs cannot carry (a lamp running
+  hours every day, a heater, a charger) justifies wall power as primary - and then say so in a
+  constraint. State the expected runtime in hours as a requirement when a battery is primary.

@@ -77,6 +77,9 @@ def solve(lin, nonlin, states, ground):
         if kind == "LED" and st == "on":
             mid = f"_led_{ref}"
             els += [("V", a[0], mid, a[2], f"led:{ref}"), ("R", mid, a[1], a[3] if len(a) > 3 else 2.0)]
+        elif kind == "DIODE" and st == "on":
+            mid = f"_dio_{ref}"
+            els += [("V", a[0], mid, a[2], f"dio:{ref}"), ("R", mid, a[1], 0.05)]
         elif kind == "NPN" and st != "off":
             c, b, e, beta = a
             els.append(("V", b, e, 0.7, f"be:{ref}"))
@@ -126,6 +129,9 @@ def consistent(nonlin, states, V, I):
         if kind == "LED":
             if st == "on" and I[f"led:{ref}"] < -1e-9: return False
             if st == "off" and V[a[0]] - V[a[1]] > a[2] + 1e-6: return False
+        elif kind == "DIODE":
+            if st == "on" and I[f"dio:{ref}"] < -1e-9: return False
+            if st == "off" and V[a[0]] - V[a[1]] > a[2] + 1e-6: return False
         elif kind == "NPN":
             c, b, e, beta = a
             if st == "off":
@@ -151,7 +157,7 @@ def led_currents(nets, comps, catalogue, scenario):
             ground = g
     if ground is None:
         return {}, unsupported, "no power source in the circuit"
-    options = [{"LED": ("on", "off"), "NPN": ("off", "sat", "active"), "NMOS": ("on", "off")}[nl[0]] for nl in nonlin]
+    options = [{"LED": ("on", "off"), "DIODE": ("on", "off"), "NPN": ("off", "sat", "active"), "NMOS": ("on", "off")}[nl[0]] for nl in nonlin]
     for states in itertools.product(*options):
         sol = solve(lin, nonlin, states, ground)
         if sol and consistent(nonlin, states, *sol):

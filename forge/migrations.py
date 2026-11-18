@@ -62,9 +62,21 @@ def _v2_reviews_shadow(db):
     db.command("collMod", "actions", validator=ACTIONS_V2)
 
 
+def _v3_cancelled_status(db):
+    """session.cancel writes 'cancelled'; the v1 validator only allowed 'cancel', so the real
+    mongod rejected every cancel with a validation error (mongomock ignores validators, which is
+    why the tests never caught it). Widen the enum; both spellings stay legal for old docs."""
+    import copy as _copy
+    v = _copy.deepcopy(VALIDATORS["jobs"])
+    v["$jsonSchema"]["properties"]["status"]["enum"] = [
+        "queued", "running", "awaiting_merge", "merge_approved", "merging",
+        "done", "failed", "cancel", "cancelled"]
+    db.command("collMod", "jobs", validator=v)
+
+
 MIGRATIONS = [
     (1, "collections, validators and indexes", _v1_collections_validators_indexes),
-    (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),
+    (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),    (3, "jobs status enum includes cancelled", _v3_cancelled_status),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

@@ -265,9 +265,11 @@ def _elements(conn, catalogue, board, level, pressed, knob, light):
         names = list(p["pins"])
         a, b = nd(f"{ref}.{names[0]}"), nd(f"{ref}.{names[-1]}")
         if t == "resistor":
-            ohms = max(sim.parse_value(p.get("value"), 0.0), 0.01)
+            ohms = s.get("fixed_ohms") or max(sim.parse_value(p.get("value"), 0.0), 0.01)
             lin.append(("R", a, b, ohms))
             rlist.append((ref, a, b, ohms))
+        elif t == "diode":
+            nonlin.append(("DIODE", ref, nd(f"{ref}.A"), nd(f"{ref}.K"), s.get("vf", 0.35)))
         elif t == "load":
             lin.append(("R", a, b, s["ohms"]))
         elif t == "ldr":
@@ -283,6 +285,9 @@ def _elements(conn, catalogue, board, level, pressed, knob, light):
             leds.append(ref)
         elif t == "nmos":
             nonlin.append(("NMOS", ref, nd(f"{ref}.D"), nd(f"{ref}.G"), nd(f"{ref}.S"), s.get("vth", 2.0)))
+        elif t == "battery":
+            drv = f"_bat_{ref}"
+            lin += [("V", drv, nd(f"{ref}.-"), s.get("v", 6.0), f"psu:{ref}"), ("R", drv, nd(f"{ref}.+"), s.get("r_int", 0.5))]
         elif t == "psu5":
             # external 5 V feed with its own current budget; small series R so load current flows from it,
             # not from the board's rail, when it powers a heavy branch directly
@@ -466,6 +471,61 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
                 led_probs.append(f"{r} would run at {v:.0f} mA (max {mx} mA): add or increase its series resistor")
             elif v < 0.5:
                 led_probs.append(f"{r} never lights in any state ({v:.2f} mA): check its direction and what drives it")
+        # power protection and supply-voltage routing (batteries and feeds are big current sources)
+        prot_probs = []
+        net_of = lambda pin: next((n for n in design["nets"] if pin in n["pins"]), None)
+        ref_part = lambda pin: part_by_ref.get(pin.split(".")[0])
+        srcs = [p for p in design["parts"] if (catalogue[p["partId"]].get("sim") or {}).get("type") in ("battery", "psu5")]
+        for sp in srcs:
+            st = (catalogue[sp["partId"]]["sim"])
+            plus = f"{sp['ref']}.+"
+            net = net_of(plus)
+            others = [x for x in (net["pins"] if net else []) if x != plus]
+            fuses = [x for x in others if (ref_part(x) and catalogue[ref_part(x)["partId"]].get("category") == "protection"
+                                           and catalogue[ref_part(x)["partId"]]["sim"].get("fixed_ohms"))]
+            if not others or len(fuses) != len(others):
+                prot_probs.append(f"{sp['ref']}'s + lead must go through a PTC fuse before anything else "
+                                  f"(it can source {st.get('max_mA', 2000)} mA into a fault)")
+                reach = set()
+            else:
+                # walk through series protection parts to what the source actually feeds
+                seen, frontier, reach = {net["name"]}, list(fuses), set()
+                while frontier:
+                    pin = frontier.pop()
+                    pr = ref_part(pin)
+                    other_pin = next((f"{pr['ref']}.{nm}" for pins in [catalogue[pr["partId"]]["pins"]]
+                                      for nm in [x["name"] for x in pins] if f"{pr['ref']}.{nm}" != pin), None)
+                    n2 = net_of(other_pin)
+                    if not n2 or n2["name"] in seen:
+                        continue
+                    seen.add(n2["name"])
+                    for x in n2["pins"]:
+                        if x == other_pin: continue
+                        xp = ref_part(x)
+                        if x.startswith("U1."):
+                            reach.add(x)
+                        elif xp and catalogue[xp["partId"]].get("category") == "protection":
+                            frontier.append(x)
+                        else:
+                            reach.add(x)
+                fh = sim.parse_value(next((p.get("value") for p in design["parts"] if p["ref"] == fuses[0].split(".")[0]), None), 0.0)
+                draw = psu_max.get(sp["ref"], 0.0)
+                if fh and draw and fh * 1000 < draw * 1.05:
+                    prot_probs.append(f"{sp['ref']}'s fuse holds {fh} A but the branch draws {draw:.0f} mA: it would trip in normal use")
+                if fh and fh * 1000 > st.get("max_mA", 2000):
+                    prot_probs.append(f"{sp['ref']}'s fuse ({fh} A hold) exceeds what the source can deliver: it would never trip")
+            v = st.get("v", 5.0)
+            if "U1.VIN" in reach:
+                lo, hi = lim.get("vin_v", [6, 12])
+                if not (lo <= v <= hi):
+                    prot_probs.append(f"{sp['ref']} puts {v} V on VIN (the regulator wants {lo}-{hi} V)")
+            if "U1.5V" in reach:
+                lo, hi = lim.get("pin5v_v", [4.75, 5.25])
+                if not (lo <= v <= hi):
+                    prot_probs.append(f"{sp['ref']} puts {v} V on the 5 V pin (unregulated input must stay {lo}-{hi} V): feed VIN instead")
+        if srcs:
+            add("power_protection", "Every supply is fused and lands on a pin that can take its voltage", prot_probs,
+                "; ".join(f"{p['ref']} fused" for p in srcs) if not prot_probs else "")
         add("leds", "Every LED is current-limited and can light", led_probs,
             ", ".join(f"{r} {v:.1f} mA" for r, v in leds_max.items()) or "no LEDs")
         if thresholds.get("min_lumens"):

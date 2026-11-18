@@ -54,6 +54,25 @@ def get_job(job_id: str):
     return _j({"job": job, "actions": actions})
 
 
+from fastapi.responses import JSONResponse
+
+
+@app.middleware("http")
+async def _no_stale_ui(request, call_next):
+    # stale cached JS/CSS made "fixed" UI bugs reappear; the viewer is local, caching buys nothing
+    resp = await call_next(request)
+    if request.url.path.endswith((".js", ".css", ".html")) or request.url.path in ("/", ""):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+
+@app.exception_handler(Exception)
+async def _unhandled(request, exc):
+    # the viewer shows this text in a toast; a silent 500 looks like a dead button
+    return JSONResponse(status_code=500, content={"error": f"{type(exc).__name__}: {exc}"})
+
+
 @app.post("/jobs/{job_id}/cancel")
 def cancel(job_id: str):
     return session.cancel(db(), job_id)
@@ -271,6 +290,33 @@ def bench_save(body: BenchSettings):
     db().settings.update_one({"_id": body.user}, {"$set": {"printerId": body.printerId, "boardId": body.boardId,
                                                           "breadboardId": body.breadboardId}}, upsert=True)
     return _bench_view(body.user)
+
+
+DEFAULT_VENDORS = [
+    {"name": "Universal Solder (CANADUINO)", "url": "https://www.universal-solder.ca/", "country": "CA"},
+    {"name": "Canada Robotix", "url": "https://canadarobotix.com/", "country": "CA"},
+    {"name": "PCBoard.ca", "url": "https://www.pcboard.ca/", "country": "CA"},
+    {"name": "Digi-Key Canada", "url": "https://www.digikey.ca/", "country": "CA storefront"},
+]
+
+
+@app.get("/vendors")
+def vendors(user: str = "demo"):
+    saved = db().settings.find_one({"_id": user}) or {}
+    return {"vendors": saved.get("vendors") or DEFAULT_VENDORS, "default": not saved.get("vendors")}
+
+
+class VendorList(BaseModel):
+    user: str = "demo"
+    vendors: list[dict]
+
+
+@app.put("/vendors")
+def vendors_save(body: VendorList):
+    vs = [{"name": str(v.get("name", "")).strip()[:80], "url": str(v.get("url", "")).strip()[:200],
+           "country": str(v.get("country", "")).strip()[:40]} for v in body.vendors if str(v.get("name", "")).strip()]
+    db().settings.update_one({"_id": body.user}, {"$set": {"vendors": vs}}, upsert=True)
+    return {"vendors": vs}
 
 
 @app.get("/library/trays/{name}")

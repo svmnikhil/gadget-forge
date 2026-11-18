@@ -60,15 +60,23 @@ function partMesh(p) {
 
 
 function frameScene(cam, ctl, obj, dir, pad = 1.12) {
+  // place the camera on `dir` so every corner of the object's box fits the frustum at any aspect
   const bb = new THREE.Box3().setFromObject(obj);
   if (bb.isEmpty()) return;
-  const sph = bb.getBoundingSphere(new THREE.Sphere());
-  const v = THREE.MathUtils.degToRad(cam.fov / 2);
-  const h = Math.atan(Math.tan(v) * Math.max(cam.aspect || 1, .3));
-  const dist = (sph.radius * pad) / Math.sin(Math.min(v, h));
+  const c = bb.getCenter(new THREE.Vector3());
   const d = new THREE.Vector3(...dir).normalize();
-  cam.position.copy(sph.center).addScaledVector(d, dist);
-  ctl.target.copy(sph.center); ctl.update();
+  const vt = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+  const ht = vt * Math.max(cam.aspect || 1, .3);
+  const up = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3().crossVectors(d, up).normalize();
+  const upv = new THREE.Vector3().crossVectors(right, d).normalize();
+  let need = 1;
+  for (const xi of [bb.min.x, bb.max.x]) for (const yi of [bb.min.y, bb.max.y]) for (const zi of [bb.min.z, bb.max.z]) {
+    const p = new THREE.Vector3(xi, yi, zi).sub(c);
+    const depth = p.dot(d), w = Math.abs(p.dot(right)), h = Math.abs(p.dot(upv));
+    need = Math.max(need, depth + w / ht, depth + h / vt);
+  }
+  cam.position.copy(c).addScaledVector(d, need * pad);
+  ctl.target.copy(c); ctl.update();
 }
 
 export function mountAssembly(el, data, onSelect) {
@@ -119,11 +127,40 @@ export function mountAssembly(el, data, onSelect) {
   });
 
   const ctl = new OrbitControls(cam, ren.domElement); ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI / 2.05;
+  const HOME = [-.1, .72, .9];
   let touched = false; ctl.addEventListener('start', () => { touched = true; });
+  const home = () => { touched = false; frameScene(cam, ctl, root, HOME); };
   const fit = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
-    if (!touched) frameScene(cam, ctl, scene, [-.1, .72, .9]); };
+    if (!touched) frameScene(cam, ctl, root, HOME); };
   new ResizeObserver(fit).observe(el); fit();
-  let alive = true; (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); })();
+  ren.domElement.addEventListener('dblclick', home);
+
+  // pin markers: a small constant-screen-size label at every part pin's breadboard hole
+  const markers = [];
+  for (const p of conn.parts) for (const [pname, holes] of Object.entries(p.pins)) for (const hgroup of [holes]) {
+    const [mx, mz] = holeXY(Array.isArray(hgroup) ? hgroup[0] : hgroup);
+    const text = `${p.ref}.${pname}`;
+    const cnv = document.createElement('canvas'); cnv.width = 128; cnv.height = 40;
+    const g2 = cnv.getContext('2d'); g2.font = '600 24px system-ui'; const tw = g2.measureText(text).width + 14;
+    g2.fillStyle = 'rgba(22,33,31,.82)'; g2.beginPath(); g2.roundRect((128 - tw) / 2, 2, tw, 32, 8); g2.fill();
+    g2.fillStyle = '#fff'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(text, 64, 19);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(cnv), depthTest: false, transparent: true}));
+    sp.center.set(.5, -.35); sp.position.set(mx, BB_H + 1.2, mz); sp.renderOrder = 5;
+    root.add(sp); markers.push(sp);
+  }
+
+  // overlay menu: hide wires, go home
+  const menu = document.createElement('div'); menu.className = 'vizmenu';
+  menu.innerHTML = `<label><input type="checkbox" id="vz-wires" checked> Wires</label><label><input type="checkbox" id="vz-pins" checked> Pin labels</label><button class="btn ghost sm" id="vz-home">Home</button>`;
+  el.appendChild(menu);
+  menu.querySelector('#vz-wires').onchange = e => { for (const w of wireMeshes) w.visible = e.target.checked; };
+  menu.querySelector('#vz-pins').onchange = e => { for (const m of markers) m.visible = e.target.checked; };
+  menu.querySelector('#vz-home').onclick = home;
+
+  let alive = true; (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update();
+    const k = .013;                       // constant on-screen size whatever the zoom
+    for (const m of markers) { const d2 = cam.position.distanceTo(m.position); m.scale.set(d2 * k * 3.2, d2 * k, 1); }
+    ren.render(scene, cam); })();
 
   // selection
   const netOf = pin => conn.nets.find(nt => nt.pins.includes(pin));
@@ -191,6 +228,7 @@ export function mountCoverScene(el, trayUrl, coverUrl) {
     coverMesh.position.z = lift; root.add(coverMesh);
     frameScene(cam, ctl, root, [-.4, .75, 1.0]);
   });
+  ren.domElement.addEventListener('dblclick', () => frameScene(cam, ctl, root, [-.4, .75, 1.0]));
   (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update();
     if (coverMesh) { const t = open ? lift : 0; coverMesh.position.z += (t - coverMesh.position.z) * .12; }
     ren.render(scene, cam); })();

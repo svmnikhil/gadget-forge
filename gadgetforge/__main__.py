@@ -10,7 +10,7 @@ import forge
 
 forge.require_config()
 forge.connect()                                   # local database up and migrated before serving
-port = int(os.environ.get("PORT", "8000"))
+port = int(os.environ.get("GF_PORT", os.environ.get("PORT", "7610")))
 print(f"Gadget Forge viewer: http://localhost:{port}")
 if os.environ.get("GF_NO_BROWSER") != "1":
     threading.Timer(1.5, lambda: webbrowser.open(f"http://localhost:{port}")).start()

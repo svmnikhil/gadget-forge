@@ -38,3 +38,12 @@ Vf of 3.4-3.6 V (not a convenient 3.1) changes its ballast resistor; the MOSFET'
 spread (1.0-2.0 V) is why a gate pull-down is required at boot. If a constraint makes the original
 circuit wrong, rectify the circuit - never bend the numbers. The gate refuses any part with no
 recorded source of truth.
+
+## Power sources and protection
+
+Battery-first: pick the pack from the catalogue (6 V or 9 V holders feed VIN, never the 5 V pin;
+the sealed Li-ion pack's regulated 5 V may feed the 5 V pin or a heavy branch). Every battery or
+supply + lead goes through a PTC fuse sized at >= 1.3x the branch's worst-case draw and under the
+source's short-circuit capability - a big source into a fault is a fire, and the gate checks the
+fuse is there and sized sanely. A battery pack also deserves the series Schottky (reverse-polarity
+guard, 0.35 V). Work the runtime: capacity_mah / draw_mA, derated ~20%, against the spec's hours.

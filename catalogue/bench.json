@@ -970,5 +970,438 @@
     "design_note": "output quality depends on the wall adapter; share ground with the dev board or gate drive is unreferenced"
    }
   }
+ },
+ {
+  "partId": "bh-4aa",
+  "name": "Battery holder 4xAA (6 V, JST/bare leads)",
+  "category": "power",
+  "v1Allowed": true,
+  "unitCost1": 1.5,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "+",
+    "role": "red lead",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "-",
+    "role": "black lead",
+    "at": [
+     [
+      2,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "battery",
+   "v": 6.0,
+   "r_int": 0.6,
+   "capacity_mah": 2400,
+   "max_mA": 1500
+  },
+  "shape3d": {
+   "type": "box",
+   "colour": "#2b2f33"
+  },
+  "mech": {
+   "bbox": [
+    63,
+    58,
+    17
+   ]
+  },
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "Canada Robotix",
+    "country": "CA (Markham, ON)",
+    "url": "https://canadarobotix.com/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/bh-4aa.html",
+   "key_constraints": {
+    "v_nominal": "6.0 V fresh alkaline (6.4 down to ~4.4 over discharge)",
+    "capacity_mah": "~2000-2700 alkaline AA",
+    "r_int_ohm": "~0.15 per cell, rising with age",
+    "short_circuit_a": "several amps",
+    "design_note": "feeds VIN (regulator input) - never the 5 V pin directly; a shorted downstream fault draws amps, so the + lead needs a series fuse"
+   }
+  },
+  "verified": false,
+  "source": "typical part; check the datasheet of the one you buy",
+  "note": "primary power path for portable gadgets; 6 V into VIN. The + lead must run through a PTC fuse."
+ },
+ {
+  "partId": "bh-6aa",
+  "name": "Battery holder 6xAA (9 V, bare leads)",
+  "category": "power",
+  "v1Allowed": true,
+  "unitCost1": 2.0,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "+",
+    "role": "red lead",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "-",
+    "role": "black lead",
+    "at": [
+     [
+      2,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "battery",
+   "v": 9.0,
+   "r_int": 0.9,
+   "capacity_mah": 2400,
+   "max_mA": 1500
+  },
+  "shape3d": {
+   "type": "box",
+   "colour": "#2b2f33"
+  },
+  "mech": {
+   "bbox": [
+    63,
+    86,
+    17
+   ]
+  },
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "Canada Robotix",
+    "country": "CA (Markham, ON)",
+    "url": "https://canadarobotix.com/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/bh-6aa.html",
+   "key_constraints": {
+    "v_nominal": "9.0 V fresh (9.6 down to ~6.6)",
+    "capacity_mah": "~2000-2700 alkaline AA",
+    "design_note": "comfortable VIN voltage for the Nano's regulator; same fuse rule as every battery pack"
+   }
+  },
+  "verified": false,
+  "source": "typical part; check the datasheet of the one you buy",
+  "note": "9 V into VIN with regulator headroom; + lead through a PTC fuse."
+ },
+ {
+  "partId": "bh-4aaa",
+  "name": "Battery holder 4xAAA (6 V, bare leads)",
+  "category": "power",
+  "v1Allowed": true,
+  "unitCost1": 1.5,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "+",
+    "role": "red lead",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "-",
+    "role": "black lead",
+    "at": [
+     [
+      2,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "battery",
+   "v": 6.0,
+   "r_int": 1.0,
+   "capacity_mah": 1000,
+   "max_mA": 800
+  },
+  "shape3d": {
+   "type": "box",
+   "colour": "#2b2f33"
+  },
+  "mech": {
+   "bbox": [
+    53,
+    48,
+    14
+   ]
+  },
+  "sources": [
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   },
+   {
+    "vendor": "Canada Robotix",
+    "country": "CA (Markham, ON)",
+    "url": "https://canadarobotix.com/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.universal-solder.ca/",
+   "file": "catalogue/datasheets/bh-4aaa.html",
+   "key_constraints": {
+    "v_nominal": "6.0 V fresh",
+    "capacity_mah": "~850-1200 alkaline AAA",
+    "design_note": "smaller and lighter than AA at under half the runtime; same VIN and fuse rules"
+   }
+  },
+  "verified": false,
+  "source": "typical part; check the datasheet of the one you buy",
+  "note": "compact 6 V pack; + lead through a PTC fuse."
+ },
+ {
+  "partId": "battery-liion-5v",
+  "name": "Sealed Li-ion pack with 5 V USB output (power-bank cell)",
+  "category": "power",
+  "v1Allowed": true,
+  "unitCost1": 12.0,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "+",
+    "role": "5 V lead (USB breakout red)",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "-",
+    "role": "ground lead (black)",
+    "at": [
+     [
+      2,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "battery",
+   "v": 5.0,
+   "r_int": 0.1,
+   "capacity_mah": 5000,
+   "max_mA": 2000
+  },
+  "shape3d": {
+   "type": "box",
+   "colour": "#394b59"
+  },
+  "mech": {
+   "bbox": [
+    95,
+    45,
+    25
+   ]
+  },
+  "sources": [
+   {
+    "vendor": "Canada Robotix",
+    "country": "CA (Markham, ON)",
+    "url": "https://canadarobotix.com/"
+   },
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://canadarobotix.com/",
+   "file": "catalogue/datasheets/battery-liion-5v.html",
+   "key_constraints": {
+    "v_out": "5.0 V regulated by the pack's own boost converter",
+    "capacity_mah": "2500-10000 at 3.7 V internal (derate ~30% at 5 V)",
+    "design_note": "rechargeable, protected pack: its BMS limits current, but the bench rule still puts a fuse in the + lead; feeds the 5 V pin or a heavy branch directly"
+   }
+  },
+  "verified": false,
+  "source": "typical part; check the datasheet of the one you buy",
+  "note": "the rechargeable sealed-pack option; 5 V regulated out, charges over its own USB."
+ },
+ {
+  "partId": "ptc-fuse",
+  "name": "PTC resettable fuse (radial)",
+  "category": "protection",
+  "v1Allowed": true,
+  "unitCost1": 0.4,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "1",
+    "role": "either end",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "2",
+    "role": "either end",
+    "at": [
+     [
+      2,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "resistor",
+   "fixed_ohms": 0.15,
+   "max_w": 1
+  },
+  "needsValue": true,
+  "shape3d": {
+   "type": "axial",
+   "colour": "#f2c744"
+  },
+  "mech": {
+   "bbox": [
+    8,
+    4,
+    11
+   ]
+  },
+  "sources": [
+   {
+    "vendor": "Digi-Key Canada",
+    "country": "CA storefront (ships from US)",
+    "url": "https://www.digikey.ca/"
+   },
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.digikey.ca/en/products/filter/ptc-resettable-fuses/150",
+   "file": "catalogue/datasheets/ptc-fuse.html",
+   "key_constraints": {
+    "hold_a": "state as the value, e.g. '0.5' or '1.1' (hold current)",
+    "trip": "~2x hold",
+    "r_ohm": "~0.1-0.3 when cold",
+    "design_note": "goes in series with every battery or supply + lead; pick hold >= 1.3x the branch's worst-case draw and well under the source's short-circuit current"
+   }
+  },
+  "verified": false,
+  "source": "typical part; check the datasheet of the one you buy",
+  "note": "resettable overcurrent protection; state its hold current in amps as the value, e.g. '0.5'"
+ },
+ {
+  "partId": "diode-1n5817",
+  "name": "Schottky diode 1N5817 (reverse-polarity guard)",
+  "category": "protection",
+  "v1Allowed": true,
+  "unitCost1": 0.3,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "A",
+    "role": "anode (toward the battery +)",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "K",
+    "role": "cathode (banded end, toward the load)",
+    "at": [
+     [
+      2,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "diode",
+   "vf": 0.35,
+   "max_mA": 1000
+  },
+  "shape3d": {
+   "type": "axial",
+   "colour": "#1d1d1d"
+  },
+  "mech": {
+   "bbox": [
+    5.3,
+    4,
+    8
+   ]
+  },
+  "sources": [
+   {
+    "vendor": "Digi-Key Canada",
+    "country": "CA storefront (ships from US)",
+    "url": "https://www.digikey.ca/"
+   },
+   {
+    "vendor": "Universal Solder (CANADUINO)",
+    "country": "CA (Windsor, ON)",
+    "url": "https://www.universal-solder.ca/"
+   }
+  ],
+  "datasheet": {
+   "url": "https://www.digikey.ca/en/products/filter/diodes-rectifiers-single/280",
+   "file": "catalogue/datasheets/diode-1n5817.pdf",
+   "key_constraints": {
+    "vf_v": "0.32-0.45 at 0.1-1 A",
+    "if_a": 1.0,
+    "vr_v": 20,
+    "design_note": "in series after the fuse on a battery + lead: a reversed pack then just doesn't conduct; costs ~0.35 V of headroom"
+   }
+  },
+  "verified": false,
+  "source": "typical part; check the datasheet of the one you buy",
+  "note": "series reverse-polarity protection for battery packs; band toward the load"
  }
 ]

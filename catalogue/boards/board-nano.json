@@ -12,7 +12,15 @@
   "gpio_abs_max_mA": 40,
   "total_gpio_mA": 200,
   "rail_5V_mA_usb": 400,
-  "rail_3V3_mA": 50
+  "rail_3V3_mA": 50,
+  "vin_v": [
+   6,
+   12
+  ],
+  "pin5v_v": [
+   4.75,
+   5.25
+  ]
  },
  "mount": "breadboard",
  "mech": {

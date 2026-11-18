@@ -19,10 +19,16 @@ import urllib.request
 from pathlib import Path
 
 MONGOD_VERSION = "8.0.38"      # pinned; bumping it is a deliberate change (see migrations.py)
-PORT = int(os.environ.get("GF_DB_PORT", "27817"))   # our own port, clear of any existing mongod on 27017
+ROOT = Path(__file__).resolve().parent.parent
+_PIN = ROOT / "data" / "PORT"
+# default moved off 27817; an existing data dir keeps the port its replica set was initiated
+# with (the recorded rs config names 127.0.0.1:<port>), so old installs are never stranded.
+# A data dir from before the pin file existed is a 27817-era install.
+PORT = (int(_PIN.read_text().strip()) if _PIN.exists()
+        else 27817 if (ROOT / "data" / "db").exists()
+        else int(os.environ.get("GF_DB_PORT", "27610")))
 REPLSET = "gf"
 URI = f"mongodb://127.0.0.1:{PORT}/?directConnection=true"
-ROOT = Path(__file__).resolve().parent.parent
 
 
 def is_local(uri):
@@ -88,6 +94,8 @@ def ensure_running():
         exe = ensure_binary()
         data, logs = ROOT / "data" / "db", ROOT / "data"
         data.mkdir(parents=True, exist_ok=True)
+        if not _PIN.exists():
+            _PIN.write_text(str(PORT))  # the replica set is initiated with this host:port; pin it
         for stale in [data / "mongod.lock"]:
             if stale.exists() and not _ping(MongoClient, 0.5):
                 stale.unlink()                       # a previous unclean shutdown; mongod recovers from the journal

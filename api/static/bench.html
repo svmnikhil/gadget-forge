@@ -32,6 +32,11 @@
     <div class="row"><button class="btn go2" id="save">Save</button><span id="saved"></span></div>
   </div>
   <div class="advice" id="advice" hidden></div>
+  <h2>Part vendors</h2>
+  <p class="dim">Where Gadget Forge points you for parts and datasheets. Edit to match where you actually buy.</p>
+  <div class="vendors" id="vendors"></div>
+  <div class="row" style="margin:8px 0 26px"><button class="btn ghost sm" id="vaddbtn" onclick="vAdd()">Add a vendor</button><button class="btn go2 sm" id="vsavebtn" onclick="vSave()">Save vendors</button><span class="dim" id="vmsg"></span></div>
+
   <h2>Tray library</h2>
   <p class="sub">Reusable printed pieces that slide together with dovetails, hang on a wall and carry a hinge for an enclosure cover. Print them once and reuse them for every idea.</p>
   <div class="std" id="std"></div>
@@ -58,6 +63,12 @@ function viewer(el,url){
   (function loop(){requestAnimationFrame(loop);ctl.update();r.render(scene,cam)})();
 }
 function opts(sel,items,val,none){sel.innerHTML=(none?`<option value="">${none}</option>`:'')+items.map(i=>`<option value="${esc(i.id)}" ${i.id===val?'selected':''}>${esc(i.name)}</option>`).join('')}
+let V=[];
+function vRow(v,i){return `<div class="vrow"><input value="${esc(v.name||'')}" placeholder="Name" oninput="V[${i}].name=this.value"><input value="${esc(v.url||'')}" placeholder="https://..." oninput="V[${i}].url=this.value"><input value="${esc(v.country||'')}" placeholder="Country" oninput="V[${i}].country=this.value"><button class="btn ghost sm" onclick="V.splice(${i},1);vPaint()">x</button></div>`}
+function vPaint(){document.getElementById('vendors').innerHTML=V.map(vRow).join('')}
+window.vAdd=()=>{V.push({name:'',url:'',country:''});vPaint()};
+window.vSave=async()=>{const r=await fetch('/vendors',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user:'demo',vendors:V})});const d=await r.json();V=d.vendors;vPaint();document.getElementById('vmsg').textContent=r.ok?'Saved.':'Save failed.';setTimeout(()=>document.getElementById('vmsg').textContent='',3000)};
+fetch('/vendors?user=demo').then(r=>r.json()).then(d=>{V=d.vendors;vPaint()});
 function render(d){
   opts($('board'),d.boards.map(b=>({id:b.partId,name:b.name})),d.settings.boardId,'Choose your board');
   opts($('bb'),d.breadboards.map(b=>({id:b.partId,name:b.name})),d.settings.breadboardId,'Choose your breadboard');
