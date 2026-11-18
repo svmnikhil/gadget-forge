@@ -9,6 +9,7 @@ import uvicorn
 import forge
 
 forge.require_config()
+forge.connect()                                   # local database up and migrated before serving
 port = int(os.environ.get("PORT", "8000"))
 print(f"Gadget Forge viewer: http://localhost:{port}")
 if os.environ.get("GF_NO_BROWSER") != "1":

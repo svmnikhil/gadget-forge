@@ -6,4 +6,4 @@ ideas-repo/
 .venv/
 .env.bak
 vendor/
-.loop/
+.loop/\n.mongodb/\ndata/\n

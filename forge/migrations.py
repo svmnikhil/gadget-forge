@@ -1,0 +1,84 @@
+"""The database's shape, versioned with the code, applied on every boot.
+
+A `meta` collection stores the schema version. Each migration is idempotent and ordered; `ensure()`
+applies whatever is pending and records it, so a `git pull` that brings a new collection, validator
+or index updates the database the next time the plugin or viewer starts. This is the single source
+of truth for local MongoDB and Atlas alike (scripts/setup_atlas.py just calls it).
+
+Before anything is applied to a database that already holds data, the collections are exported to
+data/backup-<version>-<time>/ as JSON lines, so no migration can silently eat history.
+"""
+import json
+import sys
+import time
+from pathlib import Path
+
+from bson import json_util
+from pymongo import ASCENDING
+
+ROOT = Path(__file__).resolve().parent.parent
+
+VALIDATORS = {
+    "jobs": {"$jsonSchema": {"bsonType": "object",
+             "required": ["ideaSlug", "prompt", "createdBy", "status", "gates"],
+             "properties": {
+                 "status": {"enum": ["queued", "running", "awaiting_merge", "merge_approved", "merging",
+                                     "done", "failed", "cancel"]},
+                 "gates": {"bsonType": "array", "items": {"bsonType": "object",
+                           "required": ["gateId", "check", "dependsOn", "status"],
+                           "properties": {"status": {"enum": ["pending", "running", "verified", "failed"]}}}}}}},
+    "actions": {"$jsonSchema": {"bsonType": "object",
+                "required": ["jobId", "kind", "label", "status", "attempt", "ts"],
+                "properties": {
+                    "kind": {"enum": ["plan", "write", "tool_call", "gate", "commit"]},
+                    "status": {"enum": ["pending", "sent", "verified", "failed"]}}}},
+}
+
+
+def _v1_collections_validators_indexes(db):
+    existing = db.list_collection_names()
+    for name in ["jobs", "actions", "learnings", "ideas", "settings"]:
+        if name not in existing:
+            db.create_collection(name, validator=VALIDATORS.get(name, {}))
+        elif name in VALIDATORS:
+            db.command("collMod", name, validator=VALIDATORS[name])
+    db.jobs.create_index([("status", ASCENDING), ("leaseUntil", ASCENDING), ("createdAt", ASCENDING)], name="lease_queue")
+    db.actions.create_index([("jobId", ASCENDING), ("gateId", ASCENDING), ("attempt", ASCENDING)], name="job_gate_attempt")
+    db.actions.create_index([("jobId", ASCENDING), ("kind", ASCENDING), ("ts", ASCENDING)], name="job_kind_ts")
+    db.learnings.create_index("ttlAt", expireAfterSeconds=0, name="ttl")
+
+
+MIGRATIONS = [
+    (1, "collections, validators and indexes", _v1_collections_validators_indexes),
+]
+SCHEMA_VERSION = MIGRATIONS[-1][0]
+
+
+def _backup(db, to_version):
+    names = [n for n in db.list_collection_names() if not n.startswith("system.")]
+    if not any(db[n].estimated_document_count() for n in names):
+        return None
+    out = ROOT / "data" / f"backup-v{to_version}-{time.strftime('%Y%m%d-%H%M%S')}"
+    out.mkdir(parents=True, exist_ok=True)
+    for n in names:
+        with open(out / f"{n}.jsonl", "w") as f:
+            for doc in db[n].find():
+                f.write(json.dumps(doc, default=json_util.default) + "\n")
+    return out
+
+
+def ensure(db):
+    """Apply pending migrations in order. Safe to call on every start."""
+    current = (db.meta.find_one({"_id": "schema"}) or {}).get("version", 0)
+    pending = [m for m in MIGRATIONS if m[0] > current]
+    if not pending:
+        return current
+    backup = _backup(db, pending[-1][0]) if current > 0 else None
+    for version, title, fn in pending:
+        print(f"[gadgetforge db] migrating to v{version}: {title}", file=sys.stderr, flush=True)
+        fn(db)
+        db.meta.update_one({"_id": "schema"}, {"$set": {"version": version, "title": title,
+                                                        "appliedAt": time.strftime("%Y-%m-%dT%H:%M:%S")}}, upsert=True)
+    if backup:
+        print(f"[gadgetforge db] pre-migration backup in {backup}", file=sys.stderr, flush=True)
+    return SCHEMA_VERSION

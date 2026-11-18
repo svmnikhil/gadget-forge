@@ -8,7 +8,5 @@ cd "$HOME_DIR" || exit 1
 if [ ! -x .venv/bin/python ]; then
   echo "Gadget Forge is not set up yet. Run $HOME_DIR/start.command once, then restart Claude." >&2; exit 1
 fi
-if [ ! -f .env ]; then
-  echo "Gadget Forge has no .env yet. Run $HOME_DIR/start.command once and fill in MONGODB_URI." >&2; exit 1
-fi
+# No .env needed: the built-in local database is the default; MONGODB_URI in .env opts in to Atlas.
 exec .venv/bin/python -m gadgetforge.mcp_server

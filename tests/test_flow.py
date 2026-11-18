@@ -332,3 +332,32 @@ def test_cover_gate_rejects_an_unknown_part_and_a_tampered_record(env):
 def ledger_id(jid):
     from bson import ObjectId
     return ObjectId(str(jid))
+
+
+def test_local_db_defaults_and_migrations_shape(monkeypatch):
+    import forge
+    from forge import localdb, migrations
+    monkeypatch.delenv("MONGODB_URI", raising=False)
+    assert forge.db_uri() == localdb.URI and localdb.is_local(forge.db_uri())
+    assert not localdb.is_local("mongodb+srv://u:p@cluster.mongodb.net")
+    monkeypatch.setattr(localdb.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(localdb.platform, "machine", lambda: "arm64")
+    assert localdb._tarball() == f"https://fastdl.mongodb.org/osx/mongodb-macos-arm64-{localdb.MONGOD_VERSION}.tgz"
+    versions = [v for v, _, _ in migrations.MIGRATIONS]
+    assert versions == sorted(versions) and migrations.SCHEMA_VERSION == versions[-1]
+
+
+def test_migrations_apply_once_and_record(monkeypatch):
+    from unittest.mock import MagicMock
+    from forge import migrations
+    db = MagicMock()
+    db.meta.find_one.return_value = None
+    db.list_collection_names.return_value = []
+    applied = []
+    monkeypatch.setattr(migrations, "MIGRATIONS", [(1, "t", lambda d: applied.append(1))])
+    monkeypatch.setattr(migrations, "SCHEMA_VERSION", 1)
+    assert migrations.ensure(db) == 1 and applied == [1]
+    db.meta.update_one.assert_called_once()
+    db.meta.find_one.return_value = {"_id": "schema", "version": 1}
+    applied.clear()
+    assert migrations.ensure(db) == 1 and applied == []

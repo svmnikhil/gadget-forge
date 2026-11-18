@@ -134,6 +134,7 @@ def forge_cancel(job_id: str) -> dict:
 
 
 def main():
+    _quiet(db)        # local server up and schema current before the first tool call or page load
     start_viewer()
     mcp.run()
 

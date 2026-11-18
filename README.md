@@ -21,9 +21,13 @@ repository is everything else, and it never calls a model:
 ## Setup
 
 ```
-./start.command          # first run: environment, dependencies, .env (needs MONGODB_URI)
-python -m scripts.setup_atlas   # once per database
+./start.command          # first run: environment and dependencies; the local database sets itself up
 ```
+
+The database is a local MongoDB Community server owned by Gadget Forge (downloaded once into
+`.mongodb/`, data in `data/`, schema migrated on every start by `forge/migrations.py`). A
+`MONGODB_URI` in `.env` switches to Atlas or any MongoDB; `python -m scripts.setup_atlas` applies
+the schema there once.
 
 Install the plugin from `plugin/gadgetforge` in the Claude desktop app, then say
 "Forge a desk light with a push button that toggles an LED". The viewer is at http://localhost:8000.
