@@ -59,6 +59,62 @@ function partMesh(p) {
 }
 
 
+
+function addViewCube(el, cam, ctl, onHome) {
+  // CAD-style orientation cube: tracks the camera, click a face to snap the view
+  const box = document.createElement('div'); box.className = 'viewcube'; el.appendChild(box);
+  const ren = new THREE.WebGLRenderer({antialias: true, alpha: true}); ren.setSize(86, 86); box.appendChild(ren.domElement);
+  const sc = new THREE.Scene(); const c2 = new THREE.PerspectiveCamera(34, 1, .1, 20);
+  sc.add(new THREE.AmbientLight(0xffffff, 1.2));
+  const face = t => { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
+    g.fillStyle = '#eef0ea'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#9aa39e'; g.lineWidth = 5; g.strokeRect(3, 3, 122, 122);
+    g.fillStyle = '#39443f'; g.font = '600 25px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 64, 66);
+    return new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(cv)}); };
+  // material order: +x -x +y -y +z -z
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.55, 1.55),
+    ['RIGHT', 'LEFT', 'TOP', 'BOTTOM', 'FRONT', 'BACK'].map(face));
+  sc.add(cube);
+  const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+  let anim = null;
+  const snapTo = d => {
+    const dist = cam.position.distanceTo(ctl.target);
+    const dir = new THREE.Vector3(...d); if (Math.abs(dir.y) > .99) dir.z = .002; dir.normalize();
+    const from = cam.position.clone(), to = ctl.target.clone().addScaledVector(dir, dist), t0 = performance.now();
+    anim = () => { const k = Math.min((performance.now() - t0) / 320, 1), e = 1 - Math.pow(1 - k, 3);
+      cam.position.lerpVectors(from, to, e); ctl.update(); if (k >= 1) anim = null; };
+  };
+  ren.domElement.addEventListener('click', ev => {
+    const r = ren.domElement.getBoundingClientRect();
+    ptr.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ptr, c2);
+    const hit = ray.intersectObject(cube)[0];
+    if (hit && hit.face) snapTo(dirs[hit.face.materialIndex] || dirs[4]);
+  });
+  // face index from the hit triangle: two triangles per face, in material order
+  ren.domElement.addEventListener('pointerdown', e => e.stopPropagation());
+  return () => { if (anim) anim();
+    const d = new THREE.Vector3().subVectors(cam.position, ctl.target).normalize();
+    c2.position.copy(d).multiplyScalar(4.4); c2.lookAt(0, 0, 0); ren.render(sc, c2); };
+}
+
+function addLayerStack(el, items) {
+  // vertical stack of layer chips under the view cube; filled chip = visible layer
+  const st = document.createElement('div'); st.className = 'layers'; el.appendChild(st);
+  for (const it of items) {
+    const b = document.createElement('button'); b.className = 'layer on'; b.innerHTML = it.icon + `<span>${it.label}</span>`;
+    b.onclick = () => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); it.set(on); };
+    st.appendChild(b);
+  }
+  return st;
+}
+
+const ICONS = {
+  wire: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17c4-9 7 4 10-5 1.6-4.4 4-4 6-3"/><circle cx="4" cy="17" r="1.6" fill="currentColor"/><circle cx="20" cy="9" r="1.6" fill="currentColor"/></svg>',
+  tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12l-8 8-9-9V4h7l10 8z"/><circle cx="7.5" cy="7.5" r="1.4" fill="currentColor"/></svg>',
+  home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>',
+};
+
 function frameScene(cam, ctl, obj, dir, pad = 1.12) {
   // place the camera on `dir` so every corner of the object's box fits the frustum at any aspect
   const bb = new THREE.Box3().setFromObject(obj);
@@ -149,18 +205,20 @@ export function mountAssembly(el, data, onSelect) {
     root.add(sp); markers.push(sp);
   }
 
-  // overlay menu: hide wires, go home
-  const menu = document.createElement('div'); menu.className = 'vizmenu';
-  menu.innerHTML = `<label><input type="checkbox" id="vz-wires" checked> Wires</label><label><input type="checkbox" id="vz-pins" checked> Pin labels</label><button class="btn ghost sm" id="vz-home">Home</button>`;
-  el.appendChild(menu);
-  menu.querySelector('#vz-wires').onchange = e => { for (const w of wireMeshes) w.visible = e.target.checked; };
-  menu.querySelector('#vz-pins').onchange = e => { for (const m of markers) m.visible = e.target.checked; };
-  menu.querySelector('#vz-home').onclick = home;
+  // orientation cube + vertical layer stack, CAD style
+  const hud = document.createElement('div'); hud.className = 'vizhud'; el.appendChild(hud);
+  const cubeTick = addViewCube(hud, cam, ctl, home);
+  addLayerStack(hud, [
+    {label: 'Wires', icon: ICONS.wire, set: on => { for (const w of wireMeshes) w.visible = on; }},
+    {label: 'Pins', icon: ICONS.tag, set: on => { for (const m of markers) m.visible = on; }},
+  ]);
+  const hb = document.createElement('button'); hb.className = 'layer homebtn on'; hb.innerHTML = ICONS.home + '<span>Home</span>';
+  hb.onclick = home; hud.querySelector('.layers').appendChild(hb);
 
   let alive = true; (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update();
     const k = .013;                       // constant on-screen size whatever the zoom
     for (const m of markers) { const d2 = cam.position.distanceTo(m.position); m.scale.set(d2 * k * 3.2, d2 * k, 1); }
-    ren.render(scene, cam); })();
+    cubeTick(); ren.render(scene, cam); })();
 
   // selection
   const netOf = pin => conn.nets.find(nt => nt.pins.includes(pin));
@@ -229,7 +287,9 @@ export function mountCoverScene(el, trayUrl, coverUrl) {
     frameScene(cam, ctl, root, [-.4, .75, 1.0]);
   });
   ren.domElement.addEventListener('dblclick', () => frameScene(cam, ctl, root, [-.4, .75, 1.0]));
-  (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update();
+  const hud = document.createElement('div'); hud.className = 'vizhud'; el.appendChild(hud);
+  const cubeTick = addViewCube(hud, cam, ctl, () => frameScene(cam, ctl, root, [-.4, .75, 1.0]));
+  (function loop() { if (!alive) return; requestAnimationFrame(loop); cubeTick(); ctl.update();
     if (coverMesh) { const t = open ? lift : 0; coverMesh.position.z += (t - coverMesh.position.z) * .12; }
     ren.render(scene, cam); })();
   return {toggle() { open = !open; return open; }, dispose() { alive = false; ren.dispose(); }};
