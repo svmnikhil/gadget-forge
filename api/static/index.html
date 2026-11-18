@@ -28,13 +28,15 @@
     <div id="selinfo" class="selinfo" hidden></div><div id="netchips" class="netchips"></div>
     <div id="viewwire" class="pane doc" hidden></div>
     <div id="viewchk" class="pane doc" hidden></div>
+    <div id="viewpwr" class="pane doc" hidden></div>
+    <div id="viewbring" class="pane doc" hidden></div>
     <div id="viewfw" class="pane doc" hidden></div>
     <div id="viewcov" class="pane cov" hidden><div id="cov3d"></div><div id="covinfo"></div></div>
     <div id="viewbom" class="pane bom" hidden></div>
     <div class="nosim" id="nosim"><div><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><p>Appears when its gate verifies.</p></div></div>
     <div class="readouts" id="readouts"></div>
     <div class="steps"><div class="seg" id="tabs">
-      <button aria-pressed="true" onclick="tab('3d')">Assembly</button><button aria-pressed="false" onclick="tab('wire')">Wiring</button><button aria-pressed="false" onclick="tab('chk')">Checks</button><button aria-pressed="false" onclick="tab('fw')">Firmware</button><button aria-pressed="false" onclick="tab('cov')">Cover</button><button aria-pressed="false" onclick="tab('bom')">Parts</button></div></div>
+      <button aria-pressed="true" onclick="tab('3d')">Assembly</button><button aria-pressed="false" onclick="tab('wire')">Wiring</button><button aria-pressed="false" onclick="tab('chk')">Checks</button><button aria-pressed="false" onclick="tab('pwr')">Power &amp; pins</button><button aria-pressed="false" onclick="tab('bring')">Bring-up</button><button aria-pressed="false" onclick="tab('fw')">Firmware</button><button aria-pressed="false" onclick="tab('cov')">Cover</button><button aria-pressed="false" onclick="tab('bom')">Parts</button></div></div>
   </div>
   <aside class="side">
     <div class="log" id="chat"></div>
@@ -49,7 +51,7 @@ const $=id=>document.getElementById(id), USER='demo';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const GATE={goal_spec:['Goal spec','Testable requirements, interfaces and acceptance before any design'],physics_calcs:['Physics','Calculations pass their tests'],electrical_bench:['Electrical','Dev board wiring passes the pre-power checks'],mechanical_bench:['Mechanical','Hinged cover clears the parts and exposes the controls'],electrical_drc:['Electrical','KiCad rule check, off-the-shelf parts'],
   mechanical_fit:['3D model','Enclosure fits the parts, printable, closed solid'],merge_review:['Merge review','You approve the change onto main']};
-const KEY={'3d':'asm',wire:'asm',chk:'asm',fw:'asm',cov:'cov',bom:'bom'};const TABS=[['3d','view3d'],['wire','viewwire'],['chk','viewchk'],['fw','viewfw'],['cov','viewcov'],['bom','viewbom']];
+const KEY={'3d':'asm',wire:'asm',chk:'asm',pwr:'asm',bring:'asm',fw:'asm',cov:'cov',bom:'bom'};const TABS=[['3d','view3d'],['wire','viewwire'],['chk','viewchk'],['pwr','viewpwr'],['bring','viewbring'],['fw','viewfw'],['cov','viewcov'],['bom','viewbom']];
 let slug=null, open=new Set(), lastHtml='', shown={asm:null,cov:null,bom:null}, curTab='3d';
 const post=async(u,b)=>{const r=await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null});let d={};try{d=await r.json()}catch(e){}
   if(!r.ok||d.error||d.reason)toast(d.error||d.reason||`request failed (${r.status})`);return d};
@@ -115,7 +117,7 @@ async function loadCover(id){try{const d=await (await fetch(`/jobs/${id}/cover?t
     <pre class="printnotes">${esc(d.print_md)}</pre>`;
 }catch(e){console.log('cover load failed',e)}}
 function clearCov(){if(covScene){covScene.dispose();covScene=null}$('cov3d').innerHTML='';$('covinfo').innerHTML=''}
-function clearAsm(){if(asm){asm.dispose();asm=null}for(const k of ['view3d','viewwire','viewchk','viewfw','netchips'])$(k).innerHTML='';$('selinfo').hidden=true}
+function clearAsm(){if(asm){asm.dispose();asm=null}for(const k of ['view3d','viewwire','viewchk','viewpwr','viewbring','viewfw','netchips'])$(k).innerHTML='';$('selinfo').hidden=true}
 window.pickNet=n=>asm&&asm.select(n?{kind:'net',net:n}:null);
 function mdTable(md){let h='',open=false;for(const line of md.split('\n')){
     if(line.startsWith('|')){const c=line.split('|').slice(1,-1).map(x=>x.trim());if(c.every(x=>/^-+$/.test(x)))continue;
@@ -133,7 +135,17 @@ async function loadBench(id){try{const d=await (await fetch(`/jobs/${id}/bench?t
     (C.not_checked&&C.not_checked.length?`<h3>Not checked yet</h3><ul>${C.not_checked.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'')+
     ((d.connections.bringup||[]).length?`<h3>Bring-up on the bench</h3><table><tr><th>Step</th><th>Measure</th><th>Expect</th></tr>${d.connections.bringup.map(b=>`<tr><td>${esc(b.step)}</td><td>${esc(b.measure)}</td><td>${esc(b.expect)}</td></tr>`).join('')}</table>`:'')+
     (d.design.rationale?`<h3>Why this design</h3><p>${esc(d.design.rationale)}</p>`:'')+`</div>`;
-  $('viewfw').innerHTML=`<div class="sheet"><div class="sheethead"><h2>Firmware</h2><span class="dim">Arduino sketch · not compiled yet</span></div><pre class="code">${esc(d.firmware)}</pre></div>`;
+  const fwc=(C.checks||[]).find(c=>c.id==='fw_compile'),fwb=(C.checks||[]).find(c=>c.id==='fw_behaviour');
+  $('viewfw').innerHTML=`<div class="sheet"><div class="sheethead"><h2>Firmware</h2><span class="dim">${fwb&&fwb.ok?'compiled · simulated with contact bounce':fwc&&fwc.ok?'compiled · not simulated':'Arduino sketch · not compiled yet'}</span></div><pre class="code">${esc(d.firmware)}</pre></div>`;
+  const F0=C.facts||{},lim={pin:20,rail:400};
+  $('viewpwr').innerHTML=`<div class="sheet"><h2>Power &amp; pins</h2>
+    <h3>Board pins in use</h3><table><tr><th>Pin</th><th>Mode</th><th>Purpose</th><th class="r">Worst current</th><th class="r">Limit</th></tr>${(d.design.pin_modes||[]).map(p=>{const v=(F0.pin_mA||{})[p.pin];return `<tr><td class="mono">${esc(p.pin)}</td><td class="mono dim">${esc(p.mode)}</td><td>${esc(p.purpose)}</td><td class="r mono">${v!=null?v.toFixed(1)+' mA':'—'}</td><td class="r mono dim">${lim.pin} mA</td></tr>`}).join('')}</table>
+    <h3>Supplies</h3><table><tr><th>Rail</th><th class="r">Worst draw</th><th class="r">Budget</th></tr><tr><td>Board 5 V (USB)</td><td class="r mono">${F0.rail5_mA!=null?F0.rail5_mA+' mA':'—'}</td><td class="r mono dim">${lim.rail} mA</td></tr>${Object.entries(F0.psu_mA||{}).map(([r,v])=>`<tr><td>${esc(r)} (own feed)</td><td class="r mono">${v.toFixed(0)} mA</td><td class="r mono dim">see part</td></tr>`).join('')}</table>
+    ${F0.lumens_est!=null?`<h3>Light</h3><p>Estimated output <b>~${F0.lumens_est} lm</b> at the solved operating point.</p>`:''}
+    <p class="dim">Worst case across every solved state (button pressed or not, knob ends, light and dark).</p></div>`;
+  const M=d.measured||{};window._bringSave=async(i,el)=>{await fetch(`/jobs/${id}/bringup`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({idx:i,value:el.value})});el.classList.add('saved');setTimeout(()=>el.classList.remove('saved'),900)};
+  $('viewbring').innerHTML=`<div class="sheet"><div class="sheethead"><h2>Bring-up</h2><span class="dim">write what the meter reads; it is stored with the job for bench verification</span></div>
+    <table><tr><th>Step</th><th>Measure</th><th>Expect</th><th>Measured</th></tr>${(d.connections.bringup||[]).map((b,i)=>`<tr><td>${esc(b.step)}</td><td>${esc(b.measure)}</td><td>${esc(b.expect)}</td><td><input class="measure" value="${esc((M[i]||{}).value||'')}" placeholder="…" onchange="_bringSave(${i},this)"></td></tr>`).join('')}</table></div>`;
   const F=C.facts||{};$('readouts').innerHTML=[[F.worst_pin_mA,'mA','busiest pin, limit 20'],[F.rail5_mA,'mA','from USB, limit 400'],[d.connections.wires.length,'','jumper wires'],[F.cost_parts!=null?'$'+F.cost_parts.toFixed(2):null,'','parts, board not counted']].filter(r=>r[0]!=null).map(([v,u,l])=>`<div class="ro"><span class="v">${v}<small>${u}</small></span><span class="l"><i></i>${l}</span></div>`).join('');
   tab(curTab)}catch(e){console.log('bench load failed',e)}}
 async function loadBom(id){try{const b=await (await fetch(`/jobs/${id}/bom`)).json();

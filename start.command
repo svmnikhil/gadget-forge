@@ -24,3 +24,10 @@ if lsof -ti :"$GFP" >/dev/null 2>&1; then
 fi
 python -m gadgetforge
 read -r -p "Gadget Forge stopped. Press Return to close."
+
+# firmware toolchain (optional; the gate records honestly when absent)
+if command -v node >/dev/null 2>&1 && [ ! -d sim/node_modules/avr8js ]; then
+  (cd sim && npm install --silent) && echo "avr8js simulator installed"
+fi
+command -v arduino-cli >/dev/null 2>&1 || echo "note: install arduino-cli to compile firmware (brew install arduino-cli; arduino-cli core install arduino:avr)"
+command -v node >/dev/null 2>&1 || echo "note: install node to simulate firmware (brew install node)"

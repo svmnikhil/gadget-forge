@@ -12,3 +12,4 @@ data/
 catalogue/datasheets/
 final-*.png
 shot*.mjs
+sim/node_modules/

@@ -151,3 +151,6 @@ details.gate>summary{list-style:none;display:flex;align-items:center;gap:9px;pad
 .layer.homebtn{background:var(--surface);color:var(--pencil);border-style:dashed}
 .layer.homebtn:active{transform:scale(.96)}
 .readouts{left:auto;right:14px;top:14px;text-align:right}
+
+input.measure{border:1px solid var(--rule);border-radius:7px;padding:5px 8px;font:inherit;font-size:13px;width:110px;background:var(--surface);transition:border-color .3s}
+input.measure.saved{border-color:var(--go,#2e7d60)}

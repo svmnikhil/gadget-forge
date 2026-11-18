@@ -1,6 +1,7 @@
 """FastAPI layer under the Gadget Forge UI. `uvicorn api.app:app --reload`
 The UI owns no data: it creates jobs and reads Atlas."""
 import json
+import time
 import os
 import re
 import signal
@@ -147,7 +148,22 @@ def bench_design(job_id: str):
         out["checks"] = json.loads(_design_file(job_id, "phase-5/checks.json"))
     except HTTPException:
         out["checks"] = None
+    j = db().jobs.find_one({"_id": ObjectId(job_id)}, {"bringup_measured": 1}) or {}
+    out["measured"] = j.get("bringup_measured") or {}
     return out
+
+
+class Measured(BaseModel):
+    idx: int
+    value: str = ""
+
+
+@app.post("/jobs/{job_id}/bringup")
+def bringup_save(job_id: str, body: Measured):
+    """A measured bring-up value from the bench; the future bench_verified gate reads these."""
+    db().jobs.update_one({"_id": ObjectId(job_id)}, {"$set": {f"bringup_measured.{int(body.idx)}":
+                         {"value": body.value.strip()[:80], "ts": time.time()}}})
+    return {"ok": True}
 
 
 @app.get("/jobs/{job_id}/cover.stl")

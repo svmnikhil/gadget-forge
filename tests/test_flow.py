@@ -39,7 +39,13 @@ PHYSICS = {"calcs_py": 'import json\nprint(json.dumps({"led_current_a": 0.008, "
            "assumptions_md": "USB powered desk light.\nResults: led_current_a = 0.008 A\n"}
 
 
-BENCH_FW = "const int LED = 9;\nvoid setup(){ pinMode(LED, OUTPUT); pinMode(2, INPUT_PULLUP); }\nvoid loop(){ digitalWrite(LED, !digitalRead(2)); }\n"
+BENCH_FW = ("const uint8_t LED = 9; const uint8_t BTN = 2; const unsigned long DB = 30;\n"
+            "bool on_ = false; int lastR = HIGH; int stable = HIGH; unsigned long tEdge = 0;\n"
+            "void setup(){ pinMode(LED, OUTPUT); pinMode(BTN, INPUT_PULLUP); digitalWrite(LED, LOW); }\n"
+            "void loop(){ int r = digitalRead(BTN);\n"
+            "  if (r != lastR) { tEdge = millis(); lastR = r; }\n"
+            "  if (millis() - tEdge >= DB && r != stable) { stable = r;\n"
+            "    if (stable == LOW) { on_ = !on_; digitalWrite(LED, on_ ? HIGH : LOW); } } }\n")
 
 
 def bench_design(resistor="220"):
@@ -51,7 +57,7 @@ def bench_design(resistor="220"):
                      {"name": "GND", "pins": ["U1.GND", "D1.K", "SW1.2"], "purpose": "return"},
                      {"name": "BTN", "pins": ["U1.D2", "SW1.1"], "purpose": "button"}],
             "pin_modes": [{"pin": "D9", "mode": "dout", "purpose": "LED"}, {"pin": "D2", "mode": "din_pullup", "purpose": "button"}],
-            "bringup": [], "rationale": "test"}
+            "bringup": [{"step": "power up", "measure": "5V to GND", "expect": "about 5 V"}, {"step": "press once", "measure": "voltage at D9", "expect": "near 5 V, LED lit"}, {"step": "press again", "measure": "voltage at D9", "expect": "near 0 V, LED off"}], "rationale": "test"}
 
 
 COVER = {"clearance_mm": 3.0,

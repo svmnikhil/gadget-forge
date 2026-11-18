@@ -181,14 +181,58 @@ def gate_electrical_bench(design_dir):
         return False, f"design.json is not a valid bench design: {type(e).__name__}: {e}", files
     if not files[3].exists():
         checks.append({"id": "bom", "title": "A parts list exists", "ok": False, "detail": "missing bom.json"})
+
+    # firmware: compile it and run the acceptance scenarios on a simulated ATmega328P (step F).
+    # Missing tools are recorded honestly instead of failing the design.
+    not_checked = []
+    fw_note = ""
+    wiring_ok = not [c for c in checks if not c["ok"]]
+    if wiring_ok:
+        from . import firmware as fwmod
+        behfile = Path(design_dir) / "phase-3" / "behaviour.json"
+        behaviour = json.loads(behfile.read_text()) if behfile.exists() else []
+        btn = next((p["pin"] for p in design.get("pin_modes", []) if p["mode"] == "din_pullup"), None)
+        led = next((p["pin"] for p in design.get("pin_modes", []) if p["mode"] in ("dout", "pwm")), None)
+        if fwmod.compile_hint():
+            not_checked.append(f"firmware not compiled: {fwmod.compile_hint()}")
+            fw_note = "Firmware not compiled or run yet (toolchain not installed)"
+        else:
+            hexf, log = fwmod.compile_sketch(firmware)
+            if hexf is None:
+                checks.append({"id": "fw_compile", "title": "The sketch compiles for the board", "ok": False,
+                               "detail": log[-600:]})
+            else:
+                checks.append({"id": "fw_compile", "title": "The sketch compiles for the board", "ok": True, "detail": log[:200]})
+                if not behaviour or not btn or not led:
+                    not_checked.append("behaviour not simulated: no scenarios or no button/LED pin to drive")
+                    fw_note = "Firmware compiles; behaviour not simulated"
+                elif fwmod.sim_hint():
+                    not_checked.append(f"behaviour not simulated: {fwmod.sim_hint()}")
+                    fw_note = "Firmware compiles; simulator not installed"
+                else:
+                    res, slog = fwmod.simulate(hexf, behaviour, btn, led)
+                    if res is None:
+                        checks.append({"id": "fw_behaviour", "title": "The firmware passes every acceptance scenario on a simulated MCU",
+                                       "ok": False, "detail": f"simulator error: {slog[-400:]}"})
+                    else:
+                        fails = [f"{x['name']}: expected {x['expect']}, got {x['got']}" for x in res["scenarios"] if not x["ok"]]
+                        if not res.get("hold_ok", True):
+                            fails.append("held press: must toggle exactly once (debounce, no flicker)")
+                        detail = (", ".join(fails) + " - the simulated button bounces for 4 ms like a real one; debounce properly") if fails else                                  f"{len(res['scenarios'])} scenarios and the held-press test pass (with 4 ms contact bounce injected)"
+                        checks.append({"id": "fw_behaviour", "title": "The firmware passes every acceptance scenario on a simulated MCU",
+                                       "ok": not fails, "detail": detail})
+                        if res.get("not_simulated"):
+                            not_checked.append(f"scenarios not simulated (sensor/knob stimulus not modelled yet): {', '.join(res['not_simulated'])}")
+                        fw_note = "Firmware compiled and simulated" if not fails else ""
+
     (d / "checks.json").write_text(json.dumps({"checks": checks, "facts": facts,
-                                               "not_checked": ["firmware is not compiled yet", "behaviour scenarios are not run against the firmware yet"]}, indent=1))
+                                               "not_checked": not_checked or ["firmware is not compiled yet"]}, indent=1))
     bad = [c for c in checks if not c["ok"]]
     if bad:
         return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files + [d / "checks.json"]
-    ok = (f"ok: {len(checks)} wiring checks passed on the {board['name']}; {len(conn['wires'])} jumper wires, "
+    ok = (f"ok: {len(checks)} checks passed on the {board['name']}; {len(conn['wires'])} jumper wires, "
           f"{len(conn['parts'])} parts; worst pin {facts.get('worst_pin_mA', 0)} mA, 5 V rail {facts.get('rail5_mA', 0)} mA. "
-          "Firmware not compiled or run yet")
+          f"{fw_note or 'Firmware not compiled or run yet'}")
     return True, ok, files + [d / "checks.json"]
 
 

@@ -24,9 +24,17 @@ PHYSICS = {"calcs_py": 'import json\nprint(json.dumps({"led_current_a": 0.44, "p
            "assumptions_md": "5 V 2 A feed, 3 W module at ~440 mA.\nResults: led_current_a = 0.44 A\n"}
 
 FIRMWARE = """const uint8_t PIN_LAMP = 9; const uint8_t PIN_BTN = 2;
-bool on = false; int last = HIGH;
-void setup() { pinMode(PIN_LAMP, OUTPUT); pinMode(PIN_BTN, INPUT_PULLUP); }
-void loop() { int r = digitalRead(PIN_BTN); if (r != last && r == LOW) { on = !on; digitalWrite(PIN_LAMP, on); } last = r; }
+const unsigned long DEBOUNCE_MS = 30;
+bool lampOn = false; int lastReading = HIGH; int stableLevel = HIGH; unsigned long lastChangeMs = 0;
+void setup() { pinMode(PIN_LAMP, OUTPUT); pinMode(PIN_BTN, INPUT_PULLUP); digitalWrite(PIN_LAMP, LOW); }
+void loop() {
+  int reading = digitalRead(PIN_BTN);
+  if (reading != lastReading) { lastChangeMs = millis(); lastReading = reading; }
+  if (millis() - lastChangeMs >= DEBOUNCE_MS && reading != stableLevel) {
+    stableLevel = reading;
+    if (stableLevel == LOW) { lampOn = !lampOn; digitalWrite(PIN_LAMP, lampOn ? HIGH : LOW); }
+  }
+}
 """
 
 
@@ -184,3 +192,38 @@ def test_six_volt_pack_on_the_5v_pin_is_refused(db):
     assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
     r = session.submit(db, jid, "electrical_bench", battery_feed(dest="U1.5V"))
     assert r["accepted"] and not r["passed"] and "feed VIN instead" in r["output"]
+
+
+def test_firmware_compiles_and_simulates_with_bounce(db, monkeypatch):
+    # the real step-F path: avr-gcc shim compile + avr8js with injected contact bounce
+    import shutil
+    if not (shutil.which("avr-gcc") or shutil.which("arduino-cli")) or not shutil.which("node"):
+        pytest.skip("firmware toolchain not installed")
+    monkeypatch.delenv("GF_FW_OFF", raising=False)
+    jid = session.start(db, "a desk lamp", user="demo")["jobId"]
+    assert session.submit(db, jid, "goal_spec", LAMP_SPEC)["passed"]
+    assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
+    r = session.submit(db, jid, "electrical_bench", lamp_design())
+    assert r["passed"], r["output"]
+    by_id = {c["id"]: c for c in r["checks"]}
+    assert by_id["fw_compile"]["ok"]
+    assert by_id["fw_behaviour"]["ok"] and "bounce" in by_id["fw_behaviour"]["detail"]
+    assert "simulated" in r["output"].lower()
+
+
+def test_naive_edge_counting_firmware_fails_simulation(db, monkeypatch):
+    import shutil
+    if not (shutil.which("avr-gcc") or shutil.which("arduino-cli")) or not shutil.which("node"):
+        pytest.skip("firmware toolchain not installed")
+    monkeypatch.delenv("GF_FW_OFF", raising=False)
+    naive = """const uint8_t PIN_LAMP = 9; const uint8_t PIN_BTN = 2;
+bool on_ = false; int last = HIGH;
+void setup() { pinMode(PIN_LAMP, OUTPUT); pinMode(PIN_BTN, INPUT_PULLUP); }
+void loop() { int r = digitalRead(PIN_BTN); if (r != last && r == LOW) { on_ = !on_; digitalWrite(PIN_LAMP, on_); } last = r; }
+"""
+    jid = session.start(db, "a desk lamp", user="demo")["jobId"]
+    assert session.submit(db, jid, "goal_spec", LAMP_SPEC)["passed"]
+    assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
+    d = lamp_design(); d["firmware"] = naive
+    r = session.submit(db, jid, "electrical_bench", d)
+    assert r["accepted"] and not r["passed"] and "bounce" in r["output"]

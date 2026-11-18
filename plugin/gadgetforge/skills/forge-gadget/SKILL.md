@@ -47,8 +47,11 @@ Use the `gadgetforge` tools (`forge_bench`, `forge_start`, `forge_brief`, `forge
 
 - Lead with the outcome: which gates passed, on which attempt, and the link to the 3D assembly view.
 - Report your own review findings to the user plainly, including the ones against your design.
-- Say plainly what is not proven. Today the firmware is written but not compiled or run, so behaviour is not yet
-  verified; only the wiring is.
+- Say plainly what is not proven. When the firmware toolchain is installed (arduino-cli or avr-gcc, plus node
+  with avr8js), the gate compiles the sketch and runs every acceptance scenario on a simulated ATmega328P with
+  contact bounce injected - then behaviour is verified in simulation, though still not on the real bench. When
+  the gate output says the toolchain is missing, behaviour is unproven: say so and give the install hint from
+  the checks.
 - Give the parts and the pin assignments in a short table, then the bring-up steps.
 - Never say a gate passed unless `forge_submit` returned `passed: true`. If a gate failed four times, say so and
   show the last failure.
