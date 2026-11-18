@@ -245,7 +245,7 @@ def _elements(conn, catalogue, board, level, pressed, knob, light):
             node[p] = net["name"]
     nd = lambda p: node.setdefault(p, f"_nc_{p}")
     gnd, v5 = nd(f"{BOARD_REF}.GND"), nd(f"{BOARD_REF}.5V")
-    lin, nonlin, leds = [("V", v5, gnd, 5.0, "rail5")], [], []
+    lin, nonlin, leds, rlist = [("V", v5, gnd, 5.0, "rail5")], [], [], []
     if f"{BOARD_REF}.3V3" in node:
         lin.append(("V", nd(f"{BOARD_REF}.3V3"), gnd, 3.3, "rail3v3"))
     for m in conn["pinModes"]:
@@ -265,7 +265,9 @@ def _elements(conn, catalogue, board, level, pressed, knob, light):
         names = list(p["pins"])
         a, b = nd(f"{ref}.{names[0]}"), nd(f"{ref}.{names[-1]}")
         if t == "resistor":
-            lin.append(("R", a, b, max(sim.parse_value(p.get("value"), 0.0), 0.01)))
+            ohms = max(sim.parse_value(p.get("value"), 0.0), 0.01)
+            lin.append(("R", a, b, ohms))
+            rlist.append((ref, a, b, ohms))
         elif t == "load":
             lin.append(("R", a, b, s["ohms"]))
         elif t == "ldr":
@@ -279,17 +281,26 @@ def _elements(conn, catalogue, board, level, pressed, knob, light):
         elif t == "led":
             nonlin.append(("LED", ref, nd(f"{ref}.A"), nd(f"{ref}.K"), s.get("vf", 2.0)))
             leds.append(ref)
-    return lin, nonlin, leds, gnd
+        elif t == "nmos":
+            nonlin.append(("NMOS", ref, nd(f"{ref}.D"), nd(f"{ref}.G"), nd(f"{ref}.S"), s.get("vth", 2.0)))
+        elif t == "psu5":
+            # external 5 V feed with its own current budget; small series R so load current flows from it,
+            # not from the board's rail, when it powers a heavy branch directly
+            drv = f"_psu_{ref}"
+            lin += [("V", drv, nd(f"{ref}.-"), s.get("v", 5.0), f"psu:{ref}"), ("R", drv, nd(f"{ref}.+"), 0.05)]
+    return lin, nonlin, leds, gnd, rlist
 
 
 def operating_point(conn, catalogue, board, level, pressed=False, knob=0.5, light="bright"):
-    lin, nonlin, leds, gnd = _elements(conn, catalogue, board, level, pressed, knob, light)
+    lin, nonlin, leds, gnd, rlist = _elements(conn, catalogue, board, level, pressed, knob, light)
     for states in itertools.product(*[("on", "off")] * len(nonlin)):
         sol = sim.solve(lin, nonlin, states, gnd)
         if sol and sim.consistent(nonlin, states, *sol):
             V, I = sol
             return {"pin_mA": {k[4:]: abs(v) * 1000 for k, v in I.items() if k.startswith("pin:")},
                     "rail5_mA": abs(I.get("rail5", 0.0)) * 1000, "rail3v3_mA": abs(I.get("rail3v3", 0.0)) * 1000,
+                    "psu_mA": {k[4:]: abs(v) * 1000 for k, v in I.items() if k.startswith("psu:")},
+                    "res_w": {ref: (V.get(a, 0.0) - V.get(b, 0.0)) ** 2 / ohms for ref, a, b, ohms in rlist},
                     "led_mA": {r: max(I.get(f"led:{r}", 0.0), 0.0) * 1000 for r in leds}, "V": V}
     return None
 
@@ -407,7 +418,7 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
     # 6-8. currents, LED limiting, floating inputs (only meaningful on a structurally sound design)
     if structural_ok and conn is not None:
         lim = board["limits"]
-        worst_pin, worst_rail, led_probs, cur_probs, leds_max = {}, 0.0, [], [], {}
+        worst_pin, worst_rail, led_probs, cur_probs, leds_max, psu_max, res_w_max = {}, 0.0, [], [], {}, {}, {}
         solved = True
         for level, pressed, knob, light in itertools.product(("high", "low"), (False, True), (0.0, 1.0), ("bright", "dark")):
             op = operating_point(conn, catalogue, board, level, pressed, knob, light)
@@ -419,6 +430,10 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
             worst_rail = max(worst_rail, op["rail5_mA"] + sum(op["pin_mA"].values()) if level == "high" else op["rail5_mA"])
             for r, v in op["led_mA"].items():
                 leds_max[r] = max(leds_max.get(r, 0), v)
+            for r, v in op.get("psu_mA", {}).items():
+                psu_max[r] = max(psu_max.get(r, 0), v)
+            for r, v in op.get("res_w", {}).items():
+                res_w_max[r] = max(res_w_max.get(r, 0), v)
         if not solved:
             cur_probs.append("the circuit has no consistent operating point in some state")
         for k, v in worst_pin.items():
@@ -427,9 +442,19 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
         if sum(worst_pin.values()) > lim["total_gpio_mA"]:
             cur_probs.append(f"GPIO pins together would carry {sum(worst_pin.values()):.0f} mA (limit {lim['total_gpio_mA']} mA)")
         if worst_rail > lim["rail_5V_mA_usb"]:
-            cur_probs.append(f"the 5 V rail would supply {worst_rail:.0f} mA (USB limit {lim['rail_5V_mA_usb']} mA)")
+            cur_probs.append(f"the 5 V rail would supply {worst_rail:.0f} mA (USB limit {lim['rail_5V_mA_usb']} mA): power the heavy branch from its own feed (psu-5v-2a)")
+        for r, v in psu_max.items():
+            mx = (catalogue[part_by_ref[r]["partId"]]["sim"]).get("max_mA", 2000)
+            if v > mx:
+                cur_probs.append(f"{r} would supply {v:.0f} mA (its limit is {mx} mA)")
+        for r, w in res_w_max.items():
+            rated = (catalogue[part_by_ref[r]["partId"]]["sim"]).get("max_w", 0.25)
+            if w > rated * 0.8:                       # 20% derating: a resistor at its full rating runs hot
+                cur_probs.append(f"{r} would dissipate {w:.2f} W (a {rated} W part, derated to {rated * 0.8:.1f} W): "
+                                 "use res-power-5w or split the current")
         add("current", "No pin or rail is asked for more current than it can give", cur_probs,
-            f"worst pin {max(worst_pin.values(), default=0):.1f} mA of {lim['gpio_mA']} mA; 5 V rail {worst_rail:.0f} mA of {lim['rail_5V_mA_usb']} mA")
+            f"worst pin {max(worst_pin.values(), default=0):.1f} mA of {lim['gpio_mA']} mA; 5 V rail {worst_rail:.0f} mA of {lim['rail_5V_mA_usb']} mA"
+            + "".join(f"; {r} {v:.0f} mA of its own feed" for r, v in psu_max.items()))
         for r, v in leds_max.items():
             mx = (catalogue[part_by_ref[r]["partId"]]["sim"]).get("max_mA", 20)
             if v > mx:
@@ -438,6 +463,25 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
                 led_probs.append(f"{r} never lights in any state ({v:.2f} mA): check its direction and what drives it")
         add("leds", "Every LED is current-limited and can light", led_probs,
             ", ".join(f"{r} {v:.1f} mA" for r, v in leds_max.items()) or "no LEDs")
+        if thresholds.get("min_lumens"):
+            need = float(thresholds["min_lumens"])
+            lm = 0.0
+            for r, v in leds_max.items():
+                s = catalogue[part_by_ref[r]["partId"]]["sim"]
+                if s.get("lumens_typ"):
+                    lm += s["lumens_typ"] * min(v / s.get("at_mA", 20), 1.2)
+            lm_probs = []
+            if lm < need:
+                best = max((p for p in catalogue.values() if (p.get("sim") or {}).get("lumens_typ")),
+                           key=lambda p: p["sim"]["lumens_typ"], default=None)
+                hint = (f"; the strongest bench emitter is {best['partId']} (~{best['sim']['lumens_typ']} lm at "
+                        f"{best['sim'].get('at_mA', 20)} mA)" if best else "")
+                if best and best["sim"]["lumens_typ"] < need:
+                    hint = f"; no bench part reaches {need:.0f} lm - tell the user which part to order instead of substituting"
+                lm_probs.append(f"the lit emitters reach ~{lm:.0f} lm of the {need:.0f} lm the spec requires{hint}")
+            add("light_output", "The light output meets the spec's lumen requirement", lm_probs,
+                f"~{lm:.0f} lm of {need:.0f} lm required")
+            facts["lumens_est"] = round(lm, 1)
         float_probs = []
         for pin, mode in modes.items():
             if mode not in ("din", "adc"):
@@ -474,7 +518,7 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
 
 def _probe(conn, catalogue, board, net, to_v):
     """Voltage of a net when tugged through 10 Mohm toward to_v, with outputs low and nothing pressed."""
-    lin, nonlin, leds, gnd = _elements(conn, catalogue, board, "low", False, 0.5, "bright")
+    lin, nonlin, leds, gnd, _rl = _elements(conn, catalogue, board, "low", False, 0.5, "bright")
     lin += [("V", "_probe", gnd, to_v, "probe"), ("R", "_probe", net, 1e7)]
     for states in itertools.product(*[("on", "off")] * len(nonlin)):
         sol = sim.solve(lin, nonlin, states, gnd)

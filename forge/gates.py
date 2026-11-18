@@ -165,6 +165,15 @@ def gate_electrical_bench(design_dir):
     design = json.loads(files[0].read_text())
     conn = json.loads(files[1].read_text()) if files[1].exists() else None
     firmware = files[2].read_text() if files[2].exists() else ""
+    # the goal spec's lumen requirement, if it states one, becomes a threshold here
+    specfile = Path(design_dir) / "phase-1" / "goalspec.json"
+    if specfile.exists():
+        import re as _re
+        spec = json.loads(specfile.read_text())
+        lms = [float(m.group(1)) for r in spec.get("functional", []) + spec.get("constraints", [])
+               for m in [_re.search(r"(\d+(?:\.\d+)?)\s*(?:lm\b|lumen)", r.get("text", ""), _re.I)] if m]
+        if lms:
+            t = dict(t, min_lumens=max(lms))
     try:
         board, breadboard, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
         checks, facts = bench.check(design, conn, firmware, board, breadboard, cat, t)
@@ -244,6 +253,16 @@ def gate_goal_spec(design_dir):
     for i in spec.get("interfaces", []):
         if i.get("kind") not in kinds:
             problems.append(f"interface {i.get('id')}: unknown kind '{i.get('kind')}' (one of {sorted(kinds)})")
+    # an illumination device must say how much light, or admit it is only an indicator.
+    # promoted from a shadow-review finding: a spec without this line lets a 13 mA indicator pass as a "desk light".
+    import re as _re
+    intent_all = spec.get("intent", "") + " " + spec.get("use_context", "")
+    if _re.search(r"\b(light|lamp|torch|flashlight|lantern)\b", spec.get("intent", ""), _re.I) \
+            and "indicator" not in intent_all.lower():
+        texts = [r.get("text", "") for r in spec.get("functional", []) + spec.get("constraints", [])]
+        if not any(_re.search(r"\d+(?:\.\d+)?\s*(?:lm\b|lumen)", t, _re.I) for t in texts):
+            problems.append("the intent is an illumination device but no requirement quantifies its light output in "
+                            "lumens (e.g. 'produces at least 150 lm'); add one, or call it an indicator in the intent")
     if problems:
         return False, "; ".join(problems)[:900], files
     ok = (f"ok: {len(spec.get('functional', []))} requirements, {len(spec.get('constraints', []))} constraints, "

@@ -26,7 +26,7 @@ Nets (6):
 CALCS = 'import json\nprint(json.dumps({"led_current_a":1.4,"power_w":4.3,"runtime_h":2.0,"junction_temp_c":85}))\n'
 
 
-SPEC = {"intent": "A desk light toggled by its push button",
+SPEC = {"intent": "A desk indicator light toggled by its push button",
         "use_context": "sits on the bench tray on a desk; one person presses the button",
         "functional": [{"id": "F1", "text": "pressing the button toggles the LED"}],
         "constraints": [{"id": "C1", "text": "parts cost under 25 dollars"}],
@@ -54,10 +54,10 @@ def bench_design(resistor="220"):
             "bringup": [], "rationale": "test"}
 
 
-COVER = {"clearance_mm": 6.0,
-         "apertures": [{"ref": "SW1", "treatment": "hole", "diameter_mm": None},
+COVER = {"clearance_mm": 3.0,
+         "apertures": [{"ref": "SW1", "treatment": "hole", "diameter_mm": 20},
                        {"ref": "D1", "treatment": "window", "diameter_mm": None}],
-         "rationale": "the button must be pressable and the LED visible"}
+         "rationale": "low cover and a wide button hole so both stay reachable through the recess"}
 
 
 def bench_submission(resistor="220"):
@@ -106,7 +106,7 @@ def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     r = session.submit(db, jid, "goal_spec", SPEC)
     assert r["passed"] and r["next_gate"] == "physics_calcs" and r["shadow_review"]["rubric"]
     b = session.brief(db, jid)
-    assert b["gate"] == "physics_calcs" and b["goal_spec"]["intent"].startswith("A desk light")
+    assert b["gate"] == "physics_calcs" and b["goal_spec"]["intent"].startswith("A desk indicator")
     r = session.submit(db, jid, "physics_calcs", PHYSICS)
     assert r["passed"] and r["next_gate"] == "electrical_bench"
 
@@ -131,7 +131,7 @@ def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     r = session.submit(db, jid, "mechanical_bench", COVER, lesson="A pressable control always keeps its opening.")
     assert r["passed"] and r["state"] == "done" and r["commit"]
     cov = json.loads((gitops.repo() / "ideas" / "nikhil" / db.jobs.find_one()["ideaSlug"] / "phase-6" / "cover.json").read_text())
-    assert cov["route"] == "library" and (gitops.repo() / "ideas" / "nikhil" / db.jobs.find_one()["ideaSlug"] / "phase-6" / "cover.stl").stat().st_size > 10000
+    assert cov["route"] == "custom" and (gitops.repo() / "ideas" / "nikhil" / db.jobs.find_one()["ideaSlug"] / "phase-6" / "cover.stl").stat().st_size > 10000
 
     j = db.jobs.find_one()
     assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 4

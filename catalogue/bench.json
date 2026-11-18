@@ -106,7 +106,9 @@
   "sim": {
    "type": "led",
    "vf": 2.0,
-   "max_mA": 20
+   "max_mA": 20,
+   "lumens_typ": 0.8,
+   "at_mA": 20
   },
   "shape3d": {
    "type": "led5",
@@ -159,7 +161,9 @@
   "sim": {
    "type": "led",
    "vf": 3.0,
-   "max_mA": 20
+   "max_mA": 20,
+   "lumens_typ": 3.0,
+   "at_mA": 20
   },
   "shape3d": {
    "type": "led5",
@@ -458,5 +462,223 @@
   "vendor": "generic",
   "verified": false,
   "source": "any kit"
+ },
+ {
+  "partId": "led-module-3w-white",
+  "name": "LED module 3 W warm white (star PCB, wire leads)",
+  "category": "led",
+  "v1Allowed": true,
+  "unitCost1": 2.5,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "A",
+    "role": "anode lead (marked +)",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "K",
+    "role": "cathode lead (marked -)",
+    "at": [
+     [
+      4,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "led",
+   "vf": 3.1,
+   "max_mA": 700,
+   "lumens_typ": 230,
+   "at_mA": 600
+  },
+  "shape3d": {
+   "type": "buzzer",
+   "colour": "#fdf3cf"
+  },
+  "mech": {
+   "bbox": [
+    20,
+    20,
+    14
+   ]
+  },
+  "verified": false,
+  "source": "typical part; check the datasheet of the one you buy",
+  "note": "1-3 W star emitter with wire leads into the breadboard; the star sits flat beside them. Dissipates real heat: it must stay exposed (window) and never run fully covered.",
+  "interface": {
+   "kind": "light",
+   "treatment": "window",
+   "d": 24,
+   "must_expose": true
+  }
+ },
+ {
+  "partId": "mosfet-irlz44n",
+  "name": "Logic-level N-MOSFET IRLZ44N (TO-220)",
+  "category": "transistor",
+  "v1Allowed": true,
+  "unitCost1": 0.6,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "G",
+    "role": "gate (pin 1, left facing the label)",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "D",
+    "role": "drain (pin 2, middle; also the tab)",
+    "at": [
+     [
+      1,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "S",
+    "role": "source (pin 3, right)",
+    "at": [
+     [
+      2,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "nmos",
+   "vth": 2.0
+  },
+  "shape3d": {
+   "type": "to220",
+   "colour": "#2f2f2f"
+  },
+  "mech": {
+   "bbox": [
+    10,
+    4.6,
+    20
+   ]
+  },
+  "verified": false,
+  "source": "typical part; check the datasheet of the one you buy",
+  "note": "switches heavy loads (LED modules, strips) on its drain; gate drives directly from a 5 V pin through a small resistor. Fully on at 5 V gate drive."
+ },
+ {
+  "partId": "res-power-5w",
+  "name": "Resistor 5 W wirewound (power)",
+  "category": "resistor",
+  "v1Allowed": true,
+  "unitCost1": 0.5,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "1",
+    "role": "either end",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "2",
+    "role": "either end",
+    "at": [
+     [
+      6,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "resistor",
+   "max_w": 5
+  },
+  "shape3d": {
+   "type": "axial",
+   "colour": "#e8e4da"
+  },
+  "mech": {
+   "bbox": [
+    9.5,
+    24,
+    9.5
+   ]
+  },
+  "verified": false,
+  "source": "typical part; check the datasheet of the one you buy",
+  "needsValue": true,
+  "note": "for current-limiting at hundreds of mA, where a 1/4 W resistor would burn; state its value, e.g. '2.2' or '3.3'"
+ },
+ {
+  "partId": "psu-5v-2a",
+  "name": "5 V / 2 A power feed (USB breakout, bare leads)",
+  "category": "power",
+  "v1Allowed": true,
+  "unitCost1": 2.0,
+  "vendor": "generic",
+  "pins": [
+   {
+    "name": "+",
+    "role": "5 V lead (red)",
+    "at": [
+     [
+      0,
+      "same"
+     ]
+    ]
+   },
+   {
+    "name": "-",
+    "role": "ground lead (black)",
+    "at": [
+     [
+      2,
+      "same"
+     ]
+    ]
+   }
+  ],
+  "sim": {
+   "type": "psu5",
+   "v": 5.0,
+   "max_mA": 2000
+  },
+  "shape3d": {
+   "type": "box",
+   "colour": "#394b59"
+  },
+  "mech": {
+   "bbox": [
+    15,
+    10,
+    12
+   ]
+  },
+  "verified": false,
+  "source": "typical part; check the datasheet of the one you buy",
+  "note": "a USB breakout board fed by a 5 V 2 A wall adapter; powers heavy loads directly so the dev board's own USB rail stays within its limit. Its ground lead must share the board's GND net.",
+  "interface": {
+   "kind": "usb",
+   "treatment": "hole",
+   "d": 10
+  }
  }
 ]

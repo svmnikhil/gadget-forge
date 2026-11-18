@@ -56,6 +56,10 @@ Use the `gadgetforge` tools (`forge_bench`, `forge_start`, `forge_brief`, `forge
 ## Limits
 
 - Parts come only from the brief's `bench_parts`. If the idea needs a part that is not there, tell the user which
-  part is missing instead of substituting something that changes the behaviour.
+  part is missing instead of substituting something that changes the behaviour. Substituting down is the worst
+  failure: a 13 mA indicator LED is not a desk light, a buzzer is not a speaker. The spec's numbers (lumens,
+  loudness) decide which part class the idea needs; meet them or stop and say what to order.
+- Size the product in the goal spec: an illumination intent must carry a lumen requirement (reading lamp
+  150-450 lm, night light 10-30 lm) and the gates hold every later design to it.
 - Do not edit files in the Gadget Forge folder or its ideas repository to get a design through; submit through
   the tools.

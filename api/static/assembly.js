@@ -98,7 +98,7 @@ export function mountAssembly(el, data, onSelect) {
   // parts and wires
   const partGroups = conn.parts.map(p => { const g = partMesh(p); root.add(g); return g; });
   const wireMeshes = conn.wires.map(w => {
-    const [ax, az] = holeXY(w.from), [bx2, bz2] = holeXY(w.to), d = Math.hypot(bx2 - ax, bz2 - az), lift = 6 + Math.min(d * .28, 22);
+    const [ax, az] = holeXY(w.from), [bx2, bz2] = holeXY(w.to), d = Math.hypot(bx2 - ax, bz2 - az), lift = 6 + Math.min(d * .28, 8);
     const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(ax, BB_H - 1, az), new THREE.Vector3(ax, BB_H + lift * .6, az),
       new THREE.Vector3((ax + bx2) / 2, BB_H + lift, (az + bz2) / 2), new THREE.Vector3(bx2, BB_H + lift * .6, bz2), new THREE.Vector3(bx2, BB_H - 1, bz2)]);
     const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, .62, 10), mat(w.colour, {transparent: true}));

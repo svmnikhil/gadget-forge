@@ -53,7 +53,8 @@ def obstacles(conn, catalogue):
         ax, ay = hole_xy(w["from"], cols)
         bx2, by2 = hole_xy(w["to"], cols)
         d = math.hypot(bx2 - ax, by2 - ay)
-        lift = 6 + min(d * 0.28, 22)                      # same arc the 3D view draws
+        lift = 6 + min(d * 0.28, 8)                       # wires are dressed low: long runs lie flat along the deck
+
         out.append((f"wire {w['id']}", (ax + bx2) / 2, (ay + by2) / 2, bb_top + lift + 1.5))
     return out
 
@@ -87,7 +88,8 @@ def propose(conn, catalogue):
         y = sum(hole_xy(h, cols)[1] for h in holes) / len(holes)
         cy_parts.append({"ref": p["ref"], "part": part["name"], "kind": itf["kind"],
                          "treatment": itf.get("treatment", "hole"), "diameter_mm": itf["d"],
-                         "must_expose": bool(itf.get("must_expose")), "x": round(x, 2), "y": round(y, 2)})
+                         "must_expose": bool(itf.get("must_expose")), "x": round(x, 2), "y": round(y, 2),
+                         "part_top_mm": round(tray.BASE_T + BB_H + (part.get("mech") or {}).get("bbox", [0, 0, 10])[2], 1)})
     obs = obstacles(conn, catalogue)
     top = max(o[3] for o in obs)
     worst = max(obs, key=lambda o: o[3])
@@ -196,6 +198,26 @@ def check(meta, cover_solid, spec, tray_solid, conn, catalogue, printer, thresho
                 probs.append(f"{a['ref']}'s opening falls off the top of the cover")
     add("apertures", "Every user-facing part is exposed and every opening lands on the top face", probs,
         ", ".join(f"{a['ref']} {a['treatment']} {a['diameter_mm']} mm" for a in meta["apertures"]) or "no user-facing parts")
+
+    # promoted from shadow-review findings: an opening is only usable if the part is reachable/visible through it
+    probs, details = [], []
+    for a in meta["apertures"]:
+        if a["treatment"] == "none" or a.get("part_top_mm") is None:
+            continue
+        depth = (meta["h_mm"] - WALL) - a["part_top_mm"]
+        if a["kind"] == "press":
+            if depth > 10 and a["diameter_mm"] < depth + 6:
+                probs.append(f"{a['ref']} sits {depth:.0f} mm below its {a['diameter_mm']:.0f} mm opening: a fingertip "
+                             f"reaches ~10 mm, so widen the hole to at least {depth + 6:.0f} mm or lower the cover")
+            details.append(f"{a['ref']} recess {max(depth, 0):.0f} mm")
+        elif a["kind"] in ("light", "sense_light"):
+            half = 90.0 if depth <= 0 else math.degrees(math.atan((a["diameter_mm"] / 2) / depth))
+            if half < thresholds.get("min_view_deg", 30):
+                probs.append(f"{a['ref']} is visible only within {half:.0f} degrees of straight above "
+                             f"(needs {thresholds.get('min_view_deg', 30)}): widen the opening or lower the cover")
+            details.append(f"{a['ref']} view cone {half:.0f} deg")
+    add("reach", "Every control is reachable and every light visible through its opening", probs,
+        "; ".join(details) or "no recessed interfaces")
 
     probs = []
     tks = sorted(spec["knuckles_x"])

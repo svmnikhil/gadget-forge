@@ -332,12 +332,16 @@ def brief(db, job_id):
                       "gpio": [{"pin": p["name"], "can": p["caps"], **({"note": p.get("reserved") or p.get("note")} if p.get("reserved") or p.get("note") else {})}
                                for p in board["pins"] if "caps" in p]}
         b["bench_parts"] = [{"partId": p["partId"], "name": p["name"], "pins": [{x["name"]: x["role"]} for x in p["pins"]],
+                             **({"electrical": {k: v for k, v in p["sim"].items() if k != "type"}} if {k for k in p.get("sim", {})} - {"type"} else {}),
                              **({"note": p["note"]} if p.get("note") else {})}
                             for p in cat.values() if p.get("v1Allowed") and "pins" in p and p["category"] != "dev_board"]
         b["rules_the_code_checks"] = [
             "every part pin is in exactly one net; there is a net containing U1.GND, and one containing U1.5V only if a part needs the supply directly",
             "every board GPIO pin in a net has a pin mode it supports; RX0 and TX1 are not used",
-            "every LED has a series resistor sized for at most 20 mA; no pin carries more than 20 mA",
+            "every LED is current-limited under its own max_mA (20 mA for 5 mm parts); no board pin carries more than 20 mA",
+            "a resistor dissipates at most 80% of its rating (0.25 W for res-tht): heavy branches need res-power-5w",
+            "a branch drawing hundreds of mA never runs from the board's 5 V rail: feed it from psu-5v-2a and switch it with the MOSFET",
+            "when the spec states a lumen requirement, the lit emitters must reach it; if no bench part can, say which part the user must order instead of substituting a weaker one",
             "a button input uses din_pullup (button to GND) or has its own resistor to a rail; no input floats",
             "the sketch uses exactly the pins in pin_modes; use only partIds from bench_parts; add no part the idea does not need"]
         b["behaviour_to_implement"] = json.loads(beh.read_text()) if beh.exists() else []
