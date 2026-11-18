@@ -10,3 +10,5 @@ vendor/
 .mongodb/
 data/
 catalogue/datasheets/
+final-*.png
+shot*.mjs
