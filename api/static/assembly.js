@@ -61,21 +61,51 @@ function partMesh(p) {
 
 
 function addViewCube(el, cam, ctl, onHome) {
-  // CAD-style orientation cube: tracks the camera, click a face to snap the view
+  // CAD-style orientation gizmo: dark labelled cube with an RGB axis triad; tracks the camera,
+  // hover highlights a face, click snaps the view to it
   const box = document.createElement('div'); box.className = 'viewcube'; el.appendChild(box);
-  const ren = new THREE.WebGLRenderer({antialias: true, alpha: true}); ren.setSize(86, 86); box.appendChild(ren.domElement);
-  const sc = new THREE.Scene(); const c2 = new THREE.PerspectiveCamera(34, 1, .1, 20);
-  sc.add(new THREE.AmbientLight(0xffffff, 1.2));
-  const face = t => { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const g = cv.getContext('2d');
-    g.fillStyle = '#eef0ea'; g.fillRect(0, 0, 128, 128); g.strokeStyle = '#9aa39e'; g.lineWidth = 5; g.strokeRect(3, 3, 122, 122);
-    g.fillStyle = '#39443f'; g.font = '600 25px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 64, 66);
-    return new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(cv)}); };
-  // material order: +x -x +y -y +z -z
-  const cube = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.55, 1.55),
-    ['RIGHT', 'LEFT', 'TOP', 'BOTTOM', 'FRONT', 'BACK'].map(face));
+  const ren = new THREE.WebGLRenderer({antialias: true, alpha: true}); ren.setSize(122, 122); box.appendChild(ren.domElement);
+  const sc = new THREE.Scene(); const c2 = new THREE.PerspectiveCamera(38, 1, .1, 30);
+  sc.add(new THREE.AmbientLight(0xffffff, 1.4));
+  const faceTex = (t, bg) => { const cv = document.createElement('canvas'); cv.width = cv.height = 160; const g = cv.getContext('2d');
+    g.fillStyle = bg; g.fillRect(0, 0, 160, 160);
+    g.strokeStyle = 'rgba(255,255,255,.14)'; g.lineWidth = 6; g.strokeRect(3, 3, 154, 154);
+    g.fillStyle = '#e8ebe7'; g.font = '500 30px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 80, 84);
+    return new THREE.CanvasTexture(cv); };
+  const names = ['Right', 'Left', 'Top', 'Bottom', 'Front', 'Back'];       // +x -x +y -y +z -z
+  const base = names.map(n => faceTex(n, '#3a423e')), lit = names.map(n => faceTex(n, '#5b6a63'));
+  const mats = base.map(t => new THREE.MeshBasicMaterial({map: t}));
+  const H = .72;
+  const cube = new THREE.Mesh(new THREE.BoxGeometry(H * 2, H * 2, H * 2), mats);
   sc.add(cube);
+  sc.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry),
+    new THREE.LineBasicMaterial({color: 0x202623, transparent: true, opacity: .9})));
+  // axis triad from the front-bottom-right corner: X red right, Y green toward the viewer, Z blue up
+  const axes = [[[1, 0, 0], 0xe5484d, 'X'], [[0, 0, 1], 0x46a758, 'Y'], [[0, 1, 0], 0x3e9ad9, 'Z']];
+  const co = new THREE.Vector3(-H, -H, H);
+  for (const [d, col, name] of axes) {
+    const tip = co.clone().add(new THREE.Vector3(...d).multiplyScalar(2 * H + .34));
+    sc.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([co, tip]),
+      new THREE.LineBasicMaterial({color: col, linewidth: 2})));
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+    g.fillStyle = '#' + col.toString(16).padStart(6, '0'); g.font = '700 38px system-ui';
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(name, 32, 36);
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(cv), depthTest: false, transparent: true}));
+    sp.scale.setScalar(.36); sp.position.copy(tip).add(new THREE.Vector3(...d).multiplyScalar(.22));
+    sc.add(sp);
+  }
   const dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
   const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+  const pick = ev => { const r = ren.domElement.getBoundingClientRect();
+    ptr.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(ptr, c2);
+    const hit = ray.intersectObject(cube)[0];
+    return hit && hit.face ? hit.face.materialIndex : -1; };
+  let hov = -1;
+  ren.domElement.addEventListener('pointermove', ev => { const i = pick(ev);
+    if (i !== hov) { if (hov >= 0) mats[hov].map = base[hov]; if (i >= 0) mats[i].map = lit[i]; hov = i;
+      ren.domElement.style.cursor = i >= 0 ? 'pointer' : 'default'; } });
+  ren.domElement.addEventListener('pointerleave', () => { if (hov >= 0) mats[hov].map = base[hov]; hov = -1; });
   let anim = null;
   const snapTo = d => {
     const dist = cam.position.distanceTo(ctl.target);
@@ -84,18 +114,11 @@ function addViewCube(el, cam, ctl, onHome) {
     anim = () => { const k = Math.min((performance.now() - t0) / 320, 1), e = 1 - Math.pow(1 - k, 3);
       cam.position.lerpVectors(from, to, e); ctl.update(); if (k >= 1) anim = null; };
   };
-  ren.domElement.addEventListener('click', ev => {
-    const r = ren.domElement.getBoundingClientRect();
-    ptr.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
-    ray.setFromCamera(ptr, c2);
-    const hit = ray.intersectObject(cube)[0];
-    if (hit && hit.face) snapTo(dirs[hit.face.materialIndex] || dirs[4]);
-  });
-  // face index from the hit triangle: two triangles per face, in material order
+  ren.domElement.addEventListener('click', ev => { const i = pick(ev); if (i >= 0) snapTo(dirs[i]); });
   ren.domElement.addEventListener('pointerdown', e => e.stopPropagation());
   return () => { if (anim) anim();
     const d = new THREE.Vector3().subVectors(cam.position, ctl.target).normalize();
-    c2.position.copy(d).multiplyScalar(4.4); c2.lookAt(0, 0, 0); ren.render(sc, c2); };
+    c2.position.copy(d).multiplyScalar(4.6); c2.lookAt(0, 0, 0); ren.render(sc, c2); };
 }
 
 function addLayerStack(el, items) {

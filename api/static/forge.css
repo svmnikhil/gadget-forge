@@ -140,7 +140,7 @@ details.gate>summary{list-style:none;display:flex;align-items:center;gap:9px;pad
 .iconbtn svg{width:18px;height:18px}
 
 .vizhud{position:absolute;left:14px;top:14px;z-index:5;display:flex;flex-direction:column;gap:10px;align-items:flex-start}
-.viewcube{width:86px;height:86px;border-radius:14px;overflow:hidden;background:color-mix(in srgb,var(--surface) 72%,transparent);border:1px solid var(--rule);box-shadow:0 2px 10px rgba(22,33,31,.08);cursor:pointer}
+.viewcube{width:122px;height:122px;background:transparent;border:none;box-shadow:none}
 .viewcube canvas{display:block}
 .layers{display:flex;flex-direction:column;gap:6px}
 .layer{display:flex;align-items:center;gap:8px;border:1px solid var(--rule);border-radius:999px;background:var(--surface);color:var(--pencil);padding:6px 13px 6px 9px;font:inherit;font-size:13px;cursor:pointer;transition:all .15s;box-shadow:0 1px 5px rgba(22,33,31,.05)}
