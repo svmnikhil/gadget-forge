@@ -18,7 +18,12 @@
 .piece canvas,.piece .view{width:100%;height:190px;display:block;background:linear-gradient(var(--stage2),var(--stage))}
 .piece .meta{padding:10px 12px 12px;display:grid;gap:6px}.piece b{font-family:var(--display);font-size:15px;line-height:1.2}
 .piece .dim{font:12px var(--mono);color:var(--pencil)}.piece .acts{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.piece a.btn{text-decoration:none}.std{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--pencil);margin-top:4px}.std b{color:var(--ink)}
+.piece a.btn{text-decoration:none}.tools{display:grid;gap:6px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:10px 14px}
+.tools .t{display:grid;grid-template-columns:22px 130px 1fr;gap:10px;align-items:baseline;font-size:14px}.tools .t code{font-size:12.5px}
+.tools .ok{color:var(--add);font-weight:700}.tools .no{color:var(--amber);font-weight:700}
+.convo{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:12px 16px;display:grid;gap:8px;font-size:14px}
+.convo .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.std{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--pencil);margin-top:4px}.std b{color:var(--ink)}
 @media(max-width:760px){.setup{grid-template-columns:1fr}}
 </style></head><body>
 <header class="bar"><button class="brand" onclick="location.href='/'"><i></i>Gadget Forge</button><span class="title">Bench setup</span><span class="grow"></span><a href="/">Back to ideas</a></header>
@@ -32,6 +37,14 @@
     <div class="row"><button class="btn go2" id="save">Save</button><span id="saved"></span></div>
   </div>
   <div class="advice" id="advice" hidden></div>
+  <h2>Tools on this computer</h2>
+  <p class="sub">What Gadget Forge can check here. A missing tool never fails a design: the check is recorded as "not checked" and shown as unproven.</p>
+  <div class="tools" id="tools"></div>
+
+  <h2 id="conversations">Conversations</h2>
+  <p class="sub">When this is on, what you type in the viewer goes to Claude Code on this computer, signed in with your own Claude plan. Gadget Forge never sees your login, removes any API key before starting Claude Code, and never lets it merge: merging stays a button you press.</p>
+  <div class="convo" id="convo"></div>
+
   <h2>Part vendors</h2>
   <p class="dim">Where Gadget Forge points you for parts and datasheets. Edit to match where you actually buy.</p>
   <div class="vendors" id="vendors"></div>
@@ -59,7 +72,10 @@ function viewer(el,url){
   new STLLoader().load(url,geo=>{geo.computeVertexNormals();geo.center();geo.computeBoundingSphere();const R=geo.boundingSphere.radius;
     const g=new THREE.Group();g.add(new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:0x2f8f80,metalness:.15,roughness:.55})));
     g.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo,30),new THREE.LineBasicMaterial({color:0x16211f,transparent:true,opacity:.3})));
-    g.rotation.x=-Math.PI/2;scene.add(g);cam.position.set(R*1.3,R*1.5,R*1.9);ctl.target.set(0,0,0);ctl.update()});
+    g.rotation.x=-Math.PI/2;scene.add(g);
+    const fit=()=>{const vf=THREE.MathUtils.degToRad(cam.fov/2),hf=Math.atan(Math.tan(vf)*Math.max(cam.aspect,.3)),d=R/Math.sin(Math.min(vf,hf))*1.04;
+      cam.position.copy(new THREE.Vector3(.55,.62,.82).normalize().multiplyScalar(d));ctl.target.set(0,0,0);ctl.update()};
+    fit();new ResizeObserver(fit).observe(el)});
   (function loop(){requestAnimationFrame(loop);ctl.update();r.render(scene,cam)})();
 }
 function opts(sel,items,val,none){sel.innerHTML=(none?`<option value="">${none}</option>`:'')+items.map(i=>`<option value="${esc(i.id)}" ${i.id===val?'selected':''}>${esc(i.name)}</option>`).join('')}
@@ -67,8 +83,8 @@ let V=[];
 function vRow(v,i){return `<div class="vrow"><input value="${esc(v.name||'')}" placeholder="Name" oninput="V[${i}].name=this.value"><input value="${esc(v.url||'')}" placeholder="https://..." oninput="V[${i}].url=this.value"><input value="${esc(v.country||'')}" placeholder="Country" oninput="V[${i}].country=this.value"><button class="btn ghost sm" onclick="V.splice(${i},1);vPaint()">x</button></div>`}
 function vPaint(){document.getElementById('vendors').innerHTML=V.map(vRow).join('')}
 window.vAdd=()=>{V.push({name:'',url:'',country:''});vPaint()};
-window.vSave=async()=>{const r=await fetch('/vendors',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user:'demo',vendors:V})});const d=await r.json();V=d.vendors;vPaint();document.getElementById('vmsg').textContent=r.ok?'Saved.':'Save failed.';setTimeout(()=>document.getElementById('vmsg').textContent='',3000)};
-fetch('/vendors?user=demo').then(r=>r.json()).then(d=>{V=d.vendors;vPaint()});
+window.vSave=async()=>{const r=await fetch('/vendors',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,vendors:V})});const d=await r.json();V=d.vendors;vPaint();document.getElementById('vmsg').textContent=r.ok?'Saved.':'Save failed.';setTimeout(()=>document.getElementById('vmsg').textContent='',3000)};
+fetch('/vendors?user='+encodeURIComponent(user)).then(r=>r.json()).then(d=>{V=d.vendors;vPaint()});
 function render(d){
   opts($('board'),d.boards.map(b=>({id:b.partId,name:b.name})),d.settings.boardId,'Choose your board');
   opts($('bb'),d.breadboards.map(b=>({id:b.partId,name:b.name})),d.settings.breadboardId,'Choose your breadboard');
@@ -84,7 +100,18 @@ function render(d){
     c.classList.toggle('pick',pick.has(p.pieceId));
     c.lastChild.innerHTML=`<b>${esc(p.name)}</b><span class="dim">${p.bbox.join(' x ')} mm · ${p.volume_cm3} cm³</span><div class="acts">${pick.has(p.pieceId)?'<span class="tag verified">suggested</span>':''}<span class="tag ${p.fitsPrinter?'verified':'failed'}">${p.fitsPrinter?'fits your printer':'too large for your bed'}</span></div><div class="acts"><a class="btn sm" href="/library/trays/${p.pieceId}.stl" download>STL</a><a class="btn sm ghost" href="/library/trays/${p.pieceId}.step" download>STEP</a></div>`}
 }
-async function load(){render(await (await fetch('/bench?user='+encodeURIComponent(user))).json())}
+async function load(){render(await (await fetch('/bench?user='+encodeURIComponent(user))).json());tools();convo()}
+async function tools(){const t=await (await fetch('/toolchain')).json();
+  $('tools').innerHTML=`<div class="dim" style="margin-bottom:4px">${esc(t.summary)}</div>`+t.tools.map(r=>`<div class="t"><span class="${r.ready?'ok':'no'}">${r.ready?'✓':'!'}</span><b>${esc(r.tool)}</b><span>${esc(r.for)} · <span class="dim">${esc(r.detail)}</span>${r.fix?`<br><code>${esc(r.fix)}</code>`:''}</span></div>`).join('')}
+async function convo(){const r=await (await fetch('/runner?user='+encodeURIComponent(user))).json(),sp=r.spike;
+  const spike=!sp?'The spike has not run yet. In Terminal, from the Gadget Forge folder: <code>.venv/bin/python scripts/spike_headless.py</code>':
+    sp.verdict==='go'?`Spike passed on ${esc(sp.date)} and the Console was confirmed clean.`:sp.passed?`Spike passed on ${esc(sp.date)}. Check the Claude Console shows no new API usage, then run it again with <code>--console-clean</code>.`:`Spike did not pass on ${esc(sp.date)}: details in data/spike-result.json.`;
+  const go=sp&&sp.verdict==='go';
+  $('convo').innerHTML=`<div><b>${r.enabled?'On':'Off'}</b> · Claude Code ${r.claude?'installed':'not found on this computer'}${r.signedOut?' · <span style="color:var(--red)">signed out: run <code>claude</code> once in Terminal</span>':''}</div>
+    <div class="dim">${spike}</div>${r.lastError&&!r.signedOut?`<div class="dim">Last run: ${esc(r.lastError)}</div>`:''}
+    <div class="row">${r.enabled?'<button class="btn ghost sm" onclick="setRunner(false)">Turn off</button>':`<button class="btn ${go?'go2':'ghost'} sm" ${r.claude?'':'disabled'} onclick="setRunner(true,${go})">${go?'Turn on':'Turn on before the spike passes'}</button>`}</div>`}
+window.setRunner=async(on,go)=>{if(on&&!go&&!confirm('The spike has not confirmed that Claude Code runs on your plan without API billing. Turn conversations on anyway?'))return;
+  await fetch('/runner',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,enabled:on})});convo()};
 $('save').onclick=async()=>{const r=await fetch('/bench',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,printerId:$('printer').value,boardId:$('board').value||null,breadboardId:$('bb').value||null})});
   if(r.ok){render(await r.json());$('saved').textContent='Saved.'}else{$('saved').textContent='Could not save: '+(await r.text()).slice(0,120)}};
 load();

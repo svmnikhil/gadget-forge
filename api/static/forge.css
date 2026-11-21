@@ -154,3 +154,35 @@ details.gate>summary{list-style:none;display:flex;align-items:center;gap:9px;pad
 
 input.measure{border:1px solid var(--rule);border-radius:7px;padding:5px 8px;font:inherit;font-size:13px;width:110px;background:var(--surface);transition:border-color .3s}
 input.measure.saved{border-color:var(--go,#2e7d60)}
+/* ---- sprint V: the viewer owns the conversation ---------------------------------------------------- */
+.steps{position:absolute}
+.rail button{width:auto;min-width:22px;height:24px;border-radius:12px;padding:0 9px;font-size:11.5px}
+.rail button.stale{border-color:var(--amber);color:var(--amber);background:var(--amber-soft)}
+.gate.stale .m{border-color:var(--amber);background:var(--amber-soft)}
+.rdot{font-size:11.5px;font-weight:600;border-radius:5px;padding:1px 6px;white-space:nowrap}.rdot.ok{color:var(--add);background:var(--add-soft)}.rdot.warn{color:var(--amber);background:var(--amber-soft)}
+.revs{margin-top:6px}.revs>summary{cursor:pointer;font-size:12.5px;color:var(--bench)}.revbody{padding:6px 2px;display:grid;gap:6px}.revhead{font-size:12.5px;color:var(--pencil)}
+.revbody .fnd{display:flex;gap:8px;align-items:flex-start;font-size:13px}
+.pin{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px 12px 0;max-height:52%;overflow:auto;flex:none}.pin:empty{display:none}
+.pincard{border-radius:12px;padding:10px 12px;font-size:13.5px;border:1px solid var(--rule);background:var(--surface);display:grid;gap:6px}
+.pincard.ready{border-color:var(--bench);background:var(--bench-soft)}.pincard.warn{border-color:var(--amber);background:var(--amber-soft)}.pincard.bad{border-color:var(--red);background:var(--red-soft)}
+.pincard .pt{font-family:var(--display);font-weight:600;font-size:15px}.pincard .pc{color:var(--ink)}.pincard .pl ul{margin:4px 0 0;padding-left:18px}.pincard .row{margin-top:2px}
+.pincard.slim{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.jobcard{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;min-width:0}.log>*{min-width:0;flex:none}details.gate{min-width:0}.jobcard.cur{border:1px solid var(--rule);border-radius:12px;padding:8px;background:var(--paper)}
+.jobhead .tag{flex:none}.jobhead{min-width:0;display:flex;align-items:center;gap:8px;padding:2px 2px 4px;font-size:13.5px}.jobhead .jp{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.jk{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--pencil);font-weight:600;white-space:nowrap}
+.pastrun>summary .pr{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pastrun>.jobcard{padding:0 8px 8px}
+.gates{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}.pincard details.pl>summary{cursor:pointer;list-style:none}.pincard ul{margin:3px 0 0;padding-left:18px;font-size:13px;color:var(--pencil)}
+.msg .who{font-size:11.5px;font-weight:600;color:var(--bench);margin-bottom:2px}.msg .meta{font-size:11px;opacity:.65;margin-top:3px}
+.msg.user .meta{color:var(--paper)}
+.evt{font-size:12.5px;color:var(--pencil);text-align:center;padding:2px 8px}.evt.sys{color:var(--red)}
+.workingbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-top:1px solid var(--rule);background:var(--ember-soft)}
+.composernote{font-size:12.5px;color:var(--pencil);padding:0 12px 10px}.composernote:empty{display:none}
+.askmeta{font-size:13.5px;color:var(--pencil);margin-top:10px}
+.pendingnew{display:grid;gap:6px;margin-top:12px}.pn{display:flex;gap:10px;align-items:center;font-size:14px;background:var(--surface);border:1px dashed var(--rule);border-radius:10px;padding:8px 12px}
+.tile .tt{flex:1;min-width:0;display:grid;gap:3px}.tile .tt b{flex:none}.lines{display:flex;gap:6px;flex-wrap:wrap}
+.ln{font-size:12px;font-weight:600;border-radius:6px;padding:1px 7px;background:var(--sunk);color:var(--pencil)}.ln.ok{background:var(--add-soft);color:var(--add)}.ln.warn{background:var(--amber-soft);color:var(--amber)}.ln.act{background:var(--ember-soft);color:var(--ember)}
+.rorun{font-size:11.5px;color:var(--pencil);margin-top:2px}.rorun.warn{color:var(--amber);font-weight:600}
+/* the idea screen is exactly one viewport tall: with flex:1 inside an auto-height column it grew to its
+   content, which pushed the tab bar and the message box below the fold */
+@media(min-width:901px){.idea{flex:0 0 auto}}

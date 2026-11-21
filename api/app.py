@@ -1,5 +1,5 @@
-"""FastAPI layer under the Gadget Forge UI. `uvicorn api.app:app --reload`
-The UI owns no data: it creates jobs and reads Atlas."""
+"""FastAPI layer under the Gadget Forge viewer (`python -m gadgetforge` starts it with the conversation runner).
+The viewer reads the ledger, queues the user's messages for the runner, and is where merges are approved."""
 import json
 import time
 import os
@@ -16,12 +16,21 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import forge
-from forge import gitops, session
+from forge import gitops, session, thread, toolchain, views
 from forge.plan import load_catalogue
+from forge.runner import Runner
 
 forge.require_config()
 app = FastAPI(title="Gadget Forge viewer API")
 _db = None
+RUNNER = None          # set by `python -m gadgetforge`; a passive one answers status questions otherwise
+
+
+def runner():
+    global RUNNER
+    if RUNNER is None:
+        RUNNER = Runner(db)
+    return RUNNER
 
 
 def db():
@@ -85,7 +94,24 @@ def merge(job_id: str):
     r = session.merge(db(), job_id)
     if not r["merged"]:
         raise HTTPException(409, r["reason"])
-    return r
+    job = db().jobs.find_one({"_id": ObjectId(job_id)})
+    thread.say(db(), job["createdBy"], job["ideaSlug"], "Merged into the idea on main from the viewer.", "viewer",
+               role="event", job_id=job_id)
+    return _j(r)
+
+
+@app.get("/jobs/{job_id}/summary")
+def change_summary(job_id: str):
+    job = db().jobs.find_one({"_id": ObjectId(job_id)})
+    if not job:
+        raise HTTPException(404)
+    return _j(views.summary(db(), job))
+
+
+@app.get("/jobs/{job_id}/reviews")
+def job_reviews(job_id: str):
+    """Full review findings, fetched when the user opens a review (the thread poll carries summaries only)."""
+    return _j(list(db().reviews.find({"jobId": ObjectId(job_id)}).sort("ts", 1)))
 
 
 @app.get("/state")
@@ -181,28 +207,82 @@ def cover_info(job_id: str):
 
 @app.get("/ideas")
 def ideas(user: str = "demo"):
-    """One entry per idea folder, newest first, with the state of its latest job."""
-    out = {}
-    for j in db().jobs.find({"createdBy": user}).sort("createdAt", 1):
-        e = out.setdefault(j["ideaSlug"], {"slug": j["ideaSlug"], "title": j["prompt"], "jobs": 0})
-        e["jobs"] += 1
-        e["status"] = j["status"]
-        e["gates"] = [g["status"] for g in j["gates"]]
-        e["updated"] = j["createdAt"]
-    on_main = {i["slug"] for i in db().ideas.find({"userId": user})}
-    for e in out.values():
-        e["onMain"] = e["slug"] in on_main
-    return _j(sorted(out.values(), key=lambda e: e["updated"], reverse=True))
+    """One entry per idea, newest first: what is on main and the change waiting for the user."""
+    return views.overview(db(), user, active_slugs=runner().active.keys())
+
+
+def _review_summaries(job_id):
+    out = []
+    for r in db().reviews.find({"jobId": job_id}).sort("ts", 1):
+        fs = r.get("findings", [])
+        out.append({"gateId": r["gateId"], "verdict": r["verdict"], "findings": len(fs),
+                    "blocking": sum(1 for f in fs if f.get("severity") == "blocking"), "ts": r["ts"]})
+    return out
 
 
 @app.get("/thread")
-def thread(slug: str, user: str = "demo", after: int = 0):
-    """Everything the idea screen needs in one poll: every job on this idea with its ledger."""
+def thread_view(slug: str, user: str = "demo", after: int = 0):
+    """Everything the idea screen needs in one poll: every job with its ledger and real state, the conversation,
+    and the Claude Code run in progress. Reviews come as summaries; full findings via /jobs/{id}/reviews."""
+    cur = views._Hashes()
+    active = runner().active
     jobs = []
     for j in db().jobs.find({"createdBy": user, "ideaSlug": slug}).sort("createdAt", 1):
-        jobs.append({"job": j, "actions": list(db().actions.find({"jobId": j["_id"]}).sort("ts", 1)),
-                     "reviews": list(db().reviews.find({"jobId": j["_id"]}).sort("ts", 1))})
-    return _j({"jobs": jobs})
+        jobs.append({"job": j, "state": views.job_state(db(), j, cur, active_run=slug in active),
+                     "actions": list(db().actions.find({"jobId": j["_id"]}).sort("ts", 1)),
+                     "reviews": _review_summaries(j["_id"])})
+    run = db().runs.find_one({"userId": user, "slug": slug, "status": "running"}, sort=[("startedAt", -1)])
+    return _j({"jobs": jobs, "messages": thread.messages(db(), user, slug), "run": run,
+               "runner": runner().status(db())})
+
+
+class Say(BaseModel):
+    user: str = "demo"
+    slug: str | None = None
+    text: str
+
+
+@app.post("/messages")
+def post_message(body: Say):
+    """The user typing in the viewer: queued for Claude Code (or kept until conversations are turned on)."""
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(400, "empty message")
+    mid = thread.queue(db(), body.user, body.slug or thread.NEW_IDEA, text)
+    st = runner().status(db())
+    return {"queued": True, "id": str(mid), "runnerEnabled": st["enabled"], "claude": st["claude"]}
+
+
+@app.get("/messages/pending")
+def pending_new(user: str = "demo"):
+    """New-idea messages still waiting for (or being worked on by) Claude Code, for the home page."""
+    return _j(list(db().messages.find({"userId": user, "slug": thread.NEW_IDEA}).sort("ts", -1).limit(10)))
+
+
+@app.get("/runner")
+def runner_status(user: str = "demo"):
+    return _j(runner().status(db()))
+
+
+class RunnerSettings(BaseModel):
+    user: str = "demo"
+    enabled: bool
+
+
+@app.put("/runner")
+def runner_settings(body: RunnerSettings):
+    db().settings.update_one({"_id": body.user}, {"$set": {"runner.enabled": body.enabled}}, upsert=True)
+    return _j(runner().status(db()))
+
+
+@app.post("/runs/{slug}/stop")
+def stop_run(slug: str):
+    return {"stopped": runner().stop_run(slug)}
+
+
+@app.get("/toolchain")
+def toolchain_report():
+    return toolchain.report()
 
 
 @app.get("/jobs/{job_id}/model.stl")

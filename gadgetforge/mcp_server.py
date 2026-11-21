@@ -9,7 +9,7 @@ import json
 import os
 import socket
 import sys
-import threading
+from pathlib import Path
 
 import forge
 
@@ -17,7 +17,7 @@ forge.require_config()
 
 from mcp.server.fastmcp import FastMCP  # noqa: E402
 
-from forge import session, tray  # noqa: E402
+from forge import session, thread, toolchain, tray, views  # noqa: E402
 
 PORT = int(os.environ.get("GF_PORT", os.environ.get("PORT", "7610")))
 USER = os.environ.get("GF_USER", "demo")
@@ -42,13 +42,22 @@ def _view(slug=None):
     return f"http://localhost:{PORT}/" + (f"#/idea/{slug}" if slug else "")
 
 
+SOURCE = os.environ.get("GF_SOURCE", "desktop")      # desktop (the plugin) or headless (launched by the viewer)
+RUN_ID = os.environ.get("GF_RUN_ID")
+
+
 def start_viewer():
+    """The viewer runs as its own process so it, and the conversations it runs, outlive the Claude desktop app."""
     with socket.socket() as s:
         if s.connect_ex(("127.0.0.1", PORT)) == 0:
             return                                  # already running (another session, or python -m gadgetforge)
-    import uvicorn
-    cfg = uvicorn.Config("api.app:app", host="127.0.0.1", port=PORT, log_level="warning", log_config=None)
-    threading.Thread(target=uvicorn.Server(cfg).run, daemon=True).start()
+    import subprocess
+    root = Path(__file__).resolve().parent.parent
+    (root / "data").mkdir(exist_ok=True)
+    log = open(root / "data" / "viewer.log", "ab")
+    subprocess.Popen([sys.executable, "-m", "gadgetforge"], cwd=str(root), stdin=subprocess.DEVNULL, stdout=log,
+                     stderr=log, env={**os.environ, "GF_NO_BROWSER": "1", "GF_PORT": str(PORT)},
+                     start_new_session=True)
 
 
 @mcp.tool()
@@ -63,6 +72,7 @@ def forge_bench() -> dict:
             "breadboards": [{"id": p["partId"], "name": p["name"]} for p in parts.values() if p["category"] == "breadboard"],
             "printers": [{"id": p["printerId"], "name": p["name"], "bed_mm": p["bed_mm"]} for p in printers.values()],
             "tray_pieces_to_print": tray.suggest(saved.get("boardId"), saved.get("breadboardId")) if saved.get("breadboardId") else None,
+            "toolchain": toolchain.report(),
             "bench_page": f"http://localhost:{PORT}/bench.html"}
 
 
@@ -78,11 +88,9 @@ def forge_set_bench(board_id: str, breadboard_id: str, printer_id: str = "generi
 
 @mcp.tool()
 def forge_ideas() -> list:
-    """The user's existing ideas (slug, title, status). Use a slug with forge_start to change an existing idea."""
-    out = []
-    for i in db().ideas.find({"userId": USER}):
-        out.append({"slug": i["slug"], "title": i.get("summary"), "status": i.get("status"), "view": _view(i["slug"])})
-    return out
+    """The user's ideas: what is on main (and whether it went stale) and any change waiting for them, with the
+    same labels the viewer shows. Use a slug with forge_start to change an existing idea."""
+    return [{**e, "view": _view(e["slug"])} for e in views.overview(db(), USER)]
 
 
 @mcp.tool()
@@ -146,10 +154,33 @@ def forge_status(job_id: str) -> dict:
 
 
 @mcp.tool()
+def forge_summary(job_id: str) -> dict:
+    """The change summary the viewer shows above Merge: what changed, what is proven, what is not, stale gates
+    and blocking review findings. Show it to the user before asking whether to merge."""
+    return views.summary(db(), session._job(db(), job_id))
+
+
+@mcp.tool()
 def forge_merge(job_id: str) -> dict:
-    """Merge a verified change into the idea on main. Only call this after the user has explicitly approved the
-    merge in this conversation."""
+    """Merge a verified change into the idea on main. Only after the user has seen forge_summary and said yes,
+    here or with the Merge button in the viewer. Refused when a gate is stale."""
     return _quiet(session.merge, db(), job_id)
+
+
+@mcp.tool()
+def forge_thread(slug: str) -> list:
+    """The idea's conversation, shared with the Gadget Forge viewer: what the user typed there and what Claude
+    said from the viewer or the desktop app. Read it before acting on an idea."""
+    return [{"source": m["source"], "role": m["role"], "text": m["text"], "ts": m["ts"].isoformat()}
+            for m in thread.messages(db(), USER, slug)][-60:]
+
+
+@mcp.tool()
+def forge_say(slug: str, text: str, job_id: str = "") -> dict:
+    """Post a message to the idea's conversation in the viewer (progress, results, review findings, questions).
+    The user reads the viewer, so report there as well as here."""
+    mid = thread.say(db(), USER, slug or thread.NEW_IDEA, text, SOURCE, job_id=job_id or None, run_id=RUN_ID)
+    return {"posted": True, "id": str(mid), "view": _view(slug or None)}
 
 
 @mcp.tool()

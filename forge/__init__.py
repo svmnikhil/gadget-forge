@@ -18,6 +18,10 @@ except ImportError:
     pass
 
 
+from .toolchain import extend_path as _extend_path
+_extend_path()   # the desktop app's short PATH hides Homebrew tools
+
+
 def db_uri():
     uri = os.environ.get("MONGODB_URI", "").strip()
     if not uri:

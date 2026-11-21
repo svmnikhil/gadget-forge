@@ -1,0 +1,253 @@
+"""The viewer's conversations: each user message becomes a turn of Claude Code (`claude -p`), run on this
+computer with the user's own Claude sign-in. Gadget Forge never reads, stores or forwards login tokens; it only
+starts the `claude` command the user installed and signed in to.
+
+Rules the runner enforces:
+- The API key is removed from the environment, so the run uses the Claude plan, never API billing.
+- Only Gadget Forge's own tools are allowed, and never forge_merge: merging stays a button the user presses.
+  No shell, no file editing, no web.
+- One run per idea at a time. Messages that arrive during a run wait, and go into the next turn together.
+- Each idea keeps one Claude Code session, resumed with --resume, so the conversation carries across turns.
+- Claude reports to the user with forge_say; if it asks a question it ends its turn and the reply resumes it.
+
+The same `command()` is used by scripts/spike_headless.py, so the spike tests exactly what the viewer runs.
+"""
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import ledger, thread, toolchain
+
+ROOT = Path(__file__).resolve().parent.parent
+RUNS = ROOT / "data" / "runs"
+SERVER = "gadgetforge"
+ALLOWED = ["forge_bench", "forge_ideas", "forge_start", "forge_brief", "forge_submit", "forge_status",
+           "forge_evidence", "forge_review", "forge_cancel", "forge_summary", "forge_thread", "forge_say"]
+DISALLOWED = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task",
+              f"mcp__{SERVER}__forge_merge", f"mcp__{SERVER}__forge_set_bench"]
+SECRET_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+RUN_TIMEOUT_S = int(os.environ.get("GF_RUN_TIMEOUT_S", "1800"))
+
+HEADLESS_RULES = """
+You are running headless, started by the Gadget Forge viewer on the user's computer. The user reads the
+viewer, not your output: report progress, results, review findings and questions with forge_say (pass the
+idea's slug, and the job id when there is one). Keep each forge_say short and concrete.
+- Read forge_thread first to see the conversation so far, including anything said from Claude desktop.
+- You can never merge. When a change is ready, say so with forge_say; the user presses Merge in the viewer.
+- When you need the user's answer, ask it with forge_say and end your turn; their reply resumes this session.
+- Messages the user sends while you work arrive in your next turn.
+"""
+
+
+def claude_bin():
+    toolchain.extend_path()
+    return shutil.which("claude")
+
+
+def tool_names(names):
+    return [f"mcp__{SERVER}__{n}" for n in names]
+
+
+def skill_text():
+    f = ROOT / "plugin" / "gadgetforge" / "skills" / "forge-gadget" / "SKILL.md"
+    body = f.read_text() if f.exists() else ""
+    if body.startswith("---"):
+        body = body.split("---", 2)[2]
+    return body.strip() + "\n" + HEADLESS_RULES
+
+
+def mcp_config(run_id, user):
+    """Per-run MCP config: the same server the plugin uses, labelled headless and tagged with the run."""
+    d = RUNS / run_id
+    d.mkdir(parents=True, exist_ok=True)
+    cfg = {"mcpServers": {SERVER: {"command": "bash", "args": [str(ROOT / "plugin" / "gadgetforge" / "server-launch.sh")],
+                                   "env": {"GADGETFORGE_HOME": str(ROOT), "GF_SOURCE": "headless", "GF_RUN_ID": run_id,
+                                           "GF_USER": user}}}}
+    p = d / "mcp.json"
+    p.write_text(json.dumps(cfg, indent=1))
+    return p
+
+
+def command(prompt, config_path, session_id=None, claude=None):
+    cmd = [claude or claude_bin() or "claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
+           "--mcp-config", str(config_path), "--strict-mcp-config",
+           "--allowedTools", ",".join(tool_names(ALLOWED)),
+           "--disallowedTools", ",".join(DISALLOWED),
+           "--append-system-prompt", skill_text()]
+    if session_id:
+        cmd += ["--resume", session_id]
+    return cmd
+
+
+def clean_env():
+    env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
+    env.pop("CLAUDECODE", None)
+    return env
+
+
+def prompt_for(slug, texts, is_new):
+    said = "\n\n".join(texts)
+    if is_new:
+        return (f"The user wrote in the Gadget Forge viewer, starting a new idea:\n\n{said}\n\n"
+                "Forge it: call forge_bench, then forge_start with the idea in their words, then work the gates. "
+                "Report to the user with forge_say using the slug forge_start returns.")
+    return (f"The user wrote in the Gadget Forge viewer about the idea '{slug}':\n\n{said}\n\n"
+            f"Call forge_thread('{slug}') for the conversation so far, then do what they ask. To change the idea, "
+            f"call forge_start with slug '{slug}'. Report with forge_say.")
+
+
+AUTH_HINTS = ("login", "log in", "logged in", "sign in", "authenticate", "authentication", "unauthorized", "oauth")
+
+
+class Runner:
+    """Lives in the viewer process. Picks up queued viewer messages and runs Claude Code for them."""
+
+    def __init__(self, db_factory, user="demo", poll_s=2.0):
+        self.db_factory, self.user, self.poll_s = db_factory, user, poll_s
+        self.active = {}            # slug -> {"proc", "runId"}
+        self.lock = threading.Lock()
+        self._stop = False
+
+    # -- settings ---------------------------------------------------------------------------------
+    def enabled(self, db):
+        return bool(((db.settings.find_one({"_id": self.user}) or {}).get("runner") or {}).get("enabled"))
+
+    def status(self, db):
+        r = (db.settings.find_one({"_id": self.user}) or {}).get("runner") or {}
+        spike = ROOT / "data" / "spike-result.json"
+        return {"enabled": bool(r.get("enabled")), "claude": bool(claude_bin()), "signedOut": bool(r.get("signedOut")),
+                "lastError": r.get("lastError"), "active": sorted(self.active),
+                "spike": json.loads(spike.read_text()) if spike.exists() else None}
+
+    # -- loop -------------------------------------------------------------------------------------
+    def start(self):
+        threading.Thread(target=self._loop, daemon=True, name="gf-runner").start()
+
+    def _loop(self):
+        while not self._stop:
+            try:
+                self.tick(self.db_factory())
+            except Exception as e:      # the loop must survive a bad row or a database blip
+                print(f"[gadgetforge runner] {type(e).__name__}: {e}", flush=True)
+            time.sleep(self.poll_s)
+
+    def tick(self, db):
+        if not self.enabled(db):
+            return
+        groups = {}
+        for m in thread.queued(db):
+            groups.setdefault(m["slug"], []).append(m)
+        for slug, msgs in groups.items():
+            with self.lock:
+                if slug in self.active:
+                    continue
+                self.active[slug] = {"proc": None, "runId": None}
+            threading.Thread(target=self.run, args=(db, slug, msgs), daemon=True).start()
+
+    def stop_run(self, slug):
+        a = self.active.get(slug)
+        if a and a.get("proc"):
+            a["proc"].terminate()
+            return True
+        return False
+
+    # -- one turn ---------------------------------------------------------------------------------
+    def run(self, db, slug, msgs):
+        run_id = uuid.uuid4().hex[:10]
+        with self.lock:
+            self.active.setdefault(slug, {"proc": None, "runId": None})
+        is_new = slug == thread.NEW_IDEA
+        thread.mark(db, [m["_id"] for m in msgs], "sent", run_id)
+        sess = None if is_new else (db.claude_sessions.find_one({"_id": f"{self.user}:{slug}"}) or {}).get("sessionId")
+        started = ledger.now()
+        run = {"_id": run_id, "userId": self.user, "slug": slug, "status": "running", "startedAt": started,
+               "messageIds": [m["_id"] for m in msgs], "resumed": bool(sess)}
+        db.runs.insert_one(run)
+        claude = claude_bin()
+        if not claude:
+            self._fail(db, slug, run_id, "Claude Code is not installed on this computer. Install it, then run `claude` once in Terminal to sign in.")
+            return
+        cmd = command(prompt_for(slug, [m["text"] for m in msgs], is_new), mcp_config(run_id, self.user), sess, claude)
+        log = (RUNS / run_id / "stream.jsonl").open("w")
+        result, session_id, said_any, err_tail = None, sess, False, []
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                    text=True, env=clean_env(), cwd=str(ROOT))
+            self.active[slug]["proc"] = proc
+            self.active[slug]["runId"] = run_id
+            killer = threading.Timer(RUN_TIMEOUT_S, proc.terminate)
+            killer.start()
+            for line in proc.stdout:
+                log.write(line)
+                try:
+                    ev = json.loads(line)
+                except ValueError:
+                    continue
+                if ev.get("session_id"):
+                    session_id = ev["session_id"]
+                if ev.get("type") == "assistant":
+                    for block in (ev.get("message") or {}).get("content", []):
+                        if block.get("type") == "tool_use":
+                            name = block.get("name", "").replace(f"mcp__{SERVER}__", "")
+                            if name == "forge_say":
+                                said_any = True
+                            elif name.startswith("forge_"):
+                                gate = (block.get("input") or {}).get("gate")
+                                db.runs.update_one({"_id": run_id}, {"$set": {"doing": name + (f" · {gate}" if gate else ""),
+                                                                              "doingAt": ledger.now()}})
+                if ev.get("type") == "result":
+                    result = ev
+            err_tail = proc.stderr.read().splitlines()[-8:]
+            proc.wait()
+            killer.cancel()
+        except Exception as e:
+            err_tail = [f"{type(e).__name__}: {e}"]
+        finally:
+            log.close()
+        self._finish(db, slug, run_id, started, result, session_id, said_any, err_tail, is_new)
+
+    def _finish(self, db, slug, run_id, started, result, session_id, said_any, err_tail, is_new):
+        real_slug = slug
+        if is_new:
+            j = db.jobs.find_one({"createdBy": self.user, "createdAt": {"$gte": started}}, sort=[("createdAt", 1)])
+            if j:
+                real_slug = j["ideaSlug"]
+                thread.adopt(db, self.user, run_id, real_slug)
+        if session_id and real_slug != thread.NEW_IDEA:
+            db.claude_sessions.update_one({"_id": f"{self.user}:{real_slug}"},
+                                          {"$set": {"sessionId": session_id, "ts": ledger.now()}}, upsert=True)
+        ok = bool(result) and not result.get("is_error")
+        text = " ".join(err_tail + [str((result or {}).get("result") or "")]).lower()
+        upd = {"status": "done" if ok else "error", "endedAt": ledger.now(), "slug": real_slug, "sessionId": session_id}
+        if result:
+            upd.update({"turns": result.get("num_turns"), "durationMs": result.get("duration_ms"),
+                        "costEstimateUsd": result.get("total_cost_usd"), "usage": result.get("usage")})
+        db.runs.update_one({"_id": run_id}, {"$set": upd})
+        settings_upd = {"runner.signedOut": False, "runner.lastError": None}
+        if not ok:
+            reason = (result or {}).get("result") or " ".join(err_tail)[-500:] or "Claude Code stopped without a result"
+            if any(h in text for h in AUTH_HINTS):
+                settings_upd = {"runner.signedOut": True,
+                                "runner.lastError": "Claude Code is signed out. Open Terminal and run `claude` once to sign in."}
+                reason = settings_upd["runner.lastError"]
+            else:
+                settings_upd["runner.lastError"] = reason[:500]
+            thread.say(db, self.user, real_slug, f"Claude Code could not finish this turn: {reason[:500]}", "system",
+                       role="event", run_id=run_id)
+        elif not said_any and (result or {}).get("result"):
+            thread.say(db, self.user, real_slug, result["result"], "headless", run_id=run_id)
+        db.settings.update_one({"_id": self.user}, {"$set": settings_upd}, upsert=True)
+        with self.lock:
+            self.active.pop(slug, None)
+
+    def _fail(self, db, slug, run_id, reason):
+        db.runs.update_one({"_id": run_id}, {"$set": {"status": "error", "endedAt": ledger.now(), "error": reason}})
+        db.settings.update_one({"_id": self.user}, {"$set": {"runner.lastError": reason}}, upsert=True)
+        thread.say(db, self.user, slug, reason, "system", role="event", run_id=run_id)
+        with self.lock:
+            self.active.pop(slug, None)

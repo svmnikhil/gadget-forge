@@ -207,15 +207,17 @@ export function mountAssembly(el, data, onSelect) {
 
   const ctl = new OrbitControls(cam, ren.domElement); ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI / 2.05;
   const HOME = [-.1, .72, .9];
-  let touched = false; ctl.addEventListener('start', () => { touched = true; });
-  const home = () => { touched = false; frameScene(cam, ctl, root, HOME); };
+  let touched = false, homeD = 1; ctl.addEventListener('start', () => { touched = true; });
+  const frameHome = () => { frameScene(cam, ctl, root, HOME); homeD = cam.position.distanceTo(ctl.target); };
+  const home = () => { touched = false; frameHome(); };
   const fit = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
-    if (!touched) frameScene(cam, ctl, root, HOME); };
+    if (!touched) frameHome(); };
   new ResizeObserver(fit).observe(el); fit();
   ren.domElement.addEventListener('dblclick', home);
 
-  // pin markers: a small constant-screen-size label at every part pin's breadboard hole
-  const markers = [];
+  // pin labels: shown for the selected part or net, or for every pin once you zoom in; hidden at the
+  // overview distance, where dozens of labels overlap into an unreadable cluster
+  const markers = []; let pinsLayer = true, selPins = null;
   for (const p of conn.parts) for (const [pname, holes] of Object.entries(p.pins)) for (const hgroup of [holes]) {
     const [mx, mz] = holeXY(Array.isArray(hgroup) ? hgroup[0] : hgroup);
     const text = `${p.ref}.${pname}`;
@@ -224,7 +226,7 @@ export function mountAssembly(el, data, onSelect) {
     g2.fillStyle = 'rgba(22,33,31,.82)'; g2.beginPath(); g2.roundRect((128 - tw) / 2, 2, tw, 32, 8); g2.fill();
     g2.fillStyle = '#fff'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(text, 64, 19);
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(cnv), depthTest: false, transparent: true}));
-    sp.center.set(.5, -.35); sp.position.set(mx, BB_H + 1.2, mz); sp.renderOrder = 5;
+    sp.center.set(.5, -.35); sp.position.set(mx, BB_H + 1.2, mz); sp.renderOrder = 5; sp.userData.pin = text;
     root.add(sp); markers.push(sp);
   }
 
@@ -233,14 +235,16 @@ export function mountAssembly(el, data, onSelect) {
   const cubeTick = addViewCube(hud, cam, ctl, home);
   addLayerStack(hud, [
     {label: 'Wires', icon: ICONS.wire, set: on => { for (const w of wireMeshes) w.visible = on; }},
-    {label: 'Pins', icon: ICONS.tag, set: on => { for (const m of markers) m.visible = on; }},
+    {label: 'Pins', icon: ICONS.tag, set: on => { pinsLayer = on; }},
   ]);
   const hb = document.createElement('button'); hb.className = 'layer homebtn on'; hb.innerHTML = ICONS.home + '<span>Home</span>';
   hb.onclick = home; hud.querySelector('.layers').appendChild(hb);
 
   let alive = true; (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update();
     const k = .013;                       // constant on-screen size whatever the zoom
-    for (const m of markers) { const d2 = cam.position.distanceTo(m.position); m.scale.set(d2 * k * 3.2, d2 * k, 1); }
+    const wp = new THREE.Vector3();
+    for (const m of markers) { m.getWorldPosition(wp); const d2 = cam.position.distanceTo(wp); m.scale.set(d2 * k * 3.2, d2 * k, 1);
+      m.visible = pinsLayer && (selPins ? selPins.has(m.userData.pin) : d2 < homeD * .55); }
     cubeTick(); ren.render(scene, cam); })();
 
   // selection
@@ -252,6 +256,7 @@ export function mountAssembly(el, data, onSelect) {
     else if (sel?.kind === 'part') nets = conn.nets.filter(nt => nt.pins.some(p => p.startsWith(sel.ref + '.')));
     else if (sel?.kind === 'board') nets = conn.nets.filter(nt => nt.pins.some(p => p.startsWith(conn.board.ref + '.')));
     const names = new Set(nets.map(nt => nt.name)), pinsOn = new Set(nets.flatMap(nt => nt.pins)), any = !!sel;
+    selPins = any ? new Set([...pinsOn, ...(sel.kind === 'part' ? markers.map(m => m.userData.pin).filter(p => p.startsWith(sel.ref + '.')) : [])]) : null;
     for (const w of wireMeshes) { const on = !any || names.has(w.userData.net); w.material.opacity = on ? 1 : .12; w.scale.setScalar(1); }
     for (const pm of pinMeshes) { const on = any && pinsOn.has(pm.userData.pin); pm.material.emissive.set(on ? '#ffb300' : '#000'); pm.material.emissiveIntensity = on ? .9 : 0; }
     partGroups.forEach((g, i) => { const ref = conn.parts[i].ref, on = !any || [...pinsOn].some(p => p.startsWith(ref + '.'));
@@ -297,21 +302,25 @@ export function mountCoverScene(el, trayUrl, coverUrl) {
   const sun = new THREE.DirectionalLight(0xffffff, 1.3); sun.position.set(120, 240, 160); scene.add(sun);
   const root = new THREE.Group(); root.rotation.x = -Math.PI / 2; scene.add(root);
   const ctl = new OrbitControls(cam, ren.domElement); ctl.enableDamping = true;
-  const fit = () => { const w = el.clientWidth || 600, h = el.clientHeight || 420; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+  // Framing waits for BOTH meshes: framing on the cover alone (it often loads first) zoomed the camera into
+  // the tray, which then appeared as a huge slab. Reframe on resize until the user moves the camera.
+  let coverMesh = null, lift = 48, open = true, alive = true, loaded = 0, touched = false;
+  ctl.addEventListener('start', () => { touched = true; });
+  const VIEW = [-.4, .75, 1.0];
+  const frame = () => { if (loaded >= 2) frameScene(cam, ctl, root, VIEW); };
+  const fit = () => { const w = el.clientWidth || 600, h = el.clientHeight || 420; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); if (!touched) frame(); };
   new ResizeObserver(fit).observe(el); fit();
-  let coverMesh = null, lift = 48, open = true, alive = true;
   const loader = new STLLoader();
-  loader.load(trayUrl, g => { g.computeVertexNormals(); root.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({color: 0x2f8f80, metalness: .15, roughness: .55}))); });
+  loader.load(trayUrl, g => { g.computeVertexNormals(); root.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({color: 0x2f8f80, metalness: .15, roughness: .55}))); loaded++; frame(); });
   loader.load(coverUrl, g => {
-    g.computeVertexNormals(); g.computeBoundingBox();
-    const span = Math.max(g.boundingBox.max.x - g.boundingBox.min.x, g.boundingBox.max.y - g.boundingBox.min.y);
+    g.computeVertexNormals();
     coverMesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({color: 0xc98a3a, metalness: .1, roughness: .5, transparent: true, opacity: .95}));
-    coverMesh.position.z = lift; root.add(coverMesh);
-    frameScene(cam, ctl, root, [-.4, .75, 1.0]);
+    coverMesh.position.z = lift; root.add(coverMesh); loaded++; frame();
   });
-  ren.domElement.addEventListener('dblclick', () => frameScene(cam, ctl, root, [-.4, .75, 1.0]));
+  const home = () => { touched = false; frame(); };
+  ren.domElement.addEventListener('dblclick', home);
   const hud = document.createElement('div'); hud.className = 'vizhud'; el.appendChild(hud);
-  const cubeTick = addViewCube(hud, cam, ctl, () => frameScene(cam, ctl, root, [-.4, .75, 1.0]));
+  const cubeTick = addViewCube(hud, cam, ctl, home);
   (function loop() { if (!alive) return; requestAnimationFrame(loop); cubeTick(); ctl.update();
     if (coverMesh) { const t = open ? lift : 0; coverMesh.position.z += (t - coverMesh.position.z) * .12; }
     ren.render(scene, cam); })();

@@ -74,9 +74,23 @@ def _v3_cancelled_status(db):
     db.command("collMod", "jobs", validator=v)
 
 
+def _v4_conversations(db):
+    """The viewer owns the conversation: one message thread per idea, Claude Code runs, and the Claude Code
+    session each idea resumes."""
+    existing = db.list_collection_names()
+    for name in ("messages", "runs", "claude_sessions"):
+        if name not in existing:
+            db.create_collection(name)
+    db.messages.create_index([("userId", ASCENDING), ("slug", ASCENDING), ("ts", ASCENDING)], name="thread")
+    db.messages.create_index([("role", ASCENDING), ("status", ASCENDING), ("ts", ASCENDING)], name="queue")
+    db.runs.create_index([("userId", ASCENDING), ("slug", ASCENDING), ("startedAt", ASCENDING)], name="idea_runs")
+
+
 MIGRATIONS = [
     (1, "collections, validators and indexes", _v1_collections_validators_indexes),
-    (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),    (3, "jobs status enum includes cancelled", _v3_cancelled_status),
+    (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),
+    (3, "jobs status enum includes cancelled", _v3_cancelled_status),
+    (4, "conversation thread, Claude Code runs and sessions", _v4_conversations),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

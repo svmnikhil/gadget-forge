@@ -423,12 +423,19 @@ def submit(db, job_id, gate_id, design, lesson=None):
 
 
 def merge(db, job_id):
+    """Land a verified change. Refused, with the reason, when a gate went stale or the job is not ready."""
+    from . import views
     job = _job(db, job_id)
+    st = views.job_state(db, job)
+    if st["stale"]:
+        names = ", ".join(f"{s['gate']} ({s['why']})" for s in st["stale"])
+        return {"merged": False, "reason": f"stale: re-run before merging. {names}", "summary": views.summary(db, job)}
     idx, gate, _ = _current(db, job)
     if gate is None or gate["check"] != "human":
         return {"merged": False, "reason": "this job is not waiting for a merge review"}
+    summary = views.summary(db, job)
     ledger.record_gate(db, job["_id"], "merge_review", "human", 1, True, "approved", {}, "merged by user")
-    return {"merged": True, "commit": _land(db, job, "merged into the idea on main")}
+    return {"merged": True, "commit": _land(db, job, "merged into the idea on main"), "summary": summary}
 
 
 def cancel(db, job_id):
@@ -447,7 +454,10 @@ def status(db, job_id):
                                       "status": {"$in": ["verified", "failed"]}}).sort("ts", 1))
         gates.append({"gate": g["gateId"], "status": g.get("status", "pending"), "attempts": len(tries),
                       "last_output": tries[-1].get("output") if tries else None})
-    return {"jobId": str(job["_id"]), "slug": job["ideaSlug"], "kind": job["kind"], "status": job["status"], "idea": job["prompt"], "gates": gates}
+    from . import views
+    st = views.job_state(db, job)
+    return {"jobId": str(job["_id"]), "slug": job["ideaSlug"], "kind": job["kind"], "status": job["status"],
+            "state": st["label"], "stale": st["stale"], "stalled": st["stalled"], "idea": job["prompt"], "gates": gates}
 
 
 class Finding(BaseModel):
