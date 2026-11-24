@@ -73,6 +73,8 @@ elements:
       - roles/Reviewer.md
       - scripts/setup_atlas.py
       - scripts/spike_headless.py
+      - scripts/sw1_step0.py
+      - scripts/sw1_step0.command
       - swarm/__init__.py
       - swarm/elements.py
       - swarm/elements.yaml
