@@ -86,11 +86,49 @@ def _v4_conversations(db):
     db.runs.create_index([("userId", ASCENDING), ("slug", ASCENDING), ("startedAt", ASCENDING)], name="idea_runs")
 
 
+SWARM_VALIDATORS = {
+    "work_items": {"$jsonSchema": {"bsonType": "object",
+                   "required": ["title", "element", "complexity", "source", "files", "acceptance", "status"],
+                   "properties": {
+                       "element": {"enum": ["catalogue", "goal_spec_physics", "electrical_firmware", "shell", "viewer",
+                                            "platform", "corpus", "evaluation", "conductor"]},
+                       "complexity": {"enum": ["hard", "standard", "routine"]},
+                       "source": {"enum": ["plan", "gap", "check", "sentinel", "director", "handoff", "redteam", "split"]},
+                       "urgency": {"enum": ["low", "high", None]},
+                       "status": {"enum": ["queued", "designed", "examined", "preflight", "building", "checking",
+                                           "awaiting_director", "applied", "observed", "done", "reverted", "released",
+                                           "blocked"]},
+                       "blockedOn": {"enum": ["director", "physical", "secret", "dependency", "budget", None]},
+                       "files": {"bsonType": "array", "minItems": 1},
+                       "acceptance": {"bsonType": "object", "required": ["test", "environment", "source"],
+                                      "properties": {"environment": {"enum": ["unit", "mac", "live", "bench"]}}}}}},
+    "epochs": {"$jsonSchema": {"bsonType": "object", "required": ["hypothesis", "target", "items", "undone"]}},
+    "graveyard": {"$jsonSchema": {"bsonType": "object",
+                  "required": ["element", "approach", "whyItFailed", "evidence", "appliesTo"]}},
+}
+
+
+def _v5_swarm_queue(db):
+    """The agent swarm's work queue (swarm/queue.py): items, epochs, the graveyard of dead approaches, and the
+    per-element counters behind the revert brake (swarm/urgency.py). Adds collections only; touches no old data."""
+    existing = db.list_collection_names()
+    for name in ("work_items", "epochs", "graveyard", "swarm_counters"):
+        if name not in existing:
+            db.create_collection(name, validator=SWARM_VALIDATORS.get(name, {}))
+        elif name in SWARM_VALIDATORS:
+            db.command("collMod", name, validator=SWARM_VALIDATORS[name])
+    db.work_items.create_index([("status", ASCENDING), ("createdAt", ASCENDING)], name="queue")
+    db.work_items.create_index([("element", ASCENDING), ("status", ASCENDING)], name="element_status")
+    db.work_items.create_index([("epoch", ASCENDING)], name="epoch")
+    db.graveyard.create_index([("element", ASCENDING)], name="element")
+
+
 MIGRATIONS = [
     (1, "collections, validators and indexes", _v1_collections_validators_indexes),
     (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),
     (3, "jobs status enum includes cancelled", _v3_cancelled_status),
     (4, "conversation thread, Claude Code runs and sessions", _v4_conversations),
+    (5, "agent swarm: work items, epochs, graveyard, revert counters", _v5_swarm_queue),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

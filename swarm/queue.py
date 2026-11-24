@@ -1,0 +1,295 @@
+"""The swarm's work queue: items, leases, releases, attempts, epochs and the graveyard.
+
+Every status change goes through transition(); nothing else writes `status`. Agents never call this
+module directly: they submit through the swarm_* tools, and code moves the item.
+
+A note on leases. A turn holds one item under a lease that it must renew. When the lease lapses
+(no renewal, or the hard cap), the item goes back to the status it was waiting in before the turn
+took it, and the stall is counted. A second stall blocks the item so a person can read its log.
+"""
+import hashlib
+import uuid
+from datetime import datetime, timedelta, timezone
+
+STATUSES = ("queued", "designed", "examined", "preflight", "building", "checking", "awaiting_director",
+            "applied", "observed", "done", "reverted", "released", "blocked")
+COMPLEXITY = ("hard", "standard", "routine")
+SOURCES = ("plan", "gap", "check", "sentinel", "director", "handoff", "redteam", "split")
+ENVIRONMENTS = ("unit", "mac", "live", "bench")
+VERDICTS = ("pass", "fail", "fault")
+BLOCKED_ON = ("director", "physical", "secret", "dependency", "budget")
+RELEASE_REASONS = ("acceptance_test_wrong", "missing_dependency", "needs_split", "approach_dead",
+                   "environment_unavailable", "out_of_budget")
+
+# Where an item may go from each status. `blocked` returns only to the status it was blocked from.
+TRANSITIONS = {
+    "queued": {"designed", "released", "blocked"},
+    "designed": {"examined", "queued", "released", "blocked"},        # queued: the Examiner refused the test
+    "examined": {"preflight", "released", "blocked"},
+    "preflight": {"building", "examined", "released", "blocked"},     # examined: the approach was refused
+    "building": {"checking", "examined", "released", "blocked"},      # examined: the turn stalled or gave up
+    "checking": {"applied", "awaiting_director", "examined", "released", "blocked"},
+    "awaiting_director": {"applied", "released"},
+    "applied": {"observed", "reverted"},
+    "observed": {"done", "reverted"},
+    "done": {"reverted"},
+    "reverted": {"queued", "released"},
+    "released": {"queued"},
+    "blocked": set(),
+}
+# A status a turn works in, and the waiting status the item returns to when that turn's lease lapses.
+WORKING = {"preflight": "examined", "building": "examined", "checking": "examined"}
+
+RENEW_EVERY = timedelta(minutes=5)
+LAPSE_AFTER = timedelta(minutes=15)
+HARD_CAP = timedelta(minutes=45)
+MAX_STALLS = 2
+
+
+class QueueError(ValueError):
+    """A change the queue refuses: an illegal transition, a bad release, a lease held by someone else."""
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def _aware(dt):
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)      # mongomock returns naive datetimes
+
+
+def test_hash(source):
+    return hashlib.sha256(source.encode()).hexdigest()
+
+
+def _get(db, item_id):
+    item = db.work_items.find_one({"_id": item_id})
+    if not item:
+        raise QueueError(f"no work item {item_id}")
+    return item
+
+
+def _decision(who, what, at):
+    return {"who": who, "what": what, "at": at}
+
+
+def create(db, title, element, files, acceptance, complexity="standard", source="plan", source_ref=None, parent=None,
+           goal_tier=None, depends_on=(), epoch=None, model=None, at=None):
+    """A new item, queued. `acceptance` is {test: path, environment, expected, source: the test's text}."""
+    from . import elements
+    if element not in elements.ELEMENTS:
+        raise QueueError(f"unknown element {element}")
+    if complexity not in COMPLEXITY or source not in SOURCES:
+        raise QueueError(f"bad complexity or source: {complexity}, {source}")
+    if acceptance.get("environment") not in ENVIRONMENTS:
+        raise QueueError(f"acceptance.environment must be one of {ENVIRONMENTS}")
+    if not acceptance.get("test") or not acceptance.get("source"):
+        raise QueueError("an item needs its acceptance test (path and text) before anything is built")
+    if not files:
+        raise QueueError("an item must name the files it may change")
+    at = at or now()
+    item = {"_id": "W-" + uuid.uuid4().hex[:8], "title": title, "element": element, "epoch": epoch,
+            "complexity": complexity, "model": model, "source": source, "sourceRef": source_ref, "parent": parent,
+            "goalTier": goal_tier, "urgency": None, "urgencyReasons": [], "dependsOn": list(depends_on),
+            "files": sorted(files),
+            "acceptance": {"test": acceptance["test"], "environment": acceptance["environment"],
+                           "expected": acceptance.get("expected"), "source": acceptance["source"],
+                           "hash": None, "examinedBy": None, "examinedAt": None},
+            "status": "queued", "lease": None, "release": None, "blockedOn": None, "blockedFrom": None,
+            "branch": None, "base": None, "attempts": [], "stalls": 0, "handoff": None, "evidence": [],
+            "decisions": [_decision("code", "created", at)], "createdAt": at, "updatedAt": at}
+    db.work_items.insert_one(item)
+    return item
+
+
+def transition(db, item_id, to, who="code", what=None, at=None, **fields):
+    """The only way an item's status changes. Refuses anything TRANSITIONS does not allow."""
+    item = _get(db, item_id)
+    if to not in STATUSES:
+        raise QueueError(f"unknown status {to}")
+    if to not in TRANSITIONS[item["status"]]:
+        raise QueueError(f"{item_id}: {item['status']} -> {to} is not allowed")
+    at = at or now()
+    upd = {"status": to, "updatedAt": at, **fields}
+    db.work_items.update_one({"_id": item_id}, {"$set": upd, "$push": {
+        "decisions": _decision(who, what or f"{item['status']} -> {to}", at)}})
+    return _get(db, item_id)
+
+
+def mark_examined(db, item_id, examiner, at=None):
+    """The Examiner accepted the acceptance test: freeze it. Any later difference fails the scope check."""
+    item = _get(db, item_id)
+    at = at or now()
+    acc = {**item["acceptance"], "hash": test_hash(item["acceptance"]["source"]), "examinedBy": examiner,
+           "examinedAt": at}
+    return transition(db, item_id, "examined", who="agent", what=f"acceptance test frozen by {examiner}", at=at,
+                      acceptance=acc)
+
+
+def acceptance_intact(item):
+    acc = item["acceptance"]
+    return bool(acc.get("hash")) and test_hash(acc["source"]) == acc["hash"]
+
+
+# -- blocking -------------------------------------------------------------------------------------------
+
+def block(db, item_id, on, note, at=None):
+    item = _get(db, item_id)
+    if on not in BLOCKED_ON:
+        raise QueueError(f"blockedOn must be one of {BLOCKED_ON}")
+    if "blocked" not in TRANSITIONS[item["status"]]:
+        raise QueueError(f"{item_id}: {item['status']} cannot be blocked")
+    return transition(db, item_id, "blocked", what=f"blocked on {on}: {note}", at=at, blockedOn=on,
+                      blockedFrom=item["status"], lease=None)
+
+
+def unblock(db, item_id, who, note, at=None):
+    item = _get(db, item_id)
+    if item["status"] != "blocked":
+        raise QueueError(f"{item_id} is not blocked")
+    at = at or now()
+    back = WORKING.get(item["blockedFrom"], item["blockedFrom"])
+    db.work_items.update_one({"_id": item_id}, {"$set": {"status": back, "blockedOn": None, "blockedFrom": None,
+                                                        "stalls": 0, "updatedAt": at},
+                                               "$push": {"decisions": _decision(who, f"unblocked: {note}", at)}})
+    return _get(db, item_id)
+
+
+# -- leases ---------------------------------------------------------------------------------------------
+
+def take(db, item_id, holder, to, at=None):
+    """Start a turn on an item: move it into a working status under a lease. One holder at a time."""
+    item = _get(db, item_id)
+    if item.get("lease"):
+        raise QueueError(f"{item_id} is already leased by {item['lease']['holder']}")
+    if to not in WORKING:
+        raise QueueError(f"{to} is not a status a turn works in")
+    at = at or now()
+    return transition(db, item_id, to, what=f"taken by {holder}", at=at,
+                      lease={"holder": holder, "takenAt": at, "renewedAt": at, "cap": at + HARD_CAP})
+
+
+def renew(db, item_id, holder, at=None):
+    """The heartbeat. Refused after the hard cap, and for anyone but the holder."""
+    item = _get(db, item_id)
+    lease = item.get("lease")
+    at = at or now()
+    if not lease or lease["holder"] != holder:
+        raise QueueError(f"{item_id} is not leased by {holder}")
+    if at >= _aware(lease["cap"]):
+        raise QueueError(f"{item_id}: the lease reached its hard cap")
+    db.work_items.update_one({"_id": item_id}, {"$set": {"lease.renewedAt": at}})
+    return _get(db, item_id)
+
+
+def give_back(db, item_id, holder):
+    """The turn ended in the normal way: drop the lease. The status change is a separate transition."""
+    item = _get(db, item_id)
+    if not item.get("lease") or item["lease"]["holder"] != holder:
+        raise QueueError(f"{item_id} is not leased by {holder}")
+    db.work_items.update_one({"_id": item_id}, {"$set": {"lease": None}})
+
+
+def lapsed(item, at):
+    lease = item.get("lease")
+    return bool(lease) and (at - _aware(lease["renewedAt"]) >= LAPSE_AFTER or at >= _aware(lease["cap"]))
+
+
+def reap(db, at=None):
+    """Return every item whose lease lapsed to its waiting status; block it on the second stall.
+    Returns [(item id, 'returned' | 'blocked')]."""
+    at = at or now()
+    out = []
+    for item in db.work_items.find({"lease": {"$ne": None}}):
+        if not lapsed(item, at):
+            continue
+        stalls = item.get("stalls", 0) + 1
+        holder = item["lease"]["holder"]
+        if stalls >= MAX_STALLS:
+            transition(db, item["_id"], "blocked", what=f"stalled {stalls} times (last holder {holder}); read the log",
+                       at=at, blockedOn="director", blockedFrom=item["status"], lease=None, stalls=stalls)
+            out.append((item["_id"], "blocked"))
+        else:
+            transition(db, item["_id"], WORKING[item["status"]], what=f"lease lapsed (holder {holder})", at=at,
+                       lease=None, stalls=stalls)
+            out.append((item["_id"], "returned"))
+    return out
+
+
+# -- attempts -------------------------------------------------------------------------------------------
+
+def record_attempt(db, item_id, approach, model, verdict, fast_scores=None, log_ref=None, unavailable=(), at=None):
+    """What a build turn tried and what the cascade said. A fault, or a check that could not run in this
+    environment, is recorded but never counts against the item."""
+    if verdict not in VERDICTS:
+        raise QueueError(f"verdict must be one of {VERDICTS}")
+    counts = verdict == "fail" and not unavailable
+    db.work_items.update_one({"_id": item_id}, {"$push": {"attempts": {
+        "approach": approach, "model": model, "verdict": verdict, "fastScores": fast_scores, "logRef": log_ref,
+        "unavailable": list(unavailable), "counts": counts, "at": at or now()}}})
+    return _get(db, item_id)
+
+
+def failures(item):
+    return sum(1 for a in item.get("attempts", []) if a.get("counts"))
+
+
+# -- release --------------------------------------------------------------------------------------------
+
+def release(db, item_id, reason, note, who="agent", children=None, graveyard=None, at=None):
+    """Give an item up for one of the fixed reasons.
+    approach_dead needs `graveyard` = {approach, whyItFailed, evidence}; needs_split needs two to four
+    `children`, each the keyword arguments of create(). Returns (item, [child ids])."""
+    item = _get(db, item_id)
+    if reason not in RELEASE_REASONS:
+        raise QueueError(f"release reason must be one of {RELEASE_REASONS}")
+    if not (note or "").strip():
+        raise QueueError("a release needs a note saying what was found")
+    if "released" not in TRANSITIONS[item["status"]]:
+        raise QueueError(f"{item_id}: {item['status']} cannot be released")
+    if reason == "approach_dead":
+        if not graveyard or not all((graveyard.get(k) or "") for k in ("approach", "whyItFailed", "evidence")):
+            raise QueueError("approach_dead must record the approach, why it failed and the evidence")
+    if reason == "needs_split" and not (children and 2 <= len(children) <= 4):
+        raise QueueError("needs_split must carry two to four child items")
+    at = at or now()
+    child_ids = []
+    if reason == "needs_split":
+        for c in children:
+            child = create(db, **{"source": "split", "parent": item_id, "epoch": item.get("epoch"), "at": at, **c})
+            child_ids.append(child["_id"])
+    if reason == "approach_dead":
+        bury(db, item["element"], graveyard["approach"], graveyard["whyItFailed"], graveyard["evidence"],
+             applies_to=[item_id], at=at)
+    out = transition(db, item_id, "released", who=who, what=f"released: {reason}", at=at, lease=None,
+                     release={"reason": reason, "note": note, "children": child_ids})
+    return out, child_ids
+
+
+# -- graveyard and epochs -------------------------------------------------------------------------------
+
+def bury(db, element, approach, why, evidence, applies_to=(), at=None):
+    doc = {"_id": "G-" + uuid.uuid4().hex[:8], "element": element, "approach": approach, "whyItFailed": why,
+           "evidence": evidence, "appliesTo": list(applies_to), "at": at or now()}
+    db.graveyard.insert_one(doc)
+    return doc
+
+
+def graveyard_for(db, element, item_id=None):
+    q = {"$or": [{"element": element}] + ([{"appliesTo": item_id}] if item_id else [])}
+    return list(db.graveyard.find(q).sort("at", 1))
+
+
+def open_epoch(db, hypothesis, target, items=(), at=None):
+    doc = {"_id": "E-" + uuid.uuid4().hex[:8], "startTag": None, "endTag": None, "hypothesis": hypothesis,
+           "target": target, "items": list(items), "before": None, "after": None, "verdict": None, "undone": False,
+           "openedAt": at or now()}
+    db.epochs.insert_one(doc)
+    return doc
+
+
+def next_ready(db):
+    """Items a turn could pick up now, oldest first: waiting, not leased, with every dependency done."""
+    done = {i["_id"] for i in db.work_items.find({"status": "done"}, {"_id": 1})}
+    waiting = db.work_items.find({"status": {"$in": ["queued", "designed", "examined"]}, "lease": None})
+    return [i for i in sorted(waiting, key=lambda i: i["createdAt"]) if set(i.get("dependsOn", [])) <= done]
