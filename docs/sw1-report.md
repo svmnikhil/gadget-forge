@@ -55,7 +55,7 @@ refuses to start on a computer where this file is missing or says failed.
 
 - **Order.** The brief says the spike comes first. Slices 1 to 4 were built before step 0 was closed
   because they are plain code with no model, database or network in them, and nothing in them depends on
-  what step 0 finds. Slices 5 to 8 do depend on it and were not started.
+  what step 0 finds. Slices 5 to 7 were built after step 0's records and the probe came back.
 - **Lapsed leases.** The brief says a lapsed lease returns the item to `queued`. It returns to the status
   it was waiting in before the turn took it (`examined` for a build turn), so the frozen acceptance test is
   kept and not designed again. The second stall blocks the item, as the brief says.
@@ -93,8 +93,7 @@ refuses to start on a computer where this file is missing or says failed.
 - **Stopping a turn kills its process group.** Found by test: terminating only `claude` leaves its children
   holding the output pipe. `forge/runner.py` stops idea conversations the old way and likely has the same gap.
 - **Migration v6** adds `swarm_turns`. Design and examine turns lease the item where it stands.
-- **Not wired in.** `python -m gadgetforge` does not start the supervisor yet; that comes with the Swarm
-  page's start and pause control (slice 7), after the tools exist (slice 6).
+- **Wired in with slice 7.** `python -m gadgetforge` starts the supervisor paused; the Swarm page turns it on.
 
 ## Slices 6 and 7 as built
 
