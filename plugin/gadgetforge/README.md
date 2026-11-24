@@ -8,7 +8,7 @@ your computer and does the placing, wiring, checking, record-keeping and the 3D 
 | Component | What it does |
 |---|---|
 | Skill `forge-gadget` | The design workflow: bench, start, brief, design, submit, fix, finish |
-| Skill `bench-setup` | Choose board, breadboard and printer; which tray pieces to print |
+| Skill `bench-setup` | Choose dev board, breadboard and 3D printer |
 | MCP server `gadgetforge` | Local tools backed by Gadget Forge's code and ledger; also starts the viewer at http://localhost:7610 (set GF_PORT / GF_DB_PORT to change the viewer and database ports) |
 
 ## Setup
