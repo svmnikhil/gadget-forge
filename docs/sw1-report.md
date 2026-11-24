@@ -14,7 +14,7 @@ below: the workspace can edit the repo, run Python and git, and reach PyPI, but 
 | 2 Queue | Built | `a4ed438` | 24 unit tests on an in-memory database; the migration has not run against the real MongoDB |
 | 3 Check cascade | Built | `0137915` | 16 unit tests on a throwaway repo, plus one real run on this repo: 133 tests, PASS, 91 s, worktree removed |
 | 4 Urgency | Built | `c3f9b75` | 44 unit tests |
-| 5 Supervisor | Built, not yet wired into the viewer | this commit | 18 unit tests with a fake `claude`; what the real Claude Code enforces is unproven until `scripts/sw1_profile_probe.command` is run on the Mac |
+| 5 Supervisor | Built, not yet wired into the viewer | `cab8713` | 18 unit tests with a fake `claude`; what the real Claude Code enforces is unproven until `scripts/sw1_profile_probe.command` is run on the Mac |
 | 6 Tools and agents | Not started | | |
 | 7 Swarm page | Not started | | |
 | 8 Trial epoch | Not started | | |
