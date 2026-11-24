@@ -237,8 +237,8 @@ async function tick(){try{if(slug){await render(await (await fetch(`/thread?slug
 
 async function bench(){try{const b=await (await fetch('/bench?user='+USER)).json(),c=$('benchcard');c.hidden=false;c.href='/bench.html?user='+USER;
   const nm=(L,id)=>(L.find(x=>x.partId===id)||{}).name;
-  c.innerHTML=b.onboarded?`<b>Your bench</b><span>${esc(nm(b.boards,b.settings.boardId)||'No board chosen')} · ${esc(nm(b.breadboards,b.settings.breadboardId))} · ${esc(b.printer.name)}</span><i>Tray library and settings →</i>`
-    :`<b>Set up your bench first</b><span>Tell Gadget Forge which dev board, breadboard and 3D printer you have, and print the suggested tray pieces.</span><i>Set up →</i>`;
+  c.innerHTML=b.onboarded?`<b>Your bench</b><span>${esc(nm(b.boards,b.settings.boardId)||'No board chosen')} · ${esc(nm(b.breadboards,b.settings.breadboardId))} · ${esc(b.printer.name)}</span><i>Bench settings →</i>`
+    :`<b>Set up your bench first</b><span>Tell Gadget Forge which dev board, breadboard and 3D printer you have.</span><i>Set up →</i>`;
   c.classList.toggle('todo',!b.onboarded)}catch(e){}}
 bench();route();setInterval(tick,1500);
 </script></body></html>
