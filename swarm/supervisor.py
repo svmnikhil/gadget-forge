@@ -39,6 +39,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TURNS = ROOT / "data" / "swarm" / "turns"
 WORKTREES = ROOT / ".loop" / "worktrees"
 STEP0 = ROOT / "data" / "sw1-step0.json"
+PROBE = ROOT / "data" / "sw1-profile-probe.json"
 SERVER = forge_runner.SERVER
 SWARM_TOOLS = ["swarm_brief", "swarm_submit", "swarm_run"]
 READ = ["Read", "Glob", "Grep"]
@@ -99,6 +100,16 @@ def required_model_ok(models=None, step0=None):
     seen = (json.loads(f.read_text()).get("models") or {}).get(models["required"]) or {}
     if not seen.get("ok") or models["required"] not in (seen.get("answeredBy") or []):
         return False, f"{models['required']} could not be selected on this computer; the swarm does not substitute a model"
+    return True, ""
+
+
+def profiles_proven(probe=None):
+    """(ok, why). The profiles are only words until the probe has shown this computer's Claude Code holds them."""
+    f = Path(probe or PROBE)
+    if not f.exists():
+        return False, "the profile probe has not been run on this computer (scripts/sw1_profile_probe.command)"
+    if not json.loads(f.read_text()).get("passed"):
+        return False, "the profile probe did not pass: a session was not held inside its profile"
     return True, ""
 
 
@@ -226,11 +237,12 @@ def _stop(proc):
 
 class Supervisor:
     def __init__(self, db_factory, user="demo", poll_s=5.0, repo=None, worktrees=None, quiet_s=QUIET_S, cap_s=CAP_S,
-                 gate=GATE, models=None, step0=None, after=None):
+                 gate=GATE, models=None, step0=None, after=None, probe=None):
         self.db_factory, self.user, self.poll_s = db_factory, user, poll_s
         self.repo, self.worktrees = Path(repo or ROOT), Path(worktrees or WORKTREES)
         self.quiet_s, self.cap_s, self.gate = quiet_s, cap_s, gate
         self.models, self.step0 = models or load_models(), step0
+        self.probe = probe
         if after is None:
             from . import apply as _apply
             after = lambda db, item, turn: _apply.after_turn(db, item, turn, repo=self.repo, worktrees=self.worktrees)  # noqa: E731
@@ -242,9 +254,15 @@ class Supervisor:
     def enabled(self, db):
         return bool((db.settings.find_one({"_id": "swarm"}) or {}).get("enabled"))     # starts paused
 
+    def can_start(self):
+        for ok, why in (required_model_ok(self.models, self.step0), profiles_proven(self.probe)):
+            if not ok:
+                return False, why
+        return True, ""
+
     def set_enabled(self, db, on):
         if on:
-            ok, why = required_model_ok(self.models, self.step0)
+            ok, why = self.can_start()
             if not ok:
                 raise SwarmError(why)
             if not forge_runner.claude_bin():
@@ -252,9 +270,11 @@ class Supervisor:
         db.settings.update_one({"_id": "swarm"}, {"$set": {"enabled": bool(on)}}, upsert=True)
 
     def status(self, db):
-        ok, why = required_model_ok(self.models, self.step0)
+        ok, why = self.can_start()
         cur = {k: v for k, v in (self.current or {}).items() if k != "proc"} or None
-        return {"enabled": self.enabled(db), "canStart": ok, "whyNot": why, "current": cur, "gate": self.gate.state()}
+        paused = (db.settings.find_one({"_id": "swarm"}) or {}).get("pausedWhy") if not self.enabled(db) else None
+        return {"enabled": self.enabled(db), "canStart": ok, "whyNot": why, "pausedWhy": paused, "current": cur,
+                "gate": self.gate.state(), "target": target_branch(self.repo)}
 
     # -- loop -----------------------------------------------------------------------------------------
     def start(self):

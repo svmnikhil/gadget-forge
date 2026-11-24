@@ -75,6 +75,7 @@ elements:
       - scripts/spike_headless.py
       - scripts/sw1_step0.py
       - scripts/sw1_step0.command
+      - scripts/restart_viewer.command
       - swarm/__init__.py
       - swarm/elements.py
       - swarm/elements.yaml
@@ -82,6 +83,8 @@ elements:
       - swarm/gate.py
       - swarm/tools.py
       - swarm/apply.py
+      - swarm/views.py
+      - tests/test_swarm_page.py
       - swarm/agents/**
       - tests/test_swarm_tools.py
       - swarm/models.yaml
@@ -96,7 +99,7 @@ elements:
       - tests/test_swarm_urgency.py
       - tests/test_swarm_supervisor.py
       - docs/sw1-report.md
-    tests: [tests/test_flow.py, tests/test_swarm_elements.py, tests/test_swarm_queue.py, tests/test_swarm_urgency.py, tests/test_swarm_supervisor.py, tests/test_swarm_tools.py]
+    tests: [tests/test_flow.py, tests/test_swarm_elements.py, tests/test_swarm_queue.py, tests/test_swarm_urgency.py, tests/test_swarm_supervisor.py, tests/test_swarm_tools.py, tests/test_swarm_page.py]
   corpus:
     files:
       - corpus/**

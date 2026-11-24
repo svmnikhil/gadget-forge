@@ -295,6 +295,96 @@ def enclosure(job_id: str):
     return json.loads(_design_file(job_id, "phase-6/enclosure.json"))
 
 
+# ---- the swarm ------------------------------------------------------------------------------------------
+SUPERVISOR = None      # set by `python -m gadgetforge`; a passive one answers status questions otherwise
+
+
+def supervisor():
+    global SUPERVISOR
+    if SUPERVISOR is None:
+        from swarm.supervisor import Supervisor
+        SUPERVISOR = Supervisor(db)
+    return SUPERVISOR
+
+
+def _swarm(fn, *a, **k):
+    """Run a director's action; a refusal from the queue is a 409 with the reason, shown as a toast."""
+    from swarm.queue import QueueError
+    from swarm.supervisor import SwarmError
+    try:
+        return fn(*a, **k)
+    except (QueueError, SwarmError) as e:
+        raise HTTPException(409, str(e))
+
+
+@app.get("/swarm")
+def swarm_overview():
+    from swarm import views as swarm_views
+    return _j(swarm_views.overview(db(), supervisor().status(db())))
+
+
+@app.get("/swarm/items/{item_id}")
+def swarm_item(item_id: str):
+    from swarm import views as swarm_views
+    d = swarm_views.detail(db(), item_id)
+    if not d:
+        raise HTTPException(404, "no such item")
+    return _j(d)
+
+
+class SwarmSwitch(BaseModel):
+    enabled: bool
+
+
+@app.put("/swarm")
+def swarm_switch(body: SwarmSwitch):
+    _swarm(supervisor().set_enabled, db(), body.enabled)
+    return _j(supervisor().status(db()))
+
+
+class SwarmNote(BaseModel):
+    text: str = ""
+
+
+@app.post("/swarm/requests")
+def swarm_request(body: SwarmNote):
+    """The director asks for something in plain words. The Conductor turns it into an item."""
+    from swarm import queue as swarm_queue
+    return _j(_swarm(swarm_queue.request, db(), body.text, "director"))
+
+
+@app.post("/swarm/items/{item_id}/approve")
+def swarm_approve(item_id: str):
+    from swarm import apply as swarm_apply
+    return _j(_swarm(swarm_apply.approve, db(), item_id))
+
+
+@app.post("/swarm/items/{item_id}/reject")
+def swarm_reject(item_id: str, body: SwarmNote):
+    from swarm import apply as swarm_apply
+    return _j(_swarm(swarm_apply.reject, db(), item_id, body.text))
+
+
+@app.post("/swarm/items/{item_id}/undo")
+def swarm_undo(item_id: str):
+    from swarm import apply as swarm_apply
+    item = db().work_items.find_one({"_id": item_id})
+    if not item:
+        raise HTTPException(404, "no such item")
+    return _j(_swarm(swarm_apply.undo, db(), item))
+
+
+@app.post("/swarm/items/{item_id}/unblock")
+def swarm_unblock(item_id: str, body: SwarmNote):
+    from swarm import queue as swarm_queue
+    return _j(_swarm(swarm_queue.unblock, db(), item_id, "director", body.text or "unblocked by the director"))
+
+
+@app.post("/swarm/turn/stop")
+def swarm_stop_turn():
+    return {"stopped": supervisor().stop_turn()}
+
+
 _stopping = False
 
 

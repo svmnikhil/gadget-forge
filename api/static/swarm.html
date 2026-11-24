@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swarm · Gadget Forge</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/forge.css">
+<style>
+.swarm h2{font-size:18px;margin:26px 0 10px}.swarm .now{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:12px 14px;font-size:14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.swarm .ask{background:var(--surface);border:1px solid var(--amber);border-radius:var(--r-lg);padding:14px 16px;margin-bottom:12px}.swarm .ask h3{font-size:16px;margin-bottom:4px}
+.swarm .ask dl{display:grid;grid-template-columns:120px 1fr;gap:4px 12px;margin:10px 0;font-size:13.5px}.swarm .ask dt{color:var(--pencil)}.swarm .ask dd{margin:0;overflow-wrap:anywhere}
+.swarm .ask .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.swarm .ask input,.swarm .new textarea{flex:1;min-width:220px;border:1px solid var(--rule);border-radius:9px;padding:6px 10px;background:var(--paper)}
+.swarm .new{display:flex;gap:8px;align-items:flex-start}.swarm .new textarea{min-height:58px}.swarm .none{color:var(--pencil);font-size:14px}
+.swarm .two{display:inline-flex;gap:6px}.tag.checked{background:var(--add-soft);color:var(--add)}.tag.unchecked{background:var(--sunk);color:var(--pencil)}.tag.refuted{background:var(--red-soft);color:var(--red)}.tag.dead{background:var(--ink);color:var(--paper)}
+.tag.hand{background:var(--bench-soft);color:var(--bench)}.tag.nohand{border:1px dashed var(--rule);color:var(--pencil)}.swarm tr.pick{cursor:pointer}.swarm tr.pick:hover td{background:var(--paper)}
+#toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:9px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:80vw}#toast.show{opacity:1}
+</style></head><body>
+<header class="bar"><button class="brand" onclick="location.href='/'"><i></i>Gadget Forge</button><span class="title">Swarm</span><span class="grow"></span>
+<span class="pill" id="pill"><i></i><span id="pilltext">paused</span></span><button class="btn sm" id="switch"></button><a href="/">Back to ideas</a></header>
+<main><section class="ledger swarm">
+<p class="sub" id="sub"></p>
+<div class="now" id="now"></div>
+<h2>Needs you</h2><div id="needs"></div>
+<h2>Ask for something</h2>
+<div class="new"><textarea id="req" placeholder="Say what should change, in plain words. The Conductor turns it into an item with an acceptance test; the Examiner reads the test before anything is built."></textarea><button class="btn" id="send">Add to the queue</button></div>
+<h2>Queue</h2><table id="queue"></table>
+<h2>Recent turns</h2><table id="turns"></table>
+<div id="detail"></div>
+</section></main><div id="toast"></div>
+<script>
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),5200)};
+const call=async(method,url,body)=>{const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+  const d=await r.json().catch(()=>({}));if(!r.ok)toast(d.detail||d.error||`request failed (${r.status})`);else load();return r.ok};
+const two=i=>`<span class="two"><span class="tag ${esc(i.word)}" title="What code's checks say">${esc(i.word)}</span><span class="tag ${i.confirmedByHand?'hand':'nohand'}" title="A print or the bench">${i.confirmedByHand?'confirmed by hand':'not confirmed by hand'}</span></span>`;
+const ago=t=>{if(!t)return '';const s=(Date.now()-new Date(String(t).replace(' ','T')+(String(t).endsWith('Z')||String(t).includes('+')?'':'Z')))/1000;return s<90?Math.round(s)+' s':s<5400?Math.round(s/60)+' min':Math.round(s/3600)+' h'};
+const list=a=>a&&a.length?a.map(esc).join('<br>'):'<span class="none">nothing</span>';
+let last='',open=null;
+window.act=(id,what)=>{const note=(document.getElementById('note-'+id)||{}).value||'';
+  if(what==='reject'&&!note.trim())return toast('Say why, so the next attempt knows.');
+  if(what==='undo'&&!confirm('Take this change back out of the code with a revert commit?'))return;
+  call('POST',`/swarm/items/${id}/${what}`,what==='approve'||what==='undo'?undefined:{text:note})};
+window.pick=async id=>{open=open===id?null:id;detail()};
+async function detail(){if(!open){$('detail').innerHTML='';return}
+  const d=await (await fetch('/swarm/items/'+open)).json(),i=d.item;
+  $('detail').innerHTML=`<h2>${esc(i.title)} <code>${esc(i._id)}</code></h2><p class="sub">${esc(i.request||'')}</p>
+  <table><tr><th>Attempt</th><th>Model</th><th>Verdict</th><th>What the checks said</th></tr>${(i.attempts||[]).map((a,n)=>`<tr><td>${n+1}</td><td class="mono">${esc(a.model||'')}</td><td><span class="tag ${a.verdict==='pass'?'verified':a.verdict==='fail'?'failed':'warn'}">${esc(a.verdict)}${a.counts===false&&a.verdict!=='pass'?' · not counted':''}</span></td><td>${esc(a.summary||'')}<br><span class="mono">${esc(a.logRef||'')}</span></td></tr>`).join('')||'<tr><td colspan="4" class="none">No attempts yet.</td></tr>'}</table>
+  <details><summary>Acceptance test (${esc(i.acceptance.environment)}${i.acceptance.hash?', frozen':', not yet examined'})</summary><pre>${esc(i.acceptance.source||'not written yet')}</pre></details>
+  <details><summary>Handoff</summary><pre>${esc(JSON.stringify(i.handoff||{},null,1))}</pre></details>
+  <details><summary>Evidence and decisions</summary><pre>${esc((i.evidence||[]).map(e=>`${e.kind}  ${e.ref||''}`).join('\n'))}\n\n${esc((i.decisions||[]).map(x=>`${String(x.at).slice(0,19)}  ${x.who}: ${x.what}`).join('\n'))}</pre></details>
+  <details><summary>Turns</summary><pre>${esc(d.turns.map(t=>`${String(t.startedAt).slice(0,19)}  ${t.agent} on ${t.model}: ${t.status}${t.why?' ('+t.why+')':''}  ${(t.tools||[]).map(x=>x.name).join(', ')}\n   ${t.log}`).join('\n'))}</pre></details>`}
+async function load(){const d=await (await fetch('/swarm')).json(),s=d.status,q=d.queue;
+  const key=JSON.stringify(d);if(key===last)return;last=key;
+  $('pill').className='pill '+(s.enabled?'alive':'');$('pilltext').textContent=s.enabled?'running':'paused';
+  $('switch').textContent=s.enabled?'Pause':'Start';$('switch').disabled=!s.enabled&&!s.canStart;$('switch').className='btn sm '+(s.enabled?'ghost':'go2');
+  $('switch').onclick=()=>call('PUT','/swarm',{enabled:!s.enabled});
+  $('sub').innerHTML=(!s.canStart?`The swarm cannot start: ${esc(s.whyNot)}.`:s.pausedWhy?`Paused itself: ${esc(s.pausedWhy)}`:'One model session at a time. Your own forging goes first; the swarm waits for it.')+` Changes land on branch <code>${esc(s.target||'')}</code>.`+(d.brakes.length?` Ask-first for every change: <b>${d.brakes.map(esc).join(', ')}</b> (over the revert limit).`:'');
+  const c=s.current,g=s.gate||{};
+  $('now').innerHTML=c?`<b>Now:</b> the ${esc(c.agent)} agent on <code>${esc(c.item)}</code> · <span class="mono">${esc(c.model)}</span> · ${ago(c.startedAt)} <button class="btn sm ghost" onclick="call('POST','/swarm/turn/stop')">Stop this turn</button>`
+    :`<b>Now:</b> ${g.running&&g.running[0]==='person'?'your conversation on '+esc(g.running[1])+' is running; the swarm waits':'no turn running'}`+(g.peopleWaiting?` · ${g.peopleWaiting} of your messages waiting`:'')+` · <span class="none">${d.epoch?'Epoch '+esc(d.epoch.id)+': '+esc(d.epoch.target):'No epoch open (epochs and the scorecard arrive in SW2)'}</span>`;
+  $('needs').innerHTML=d.needsYou.map(a=>`<div class="ask"><h3>${esc(a.title)} <code>${esc(a.id)}</code></h3>${two(a)} <span class="tag warn">${esc(a.status==='blocked'?'blocked on '+a.blockedOn:'high urgency')}</span>
+    <dl><dt>What is needed</dt><dd><b>${esc(a.need)}</b></dd><dt>What changed</dt><dd class="mono">${list(a.changed)}</dd><dt>Why you are asked</dt><dd>${list(a.why)}</dd><dt>What proves it</dt><dd>${list(a.proves)}</dd><dt>Not proven</dt><dd>${list(a.notProven)}</dd>${a.result?`<dt>The agent says</dt><dd>${esc(a.result)}</dd>`:''}</dl>
+    <div class="acts">${a.canApprove?`<button class="btn sm go2" onclick="act('${a.id}','approve')">Approve and apply</button><input id="note-${a.id}" placeholder="Why not (needed to reject)"><button class="btn sm danger" onclick="act('${a.id}','reject')">Reject</button>`:`<input id="note-${a.id}" placeholder="What you did or decided"><button class="btn sm" onclick="act('${a.id}','unblock')">Unblock</button>`}<button class="btn sm ghost" onclick="pick('${a.id}')">Details</button></div></div>`).join('')||'<p class="none">Nothing is waiting on you.</p>';
+  let h='<tr><th>Item</th><th>Element</th><th>Status</th><th>Checked by code · confirmed by hand</th><th>Model</th><th>Updated</th><th></th></tr>';
+  for(const [name,label] of [['working','Being worked on'],['waiting','Waiting for a turn'],['landed','In the code'],['closed','Closed without landing']]){
+    if(!q[name].length)continue;h+=`<tr class="gh"><td colspan="7">${label} (${q[name].length})</td></tr>`;
+    for(const i of q[name])h+=`<tr class="pick" onclick="pick('${i.id}')"><td>${esc(i.title)}<br><span class="mono">${esc(i.id)}</span></td><td>${esc(i.element)}</td><td><span class="tag ${i.status==='done'?'verified':i.status==='reverted'?'failed':'pending'}">${esc(i.status)}</span>${i.failures?` · ${i.failures} failed`:''}${i.appliedBy?`<br><span class="none">applied by ${esc(i.appliedBy==='code'?'code (low urgency)':'you')}</span>`:''}</td><td>${two(i)}</td><td class="mono">${esc(i.model||'')}</td><td>${ago(i.updatedAt)}</td><td>${i.canUndo?`<button class="btn sm ghost" onclick="event.stopPropagation();act('${i.id}','undo')">Undo</button>`:''}</td></tr>`}
+  $('queue').innerHTML=Object.values(q).some(a=>a.length)?h:'<tr><td class="none">The queue is empty. Ask for something above.</td></tr>';
+  $('turns').innerHTML='<tr><th>Started</th><th>Agent</th><th>Item</th><th>Model</th><th>Ended as</th><th>Tools called</th><th>Cost estimate</th></tr>'+(d.turns.map(t=>`<tr><td class="mono">${esc(String(t.startedAt).slice(0,19))}</td><td>${esc(t.agent)}</td><td class="mono">${esc(t.item)}</td><td class="mono">${esc(t.model)}</td><td><span class="tag ${t.status==='done'?'verified':t.status==='running'?'pending':'failed'}">${esc(t.status)}</span> ${esc(t.why||'')}</td><td>${esc((t.tools||[]).map(x=>x.name).join(', '))}</td><td>${t.costEstimateUsd!=null?'$'+Number(t.costEstimateUsd).toFixed(2):''}</td></tr>`).join('')||'<tr><td colspan="7" class="none">No turns yet.</td></tr>');
+  detail()}
+$('send').onclick=async()=>{const t=$('req').value.trim();if(!t)return toast('Say what should change.');if(await call('POST','/swarm/requests',{text:t})){$('req').value='';toast('Added. The Conductor designs it on the next turn.')}};
+load();setInterval(load,3000);
+</script></body></html>

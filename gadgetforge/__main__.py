@@ -17,6 +17,10 @@ from forge.runner import Runner                   # noqa: E402
 
 api_app.RUNNER = Runner(forge.connect, user=os.environ.get("GF_USER", "demo"))
 api_app.RUNNER.start()
+from swarm.supervisor import Supervisor            # noqa: E402
+
+api_app.SUPERVISOR = Supervisor(forge.connect, user=os.environ.get("GF_USER", "demo"))
+api_app.SUPERVISOR.start()                        # starts paused; the Swarm page turns it on
 port = int(os.environ.get("GF_PORT", os.environ.get("PORT", "7610")))
 print(f"Gadget Forge viewer: http://localhost:{port}")
 if os.environ.get("GF_NO_BROWSER") != "1":

@@ -59,8 +59,10 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(supervisor, "TURNS", tmp_path / "turns")
     step0 = tmp_path / "step0.json"
     step0.write_text(json.dumps({"models": {"claude-fable-5-2": {"ok": True, "answeredBy": ["claude-fable-5-2"]}}}))
+    probe = tmp_path / "probe.json"
+    probe.write_text(json.dumps({"passed": True}))
     db = mongomock.MongoClient().forge
-    sup = supervisor.Supervisor(lambda: db, repo=repo, worktrees=repo / ".loop" / "worktrees", step0=step0,
+    sup = supervisor.Supervisor(lambda: db, repo=repo, worktrees=repo / ".loop" / "worktrees", step0=step0, probe=probe,
                                 gate=gate_mod.SessionGate(), quiet_s=600, cap_s=900,
                                 after=lambda db, it, turn: None)   # judging is slice 6; tested in test_swarm_tools
     return type("W", (), {"db": db, "sup": sup, "repo": repo, "out": out, "step0": step0, "tmp": tmp_path})
@@ -146,6 +148,10 @@ def test_the_swarm_starts_paused_and_will_not_start_without_the_required_model(w
         w.sup.set_enabled(w.db, True)
     w.step0.unlink()
     with pytest.raises(SwarmError):
+        w.sup.set_enabled(w.db, True)
+    w.step0.write_text(json.dumps({"models": {"claude-fable-5-2": {"ok": True, "answeredBy": ["claude-fable-5-2"]}}}))
+    w.sup.probe.write_text(json.dumps({"passed": False}))
+    with pytest.raises(SwarmError, match="profile probe did not pass"):
         w.sup.set_enabled(w.db, True)
     assert not w.sup.enabled(w.db) and w.sup.status(w.db)["canStart"] is False
 
