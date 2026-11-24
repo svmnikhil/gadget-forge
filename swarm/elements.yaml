@@ -89,6 +89,8 @@ elements:
       - tests/test_swarm_tools.py
       - swarm/models.yaml
       - swarm/supervisor.py
+      - swarm/secrets.py
+      - tests/test_swarm_secrets.py
       - scripts/sw1_profile_probe.py
       - scripts/sw1_profile_probe.command
       - swarm/urgency.py
