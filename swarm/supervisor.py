@@ -115,9 +115,12 @@ def turn_for(item):
 
 def agent_text(agent):
     """The agent's standing brief and its notebook, read fresh every turn."""
-    d = ROOT / "swarm" / "agents" / agent
-    parts = [(d / n).read_text().strip() for n in ("brief.md", "notebook.md") if (d / n).exists()]
-    return "\n\n".join(parts) or f"You are the {agent} agent of the Gadget Forge swarm."
+    from . import tools
+    brief, book = ROOT / "swarm" / "agents" / agent / "brief.md", tools.notebook_path(agent)
+    parts = [brief.read_text().strip()] if brief.exists() else [f"You are the {agent} agent of the Gadget Forge swarm."]
+    if book.exists():
+        parts.append("# Your notebook from earlier turns\n\n" + book.read_text().strip())
+    return "\n\n".join(parts)
 
 
 def mcp_config(turn_id, agent, item_id, worktree, user):
@@ -228,7 +231,10 @@ class Supervisor:
         self.repo, self.worktrees = Path(repo or ROOT), Path(worktrees or WORKTREES)
         self.quiet_s, self.cap_s, self.gate = quiet_s, cap_s, gate
         self.models, self.step0 = models or load_models(), step0
-        self.after = after                 # called as after(db, item, turn) once a turn ends; slice 6 judges here
+        if after is None:
+            from . import apply as _apply
+            after = lambda db, item, turn: _apply.after_turn(db, item, turn, repo=self.repo, worktrees=self.worktrees)  # noqa: E731
+        self.after = after                 # called as after(db, item, turn) once a turn ends: code judges here
         self.current = None                # {"turn", "item", "agent", "model", "startedAt", "proc"}
         self._stop = False
 

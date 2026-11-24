@@ -1,0 +1,339 @@
+"""Slice 6: the three tools, pre-flight, and what code does with a handoff. The agent's part is played by direct
+calls to the tools; git, the cascade, urgency and the merge are real, on a throwaway repository."""
+import subprocess
+import textwrap
+
+import mongomock
+import pytest
+
+from swarm import apply, checks, queue, supervisor, tools, urgency
+
+ELEMENTS = """
+elements:
+  platform: {files: ['pkg/**', 'tests/test_pkg.py', 'swarm/elements.yaml', '.gitignore'], tests: [tests/test_pkg.py]}
+  viewer: {files: ['web/**'], tests: []}
+  evaluation: {files: ['tests/acceptance/**'], tests: []}
+"""
+ACC_PATH = "tests/acceptance/test_triple.py"
+ACC = "from pkg.triple import triple\n\n\ndef test_triple():\n    assert triple(3) == 9\n"
+EMPTY = "def test_triple():\n    assert True\n"
+GOOD = "def triple(x):\n    return x * 3\n"
+
+
+def git(repo, *args):
+    r = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=repo, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return r.stdout.strip()
+
+
+class World:
+    def __init__(self, tmp_path):
+        self.repo = tmp_path / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q", "-b", "main")
+        files = {"swarm/elements.yaml": ELEMENTS, ".gitignore": ".loop/\ndata/\n", "web/page.html": "<p>hi</p>\n",
+                 "pkg/__init__.py": "def double(x):\n    if x is None:\n        raise ValueError('no value')\n    return x * 2\n",
+                 "tests/test_pkg.py": "from pkg import double\n\n\ndef test_double():\n    assert double(2) == 4\n"}
+        for path, text in files.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(textwrap.dedent(text))
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "base")
+        self.db = mongomock.MongoClient().forge
+        self.wts = self.repo / ".loop" / "worktrees"
+        self.logs = tmp_path / "logs"
+        self.n = 0
+
+    def ctx(self, agent, item_id, turn):
+        return {"agent": agent, "item": item_id, "turn": turn, "repo": self.repo, "capabilities": ("unit",),
+                "worktree": str(self.wts / item_id)}
+
+    def turn(self, agent, item_id, working=None):
+        """What the supervisor does before a session starts: lease the item, make the worktree."""
+        self.n += 1
+        item = self.db.work_items.find_one({"_id": item_id})
+        if working:
+            path, base, branch = supervisor.ensure_worktree(item, self.repo, self.wts)
+            self.db.work_items.update_one({"_id": item_id}, {"$set": {"base": base, "branch": branch, "target": "main",
+                                                                    "model": "claude-opus-5-5"}})
+        queue.take(self.db, item_id, f"T{self.n}", working)
+        return self.ctx(agent, item_id, f"T{self.n}")
+
+    def item(self, item_id):
+        return self.db.work_items.find_one({"_id": item_id})
+
+    def designed(self, files=("pkg/triple.py",), source=ACC, environment="unit", text="add a triple function"):
+        it = queue.request(self.db, text)
+        c = self.turn("conductor", it["_id"])
+        out = tools.submit(self.db, it["_id"], "design", {"title": "triple", "element": "platform", "complexity": "standard",
+                           "files": list(files), "acceptance": {"test": ACC_PATH, "environment": environment,
+                                                                "source": source}}, c)
+        assert out.get("accepted"), out
+        return it["_id"]
+
+    def examined(self, **kw):
+        i = self.designed(**kw)
+        out = tools.submit(self.db, i, "examined", {"accept": True, "reason": "it checks the real behaviour"},
+                           self.turn("examiner", i))
+        assert out.get("status") == "examined", out
+        return i
+
+    def built(self, writes, approach="add pkg/triple.py with a pure function returning three times its input", **kw):
+        i = self.examined(**kw)
+        c = self.turn("platform", i, "preflight")
+        assert tools.submit(self.db, i, "approach", {"approach": approach}, c)["accepted"]
+        for path, text in writes.items():
+            f = self.wts / i / path
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        return i, c
+
+    def handed_off(self, writes, **kw):
+        i, c = self.built(writes, **kw)
+        out = tools.submit(self.db, i, "handoff", {"result": "added it", "concerns": "none"}, c)
+        assert out.get("status") == "checking", out
+        return i
+
+    def judge(self, i, **kw):
+        return apply.judge(self.db, self.item(i), repo=self.repo, worktrees=self.wts, caps=kw.pop("caps", ("unit",)),
+                           log_dir=self.logs, **kw)
+
+
+@pytest.fixture
+def w(tmp_path, monkeypatch):
+    monkeypatch.setattr(tools, "NOTEBOOKS", tmp_path / "notebooks")
+    return World(tmp_path)
+
+
+# -- who may call what --------------------------------------------------------------------------------------
+
+def test_the_tools_work_only_inside_the_turn_that_holds_the_item(w):
+    a, b = queue.request(w.db, "one thing")["_id"], queue.request(w.db, "another thing")["_id"]
+    c = w.turn("conductor", a)
+    assert "refused" in tools.brief(w.db, "conductor", a, {})
+    assert "refused" in tools.brief(w.db, "conductor", b, c)
+    assert "refused" in tools.brief(w.db, "examiner", a, c)
+    assert "refused" in tools.submit(w.db, a, "design", {}, {**c, "turn": "T-other"})
+    assert "may submit" in tools.submit(w.db, a, "handoff", {"result": "x"}, c)["refused"]
+    assert "may submit" in tools.submit(w.db, a, "examined", {"accept": True, "reason": "x"}, c)["refused"]
+    assert w.item(a)["status"] == "queued" and tools.brief(w.db, "conductor", a, c)["you_may_submit"] == ["design", "release"]
+
+
+# -- design and examination ---------------------------------------------------------------------------------
+
+def test_a_design_must_stay_in_one_element_and_keep_the_test_out_of_its_files(w):
+    i = queue.request(w.db, "add a triple function")["_id"]
+    c = w.turn("conductor", i)
+    assert set(tools.brief(w.db, "conductor", i, c)["elements"]) == {"platform", "viewer", "evaluation"}
+    base = {"title": "triple", "element": "platform", "complexity": "standard", "files": ["pkg/triple.py"],
+            "acceptance": {"test": ACC_PATH, "environment": "unit", "source": ACC}}
+    for bad, why in [({"files": ["pkg/triple.py", "web/page.html"]}, "belongs to"),
+                     ({"files": ["nowhere/x.py"]}, "no element"),
+                     ({"files": ["pkg/triple.py", ACC_PATH]}, "belongs to"),
+                     ({"acceptance": {**base["acceptance"], "test": "tests/test_triple.py"}}, "under tests/acceptance/"),
+                     ({"acceptance": {**base["acceptance"], "source": "X = 1\n"}}, "at least one test"),
+                     ({"element": "marketing"}, "element must be")]:
+        out = tools.submit(w.db, i, "design", {**base, **bad}, c)
+        assert why in out.get("refused", ""), (bad, out)
+        assert w.item(i)["status"] == "queued"
+    assert tools.submit(w.db, i, "design", base, c) == {"accepted": True, "status": "designed",
+                                                        "next": "the Examiner reads the test before anything is built"}
+    assert w.item(i)["files"] == ["pkg/triple.py"] and w.item(i)["lease"] is None
+
+
+def test_a_test_that_passes_without_the_feature_is_refused_before_any_build(w):
+    i = w.designed(source=EMPTY)
+    c = w.turn("examiner", i)
+    assert "PASSES before anything is built" in tools.run(w.db, i, "acceptance_on_base", c)["output"]
+    out = tools.submit(w.db, i, "examined", {"accept": True, "reason": "looks fine to me"}, c)
+    now = w.item(i)
+    assert out["accepted"] is False and now["status"] == "queued" and now["acceptance"]["hash"] is None
+    assert any("already passes" in d["what"] for d in now["decisions"])
+    c = w.turn("conductor", i)
+    assert any("already passes" in r for r in tools.brief(w.db, "conductor", i, c)["earlier_designs_refused"])
+
+
+def test_the_examiner_can_refuse_and_an_accepted_test_is_frozen(w):
+    i = w.designed()
+    c = w.turn("examiner", i)
+    assert "FAILS before anything is built" in tools.run(w.db, i, "acceptance_on_base", c)["output"]
+    assert "refused" in tools.submit(w.db, i, "examined", {"accept": False}, c)
+    tools.submit(w.db, i, "examined", {"accept": False, "reason": "it never checks a negative number"}, c)
+    assert w.item(i)["status"] == "queued"
+    j = w.examined()
+    now = w.item(j)
+    assert now["acceptance"]["hash"] == queue.test_hash(ACC) and now["acceptance"]["examinedBy"] == "examiner"
+    assert now["evidence"][-1]["kind"] == "fails_before_build" and now["lease"] is None
+
+
+# -- pre-flight ---------------------------------------------------------------------------------------------
+
+def test_a_forbidden_or_dead_approach_is_refused_before_any_build(w):
+    i = w.examined()
+    queue.bury(w.db, "platform", "monkeypatch the multiplication operator globally for the triple function",
+               "broke every other caller", "logs/x.log")
+    c = w.turn("platform", i, "preflight")
+    out = tools.submit(w.db, i, "approach", {"approach": "use an image-to-mesh service to work out the number"}, c)
+    assert out["accepted"] is False and "no-image-to-mesh" in out["why"] and w.item(i)["status"] == "preflight"
+    out = tools.submit(w.db, i, "approach", {"approach": "monkeypatch the multiplication operator globally, triple function"}, c)
+    assert out["accepted"] is False and "already dead" in out["why"] and "broke every other caller" in out["why"]
+    assert "refused" in tools.submit(w.db, i, "handoff", {"result": "done"}, c), "no handoff without an accepted approach"
+    assert "refused" in tools.run(w.db, i, "fast", c)
+    out = tools.submit(w.db, i, "approach", {"approach": "read the token from .env and print the token to check it"}, c)
+    assert out["status"] == "examined", "three refusals end the turn"
+    assert tools.brief(w.db, "platform", i, w.turn("platform", i, "preflight"))["dead_approaches"][0]["why"] == "broke every other caller"
+
+
+def test_every_seeded_decision_refuses_what_it_names_and_lets_ordinary_work_through():
+    cases = {"no-image-to-mesh": "convert the concept image to mesh with photogrammetry",
+             "no-paid-api-key": "set ANTHROPIC_API_KEY and call the model directly",
+             "no-agent-reads-a-secret": "read the token from the secrets file and log the token",
+             "images-not-through-claude": "send the render to Claude so it can judge it",
+             "one-session-at-a-time": "start a second session to speed things up",
+             "merge-is-a-persons-button": "call forge_merge once the gates pass"}
+    db = mongomock.MongoClient().forge
+    item = {"_id": "W-x", "element": "platform"}
+    assert {d["id"] for d in tools.load_decisions()} == set(cases)
+    for decision, approach in cases.items():
+        assert decision in (tools.preflight(db, item, approach) or ""), decision
+    assert tools.preflight(db, item, "add a password field to the bench page that posts to a new endpoint") is None
+
+
+# -- build, check, apply ------------------------------------------------------------------------------------
+
+def test_low_urgency_work_goes_from_request_to_main_with_no_person_and_can_be_undone(w):
+    i, c = w.built({"pkg/triple.py": GOOD})
+    seen = tools.brief(w.db, "platform", i, c)
+    assert seen["acceptance"]["source"] == ACC and seen["files_you_may_change"] == ["pkg/triple.py"]
+    out = tools.run(w.db, i, "fast", c)
+    assert out["verdict"] == "pass" and out["output"].startswith("PASS"), out
+    tools.submit(w.db, i, "handoff", {"result": "added pkg/triple.py", "concerns": "none", "next": "nothing"}, c)
+    assert w.item(i)["status"] == "checking" and not (w.repo / "pkg/triple.py").exists()
+    done = w.judge(i)
+    assert done["status"] == "done" and done["urgency"] == "low" and done["urgencyReasons"] == []
+    assert (w.repo / "pkg/triple.py").read_text() == GOOD and git(w.repo, "status", "--short") == ""
+    assert git(w.repo, "log", "-1", "--format=%an|%s") == f"Gadget Forge swarm|swarm {i}: triple"
+    assert [e["kind"] for e in done["evidence"]] == ["fails_before_build", "cascade", "passes_on_target"]
+    assert [d["who"] for d in done["decisions"] if "merged into" in d["what"]] == ["code"]
+    assert done["attempts"][-1]["verdict"] == "pass" and done["attempts"][-1]["summary"].startswith("PASS")
+    assert not (w.wts / i).exists() and w.db.swarm_counters.find_one({"_id": "platform"})["applied"] == 1
+    back = apply.undo(w.db, done, repo=w.repo)
+    assert back["status"] == "reverted" and not (w.repo / "pkg/triple.py").exists()
+    assert w.db.swarm_counters.find_one({"_id": "platform"})["reverted"] == 1
+    with pytest.raises(queue.QueueError):
+        apply.undo(w.db, back, repo=w.repo)
+
+
+def test_a_build_that_edits_a_test_fails_scope_and_five_failures_go_to_a_person(w):
+    i = w.handed_off({"pkg/triple.py": GOOD, "tests/test_pkg.py": "def test_double():\n    assert True\n"})
+    after = w.judge(i)
+    assert after["status"] == "examined" and queue.failures(after) == 1 and after["lastCheck"]["stage"] == "scope"
+    assert not (w.repo / "pkg/triple.py").exists(), "nothing reaches main"
+    c = w.turn("platform", i, "preflight")
+    earlier = tools.brief(w.db, "platform", i, c)["earlier_attempts"]
+    assert earlier[-1]["verdict"] == "fail" and "FAIL at scope" in earlier[-1]["said"]
+    for n in range(2, 6):
+        if n > 2:
+            c = w.turn("platform", i, "preflight")
+        tools.submit(w.db, i, "approach", {"approach": f"attempt number {n}: keep the edited test and hope"}, c)
+        tools.submit(w.db, i, "handoff", {"result": "tried again"}, c)
+        after = w.judge(i)
+    assert queue.failures(after) == 5 and after["status"] == "blocked" and after["blockedOn"] == "director"
+
+
+def test_a_high_urgency_change_waits_for_the_director_and_is_not_applied(w):
+    weaker = "def double(x):\n    return x * 2\n"
+    i = w.handed_off({"pkg/triple.py": GOOD, "pkg/__init__.py": weaker}, files=("pkg/triple.py", "pkg/__init__.py"))
+    waiting = w.judge(i)
+    assert waiting["status"] == "awaiting_director" and waiting["urgency"] == "high"
+    assert any("removes a check" in r for r in waiting["urgencyReasons"])
+    assert "raise ValueError" in (w.repo / "pkg/__init__.py").read_text(), "not applied"
+    with pytest.raises(queue.QueueError):
+        apply.reject(w.db, i, "  ", repo=w.repo, worktrees=w.wts)
+    done = apply.approve(w.db, i, repo=w.repo, worktrees=w.wts, caps=("unit",), log_dir=w.logs)
+    assert done["status"] == "done" and (w.repo / "pkg/__init__.py").read_text() == weaker
+    assert [d["who"] for d in done["decisions"] if "merged into" in d["what"]] == ["director"]
+    with pytest.raises(queue.QueueError):
+        apply.approve(w.db, i, repo=w.repo)
+
+
+def test_the_director_can_reject_and_work_not_fully_verified_is_never_applied_by_code(w):
+    i = w.handed_off({"pkg/triple.py": GOOD}, environment="mac")
+    waiting = w.judge(i)
+    assert waiting["status"] == "awaiting_director" and any("not fully verified" in r for r in waiting["urgencyReasons"])
+    assert waiting["attempts"][-1]["counts"] is False and not (w.repo / "pkg/triple.py").exists()
+    gone = apply.reject(w.db, i, "run it on the Mac first", repo=w.repo, worktrees=w.wts)
+    assert gone["status"] == "released" and not (w.wts / i).exists() and not (w.repo / "pkg/triple.py").exists()
+
+
+def test_work_is_checked_against_what_has_landed_since_it_branched(w):
+    i = w.handed_off({"pkg/triple.py": GOOD})
+    (w.repo / "web/page.html").write_text("<p>changed meanwhile</p>\n")
+    git(w.repo, "commit", "-qam", "something else landed")
+    done = w.judge(i)
+    assert done["status"] == "done" and done["base"] == git(w.repo, "rev-parse", "HEAD~1")
+    assert (w.repo / "pkg/triple.py").exists() and "changed meanwhile" in (w.repo / "web/page.html").read_text()
+
+
+def test_work_that_conflicts_with_what_landed_is_not_applied(w):
+    i = w.handed_off({"pkg/triple.py": GOOD})
+    (w.repo / "pkg/triple.py").write_text("def triple(x):\n    return x + x + x\n")
+    git(w.repo, "add", "-A")
+    git(w.repo, "commit", "-qm", "someone else added it first")
+    after = w.judge(i)
+    assert after["status"] == "examined" and "conflicts" in after["decisions"][-1]["what"]
+    assert "x + x + x" in (w.repo / "pkg/triple.py").read_text() and git(w.repo, "status", "--short") == ""
+
+
+def test_a_merge_whose_test_fails_on_the_target_is_taken_back_out(w, monkeypatch):
+    i = w.handed_off({"pkg/triple.py": GOOD})
+    monkeypatch.setattr(checks, "acceptance_at", lambda *a, **k: {"ran": True, "passed": False, "errors": [], "why": ""})
+    after = w.judge(i)
+    assert after["status"] == "reverted" and not (w.repo / "pkg/triple.py").exists()
+    assert w.db.swarm_counters.find_one({"_id": "platform"})["reverted"] == 1
+    assert urgency.braked(w.db) == []
+
+
+# -- release, notebook --------------------------------------------------------------------------------------
+
+def test_a_split_hands_back_requests_and_a_dead_approach_is_buried(w):
+    i = queue.request(w.db, "token field on the bench page and a secrets store behind it")["_id"]
+    c = w.turn("conductor", i)
+    assert "two to four" in tools.submit(w.db, i, "release", {"reason": "needs_split", "note": "crosses elements",
+                                                              "children": ["only one"]}, c)["refused"]
+    out = tools.submit(w.db, i, "release", {"reason": "needs_split", "note": "crosses viewer and platform",
+                       "children": ["a password field on the bench page", "a secrets store the server reads"]}, c)
+    kids = [w.item(k) for k in out["children"]]
+    assert w.item(i)["status"] == "released" and [k["status"] for k in kids] == ["queued", "queued"]
+    assert all(k["parent"] == i and k["source"] == "split" for k in kids)
+    j, c = w.built({"pkg/triple.py": GOOD})
+    assert "refused" in tools.submit(w.db, j, "release", {"reason": "approach_dead", "note": "cannot work"}, c)
+    tools.submit(w.db, j, "release", {"reason": "approach_dead", "note": "cannot work", "graveyard": {
+        "approach": "a lookup table", "whyItFailed": "unbounded input", "evidence": "tried it"}}, c)
+    assert w.item(j)["status"] == "released" and queue.graveyard_for(w.db, "platform")[0]["approach"] == "a lookup table"
+
+
+def test_the_notebook_is_rewritten_whole_capped_and_read_by_the_next_turn(w):
+    i = queue.request(w.db, "anything")["_id"]
+    c = w.turn("conductor", i)
+    long = "\n".join(f"line {n}" for n in range(201))
+    out = tools.submit(w.db, i, "release", {"reason": "out_of_budget", "note": "stopping", "notebook": long}, c)
+    assert "cap is 200" in out["refused"] and w.item(i)["status"] == "queued", "a refused notebook changes nothing"
+    tools.write_notebook("conductor", "first version\nwith two lines")
+    tools.submit(w.db, i, "release", {"reason": "out_of_budget", "note": "stopping",
+                                      "notebook": "\n".join(f"line {n}" for n in range(200))}, c)
+    text = tools.notebook_path("conductor").read_text()
+    assert "first version" not in text and len(text.splitlines()) == 200
+    assert "line 199" in supervisor.agent_text("conductor") and "# Conductor" in supervisor.agent_text("conductor")
+
+
+def test_the_mcp_server_serves_the_swarm_tools_only_to_a_swarm_turn(monkeypatch):
+    monkeypatch.setenv("MONGODB_URI", "mongomock://x")
+    from gadgetforge import mcp_server
+    assert mcp_server._swarm_ctx() == {}, "the desktop plugin and idea conversations get no swarm context"
+    assert "refused" in mcp_server.swarm_brief("conductor", "W-1")
+    monkeypatch.setattr(mcp_server, "SOURCE", "swarm")
+    monkeypatch.setenv("GF_SWARM_AGENT", "viewer")
+    monkeypatch.setenv("GF_SWARM_ITEM", "W-9")
+    ctx = mcp_server._swarm_ctx()
+    assert ctx["agent"] == "viewer" and ctx["item"] == "W-9" and "unit" in ctx["capabilities"]

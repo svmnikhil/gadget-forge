@@ -61,7 +61,8 @@ def world(tmp_path, monkeypatch):
     step0.write_text(json.dumps({"models": {"claude-fable-5-2": {"ok": True, "answeredBy": ["claude-fable-5-2"]}}}))
     db = mongomock.MongoClient().forge
     sup = supervisor.Supervisor(lambda: db, repo=repo, worktrees=repo / ".loop" / "worktrees", step0=step0,
-                                gate=gate_mod.SessionGate(), quiet_s=600, cap_s=900)
+                                gate=gate_mod.SessionGate(), quiet_s=600, cap_s=900,
+                                after=lambda db, it, turn: None)   # judging is slice 6; tested in test_swarm_tools
     return type("W", (), {"db": db, "sup": sup, "repo": repo, "out": out, "step0": step0, "tmp": tmp_path})
 
 

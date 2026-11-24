@@ -99,7 +99,7 @@ SWARM_VALIDATORS = {
                                            "awaiting_director", "applied", "observed", "done", "reverted", "released",
                                            "blocked"]},
                        "blockedOn": {"enum": ["director", "physical", "secret", "dependency", "budget", None]},
-                       "files": {"bsonType": "array", "minItems": 1},
+                       "files": {"bsonType": "array"},
                        "acceptance": {"bsonType": "object", "required": ["test", "environment", "source"],
                                       "properties": {"environment": {"enum": ["unit", "mac", "live", "bench"]}}}}}},
     "epochs": {"$jsonSchema": {"bsonType": "object", "required": ["hypothesis", "target", "items", "undone"]}},
@@ -131,6 +131,12 @@ def _v6_swarm_turns(db):
     db.swarm_turns.create_index([("status", ASCENDING), ("startedAt", ASCENDING)], name="status")
 
 
+def _v7_requests(db):
+    """A request (swarm/queue.request) is a work item with no files yet, so the validator no longer asks for one.
+    v5 on a fresh database already uses the relaxed validator; this brings an earlier v5 into line."""
+    db.command("collMod", "work_items", validator=SWARM_VALIDATORS["work_items"])
+
+
 MIGRATIONS = [
     (1, "collections, validators and indexes", _v1_collections_validators_indexes),
     (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),
@@ -138,6 +144,7 @@ MIGRATIONS = [
     (4, "conversation thread, Claude Code runs and sessions", _v4_conversations),
     (5, "agent swarm: work items, epochs, graveyard, revert counters", _v5_swarm_queue),
     (6, "agent swarm: turn log", _v6_swarm_turns),
+    (7, "agent swarm: requests have no files yet", _v7_requests),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

@@ -80,6 +80,10 @@ elements:
       - swarm/elements.yaml
       - swarm/queue.py
       - swarm/gate.py
+      - swarm/tools.py
+      - swarm/apply.py
+      - swarm/agents/**
+      - tests/test_swarm_tools.py
       - swarm/models.yaml
       - swarm/supervisor.py
       - scripts/sw1_profile_probe.py
@@ -92,7 +96,7 @@ elements:
       - tests/test_swarm_urgency.py
       - tests/test_swarm_supervisor.py
       - docs/sw1-report.md
-    tests: [tests/test_flow.py, tests/test_swarm_elements.py, tests/test_swarm_queue.py, tests/test_swarm_urgency.py, tests/test_swarm_supervisor.py]
+    tests: [tests/test_flow.py, tests/test_swarm_elements.py, tests/test_swarm_queue.py, tests/test_swarm_urgency.py, tests/test_swarm_supervisor.py, tests/test_swarm_tools.py]
   corpus:
     files:
       - corpus/**

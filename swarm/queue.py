@@ -102,6 +102,47 @@ def create(db, title, element, files, acceptance, complexity="standard", source=
     return item
 
 
+def request(db, text, source="director", source_ref=None, epoch=None, at=None):
+    """Something to be done, in plain words, before it is an item anyone can build. The Conductor's design
+    turn gives it an element, the files it may change and its acceptance test."""
+    if not (text or "").strip():
+        raise QueueError("a request needs words")
+    if source not in SOURCES:
+        raise QueueError(f"bad source: {source}")
+    at = at or now()
+    item = {"_id": "W-" + uuid.uuid4().hex[:8], "title": text.strip().splitlines()[0][:120], "request": text.strip(),
+            "element": "conductor", "epoch": epoch, "complexity": "hard", "model": None, "source": source,
+            "sourceRef": source_ref, "parent": None, "goalTier": None, "urgency": None, "urgencyReasons": [],
+            "dependsOn": [], "files": [],
+            "acceptance": {"test": "", "environment": "unit", "expected": None, "source": "", "hash": None,
+                           "examinedBy": None, "examinedAt": None},
+            "status": "queued", "lease": None, "release": None, "blockedOn": None, "blockedFrom": None,
+            "branch": None, "base": None, "attempts": [], "stalls": 0, "handoff": None, "evidence": [],
+            "decisions": [_decision(source if source == "director" else "code", "requested", at)],
+            "createdAt": at, "updatedAt": at}
+    db.work_items.insert_one(item)
+    return item
+
+
+def design(db, item_id, title, element, files, acceptance, complexity, depends_on=(), at=None):
+    """The Conductor's design for a queued item: what it is, whose it is, what it may change, how it is judged."""
+    from . import elements
+    item = _get(db, item_id)
+    if item["status"] != "queued":
+        raise QueueError(f"{item_id}: only a queued item can be designed (it is {item['status']})")
+    if element not in elements.ELEMENTS or complexity not in COMPLEXITY:
+        raise QueueError(f"bad element or complexity: {element}, {complexity}")
+    if acceptance.get("environment") not in ENVIRONMENTS:
+        raise QueueError(f"acceptance.environment must be one of {ENVIRONMENTS}")
+    if not files or not acceptance.get("test") or not acceptance.get("source"):
+        raise QueueError("a design needs the files it may change and its acceptance test (path and text)")
+    acc = {"test": acceptance["test"], "environment": acceptance["environment"], "expected": acceptance.get("expected"),
+           "source": acceptance["source"], "hash": None, "examinedBy": None, "examinedAt": None}
+    return transition(db, item_id, "designed", who="agent", what="designed by the conductor", at=at, title=title,
+                      element=element, files=sorted(files), acceptance=acc, complexity=complexity,
+                      dependsOn=list(depends_on), lease=None)
+
+
 def transition(db, item_id, to, who="code", what=None, at=None, **fields):
     """The only way an item's status changes. Refuses anything TRANSITIONS does not allow."""
     item = _get(db, item_id)

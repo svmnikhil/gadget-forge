@@ -228,6 +228,30 @@ def run(item, repo=None, base=None, branch=None, fast=False, capabilities=("unit
             drop_tree(repo, tree)
 
 
+def acceptance_at(item, commit, repo=None, capabilities=("unit",), log_dir=None, timeout=900):
+    """Run only the item's acceptance test against one commit as it stands.
+    Returns {"ran": bool, "passed": bool, "errors": [(name, reason)], "why": str}. Used twice: before a test is
+    frozen (it must fail while the feature does not exist) and after a merge (it must pass on the target)."""
+    repo = Path(repo or ROOT)
+    acc = item["acceptance"]
+    if acc["environment"] not in capabilities:
+        return {"ran": False, "passed": False, "errors": [], "why": f"needs {acc['environment']}, not available here"}
+    log_dir = Path(log_dir or repo / "data" / "swarm" / "logs")
+    log_dir.mkdir(parents=True, exist_ok=True)
+    log = log_dir / f"{item['_id']}-acceptance-{time.strftime('%Y%m%d-%H%M%S')}-{random.randrange(16**4):04x}.log"
+    tree = None
+    try:
+        tree = build_tree(repo, commit, commit, item, [])
+        r = _pytest(tree, [acc["test"]], log, "acceptance", timeout)
+        return {"ran": True, "passed": r["tests"] > 0 and not r["failed"], "errors": r["errors"],
+                "why": "collected no tests" if r["tests"] == 0 else "", "log": str(log)}
+    except Fault as e:
+        return {"ran": False, "passed": False, "errors": [], "why": str(e), "log": str(log)}
+    finally:
+        if tree is not None:
+            drop_tree(repo, tree)
+
+
 def render(res):
     """What an agent reads: at most 15 lines. First line the verdict with counts, one ERROR line per
     failure, the log path last. Everything else is in the log."""

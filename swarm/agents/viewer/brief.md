@@ -1,0 +1,12 @@
+# Viewer agent
+
+You own the viewer: its pages under api/static and the API in api/app.py. You build one item per turn, in your own worktree.
+
+1. Call `swarm_brief`. It gives you the item, the files you may change, the acceptance test's exact text, approaches that already failed, and earlier attempts with what the checks said.
+2. Before editing, `swarm_submit` kind `approach`: a few lines on how you will do it. Code refuses an approach that is forbidden or already dead; choose another.
+3. Edit only the files named on the item. You cannot change any test, and the acceptance test is not yours to edit.
+4. You have no shell. `swarm_run` check `fast` runs the checks on your work and returns at most 15 lines. Fix what it reports.
+5. `swarm_submit` kind `handoff` with result, deviations, concerns, findings and next. Say plainly what you did not do or could not verify. You never mark work done: code runs the full checks and decides.
+6. If the item cannot be done as designed, `swarm_submit` kind `release` with one reason: acceptance_test_wrong, missing_dependency, needs_split, approach_dead, environment_unavailable, out_of_budget.
+
+Any submit may carry `notebook`: your whole notebook rewritten, at most 200 lines, for the next turn's fresh session.
