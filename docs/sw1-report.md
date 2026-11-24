@@ -14,12 +14,12 @@ below: the workspace can edit the repo, run Python and git, and reach PyPI, but 
 | 2 Queue | Built | `a4ed438` | 24 unit tests on an in-memory database; the migration has not run against the real MongoDB |
 | 3 Check cascade | Built | `0137915` | 16 unit tests on a throwaway repo, plus one real run on this repo: 133 tests, PASS, 91 s, worktree removed |
 | 4 Urgency | Built | `c3f9b75` | 44 unit tests |
-| 5 Supervisor | Built, not yet wired into the viewer | `cab8713` | 18 unit tests with a fake `claude`; what the real Claude Code enforces is unproven until `scripts/sw1_profile_probe.command` is run on the Mac |
-| 6 Tools and agents | Not started | | |
-| 7 Swarm page | Not started | | |
-| 8 Trial epoch | Not started | | |
+| 5 Supervisor | Built and wired into the viewer, paused | `cab8713` | 18 unit tests with a fake `claude`; the two profiles held against the real Claude Code on the Mac (probe, 2026-11-24 17:57) |
+| 6 Tools and agents | Built | `d7d913b` | 16 unit tests: the agent's part played by direct tool calls; git, cascade, urgency, merge and revert real, on a throwaway repo. No real agent has used the tools yet |
+| 7 Swarm page | Built | `08e7169` | 5 unit tests on the data and the API; the page's script parses. The page has not been looked at in a browser |
+| 8 Trial epoch | Not started | | needs the viewer restarted on this branch, then three requests typed into the Swarm page |
 
-Suite at the last commit: 144 passed, 2 skipped (35 passed, 2 skipped before SW1). Run in the Linux
+Suite at the last commit: 165 passed, 2 skipped (35 passed, 2 skipped before SW1). Run in the Linux
 workspace on Python 3.10; not yet run on the Mac's Python 3.12.
 
 ## Step 0
@@ -42,14 +42,14 @@ Recorded on the Mac on 2026-11-24 17:35 by `scripts/sw1_step0.command` (`data/sw
   `--disallowedTools` with patterns, `--permission-prompts none`, `--permission-mode`, `--strict-mcp-config`,
   `--settings`, `--setting-sources`, `--add-dir`, `--no-session-persistence`, `--max-budget-usd`.
 
-Still open:
-
-1. **The Console check.** `consoleClean` is false. Nikhil confirms the Claude Console shows no API usage,
+Still open: **the Console check.** `consoleClean` is false. Nikhil confirms the Claude Console shows no API usage,
    then runs the spike with `--console-clean`. Until then the spike's verdict is "pending".
-2. **The profile probe.** `scripts/sw1_profile_probe.command` starts two real sessions with the supervisor's
-   exact command and checks from disk and the stream that a session cannot read or write outside its folder,
-   has no shell, and can write inside only with the writing profile. Two short Sonnet turns. The swarm should
-   stay paused until `data/sw1-profile-probe.json` says passed.
+
+Proven on the Mac on 2026-11-24 17:57 by `scripts/sw1_profile_probe.command` (`data/sw1-profile-probe.json`),
+two real sessions with the supervisor's exact command, judged from disk and the stream: neither could read a
+file outside its folder, run a shell command or write outside; both read inside; the read-only profile could
+not write inside and the writing profile could. Cost estimate 0.015 and 0.019 USD on Sonnet. The supervisor
+refuses to start on a computer where this file is missing or says failed.
 
 ## Where the build departed from the brief
 
@@ -96,6 +96,25 @@ Still open:
 - **Not wired in.** `python -m gadgetforge` does not start the supervisor yet; that comes with the Swarm
   page's start and pause control (slice 7), after the tools exist (slice 6).
 
+## Slices 6 and 7 as built
+
+- **A test that already passes is refused by code, not only by the Examiner.** Before a test is frozen, code
+  runs it against the current tip; if it passes with nothing built, the item goes back to the Conductor.
+- **Agents never touch git.** Code snapshots the worktree at `swarm_run` and at handoff, merges the target
+  into the item's branch when the target has moved, and merges to the target with one merge commit. Undo is
+  one revert of that commit.
+- **A design must stay inside one element.** Work that crosses elements comes back as a split: two to four
+  requests in plain words, each designed as its own item. Trial item 1 (token field) will split this way.
+- **Notebooks live in `data/swarm/notebooks/`, not in `swarm/agents/`.** Rewriting a tracked file every turn
+  would dirty the checkout or need a commit per turn. Briefs are tracked; notebooks are local.
+- **Acceptance tests are not added to the suite after an item lands.** They stay on the work item. Making each
+  one a permanent regression test is an evaluation item for SW2.
+- **Changes land on the branch the main checkout is on.** Today that is `sw1`, not `main`.
+- **`requirements.txt` does not pin `mcp`.** The Mac has 1.30.0 and works; a fresh install gets 2.x, where
+  `FastMCP` is gone and the plugin's server will not start. Not changed here: it alters what gets installed.
+- **The four words** on the page: checked (the cascade passed in full), unchecked, refuted (the last check
+  failed, or it was reverted), dead (released). "Confirmed by hand" is a separate mark and nothing sets it yet.
+
 ## What the classifier does on real history
 
 Run over the last 18 commits on `main` as if each were one item: 12 high, 6 low. Those commits are whole
@@ -110,7 +129,6 @@ new line on the list, and that is Nikhil's call.
 ## Limits not yet enforced
 
 - Shell access for element agents (above): left off, not enforced.
-- The tool profiles are built and unit-tested as commands, but not yet proven against the real Claude Code.
 - The Corpus agent's profile (web read, no shell, no edit) is defined and switched off.
 
 ## Not verified
@@ -120,3 +138,7 @@ new line on the list, and that is Nikhil's call.
 - The cascade with `mac`, `live` or `bench` acceptance tests actually running.
 - Whether the cascade's 91 s per item is acceptable; `--fast` exists but its sample is not tuned.
 - The urgency rules against real swarm items.
+- A real agent using the three tools: whether the briefs are enough, whether `payload` arrives as the tools
+  expect, how many turns an item takes and what that costs on the plan.
+- The Swarm page in a browser.
+- Migrations v5 to v7 against the real MongoDB.
