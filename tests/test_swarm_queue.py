@@ -207,3 +207,19 @@ def test_the_migration_adds_the_swarm_collections_and_is_idempotent():
     migrations._v5_swarm_queue(fake)
     migrations._v5_swarm_queue(fake)
     assert set(fake.made) == names and len(fake.made) == 4
+
+
+def test_a_design_or_examine_turn_leases_the_item_where_it_stands(db):
+    t0 = queue.now()
+    item = make(db)
+    queue.take(db, item["_id"], "conductor-1", at=t0)
+    with pytest.raises(QueueError):
+        queue.take(db, item["_id"], "conductor-2", at=t0)
+    assert queue.next_ready(db) == []
+    assert queue.reap(db, at=t0 + timedelta(minutes=16)) == [(item["_id"], "returned")]
+    back = db.work_items.find_one({"_id": item["_id"]})
+    assert back["status"] == "queued" and back["lease"] is None and back["stalls"] == 1
+    queue.take(db, item["_id"], "conductor-3", at=t0 + timedelta(hours=1))
+    assert queue.reap(db, at=t0 + timedelta(hours=2)) == [(item["_id"], "blocked")]
+    with pytest.raises(QueueError):
+        queue.take(db, at_status(db, "applied")["_id"], "x")

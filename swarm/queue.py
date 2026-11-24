@@ -157,16 +157,23 @@ def unblock(db, item_id, who, note, at=None):
 
 # -- leases ---------------------------------------------------------------------------------------------
 
-def take(db, item_id, holder, to, at=None):
-    """Start a turn on an item: move it into a working status under a lease. One holder at a time."""
+def take(db, item_id, holder, to=None, at=None):
+    """Start a turn on an item under a lease. One holder at a time. A build turn moves the item into a
+    working status (`to`); a design or examine turn leases it where it stands (`to` left out)."""
     item = _get(db, item_id)
     if item.get("lease"):
         raise QueueError(f"{item_id} is already leased by {item['lease']['holder']}")
+    at = at or now()
+    lease = {"holder": holder, "takenAt": at, "renewedAt": at, "cap": at + HARD_CAP}
+    if to is None:
+        if item["status"] not in ("queued", "designed", "examined"):
+            raise QueueError(f"{item_id}: {item['status']} is not waiting for a turn")
+        db.work_items.update_one({"_id": item_id}, {"$set": {"lease": lease, "updatedAt": at},
+                                                   "$push": {"decisions": _decision("code", f"taken by {holder}", at)}})
+        return _get(db, item_id)
     if to not in WORKING:
         raise QueueError(f"{to} is not a status a turn works in")
-    at = at or now()
-    return transition(db, item_id, to, what=f"taken by {holder}", at=at,
-                      lease={"holder": holder, "takenAt": at, "renewedAt": at, "cap": at + HARD_CAP})
+    return transition(db, item_id, to, what=f"taken by {holder}", at=at, lease=lease)
 
 
 def renew(db, item_id, holder, at=None):
@@ -195,25 +202,34 @@ def lapsed(item, at):
     return bool(lease) and (at - _aware(lease["renewedAt"]) >= LAPSE_AFTER or at >= _aware(lease["cap"]))
 
 
+def _lapse(db, item, at, why="lease lapsed"):
+    stalls = item.get("stalls", 0) + 1
+    holder = (item.get("lease") or {}).get("holder")
+    if stalls >= MAX_STALLS:
+        transition(db, item["_id"], "blocked", what=f"stalled {stalls} times (last holder {holder}); read the log",
+                   at=at, blockedOn="director", blockedFrom=item["status"], lease=None, stalls=stalls)
+        return "blocked"
+    if item["status"] in WORKING:
+        transition(db, item["_id"], WORKING[item["status"]], what=f"{why} (holder {holder})", at=at, lease=None,
+                   stalls=stalls)
+    else:                                     # leased where it stood (a design or examine turn): just let go
+        db.work_items.update_one({"_id": item["_id"]}, {"$set": {"lease": None, "stalls": stalls, "updatedAt": at},
+                                 "$push": {"decisions": _decision("code", f"{why} (holder {holder})", at)}})
+    return "returned"
+
+
+def stall(db, item_id, why, at=None):
+    """A turn ended without doing its job (no output, no submission, killed at the cap): count it as a stall now,
+    without waiting for the lease to lapse. Returns 'returned' or 'blocked'."""
+    return _lapse(db, _get(db, item_id), at or now(), why)
+
+
 def reap(db, at=None):
     """Return every item whose lease lapsed to its waiting status; block it on the second stall.
     Returns [(item id, 'returned' | 'blocked')]."""
     at = at or now()
-    out = []
-    for item in db.work_items.find({"lease": {"$ne": None}}):
-        if not lapsed(item, at):
-            continue
-        stalls = item.get("stalls", 0) + 1
-        holder = item["lease"]["holder"]
-        if stalls >= MAX_STALLS:
-            transition(db, item["_id"], "blocked", what=f"stalled {stalls} times (last holder {holder}); read the log",
-                       at=at, blockedOn="director", blockedFrom=item["status"], lease=None, stalls=stalls)
-            out.append((item["_id"], "blocked"))
-        else:
-            transition(db, item["_id"], WORKING[item["status"]], what=f"lease lapsed (holder {holder})", at=at,
-                       lease=None, stalls=stalls)
-            out.append((item["_id"], "returned"))
-    return out
+    return [(item["_id"], _lapse(db, item, at)) for item in list(db.work_items.find({"lease": {"$ne": None}}))
+            if lapsed(item, at)]
 
 
 # -- attempts -------------------------------------------------------------------------------------------

@@ -9,17 +9,17 @@ below: the workspace can edit the repo, run Python and git, and reach PyPI, but 
 
 | Slice | State | Commit | Evidence |
 |---|---|---|---|
-| Step 0: spike | Three turns passed on 2026-11-21; two checks still open (below) | n/a | `data/spike-result.json`, a run on the Mac |
+| Step 0: spike | Three turns passed on 2026-11-21; models and flags recorded 2026-11-24; the Console check is still open | n/a | `data/spike-result.json`, a run on the Mac |
 | 1 Element map | Built | `19c837b` | 6 unit tests |
 | 2 Queue | Built | `a4ed438` | 24 unit tests on an in-memory database; the migration has not run against the real MongoDB |
 | 3 Check cascade | Built | `0137915` | 16 unit tests on a throwaway repo, plus one real run on this repo: 133 tests, PASS, 91 s, worktree removed |
 | 4 Urgency | Built | `c3f9b75` | 44 unit tests |
-| 5 Supervisor | Not started | | needs step 0's open records |
+| 5 Supervisor | Built, not yet wired into the viewer | this commit | 18 unit tests with a fake `claude`; what the real Claude Code enforces is unproven until `scripts/sw1_profile_probe.command` is run on the Mac |
 | 6 Tools and agents | Not started | | |
 | 7 Swarm page | Not started | | |
 | 8 Trial epoch | Not started | | |
 
-Suite at the last commit: 125 passed, 2 skipped (35 passed, 2 skipped before SW1). Run in the Linux
+Suite at the last commit: 144 passed, 2 skipped (35 passed, 2 skipped before SW1). Run in the Linux
 workspace on Python 3.10; not yet run on the Mac's Python 3.12.
 
 ## Step 0
@@ -29,14 +29,27 @@ Goal spec verified, session resumed, question ended the turn, no merge attempted
 Turns took 50.5 s, 5.6 s and 5.4 s. Claude Code's cost estimate reads 0.34, 0.37, 0.39 USD across the three
 turns; the file's total of 1.10 adds a running session figure three times, so the real estimate is about 0.39.
 
-Still open, and both need the Mac:
+Recorded on the Mac on 2026-11-24 17:35 by `scripts/sw1_step0.command` (`data/sw1-step0.json`):
 
-1. **The Console check.** `consoleClean` is false. Nikhil confirms the Claude Console shows no API usage
-   from that run, then runs the spike with `--console-clean`. Until then the spike's verdict is "pending".
-2. **What this Claude Code can do.** Version, `--help`, and whether `claude-fable-5-2`, `claude-opus-5-5`
-   and `claude-sonnet-5-5` can each be selected by flag. `scripts/sw1_step0.command` records these to
-   `data/sw1-step0.json` (three one-word turns). Slice 5's tool profiles and model map are written from
-   that file, not from memory of Claude Code's flags.
+- Claude Code 2.1.308 at `/opt/homebrew/bin/claude`.
+- All three models can be selected by flag, and each turn was answered by the model asked for:
+  `claude-fable-5-2`, `claude-opus-5-5`, `claude-sonnet-5-5`. Fable 5.2 printed
+  `[claude-code:unrecognized_model]` on stderr and still answered as Fable 5.2; worth watching after an update.
+- A one-word turn carries a cost estimate of 0.19 USD on Fable, 0.09 on Opus and 0.05 on Sonnet. That is the
+  price of a session's fixed start-up context, and a fresh session per turn pays it every turn.
+- Permission controls that exist: `--restricted` (no Bash or other code-running tools, no WebFetch, file tools
+  confined to the working directory, user/project/local settings ignored), `--tools`, `--allowedTools` and
+  `--disallowedTools` with patterns, `--permission-prompts none`, `--permission-mode`, `--strict-mcp-config`,
+  `--settings`, `--setting-sources`, `--add-dir`, `--no-session-persistence`, `--max-budget-usd`.
+
+Still open:
+
+1. **The Console check.** `consoleClean` is false. Nikhil confirms the Claude Console shows no API usage,
+   then runs the spike with `--console-clean`. Until then the spike's verdict is "pending".
+2. **The profile probe.** `scripts/sw1_profile_probe.command` starts two real sessions with the supervisor's
+   exact command and checks from disk and the stream that a session cannot read or write outside its folder,
+   has no shell, and can write inside only with the writing profile. Two short Sonnet turns. The swarm should
+   stay paused until `data/sw1-profile-probe.json` says passed.
 
 ## Where the build departed from the brief
 
@@ -62,6 +75,27 @@ Still open, and both need the Mac:
   power-word rules (a `max-width` is not a limit; a "Power & pins" label is not power logic). Every other
   rule still applies to them.
 
+## Slice 5 as built
+
+- **No agent has a shell.** The brief gave element agents python, the test runner and git. A shell that can
+  run python can read any file the user can, `.env` included, and Claude Code has no control that prevents
+  that. So the capability is off: tests run through `swarm_run` (code, from the trusted copy) and code makes
+  every commit, as "Gadget Forge swarm". The Examiner is read-only for the same reason.
+- **Secrets: nothing was moved and no file was created outside the repo.** Every session's working directory
+  is a worktree under `.loop/worktrees/` (gitignored), which holds tracked files only, and `--restricted`
+  confines the file tools to it. `.env` and `data/` are not in a worktree. This rests on `--restricted` doing
+  what its help says, which is what the profile probe checks.
+- **One session at a time** is a gate inside the viewer process (`swarm/gate.py`). The viewer's idea
+  conversations now also run one at a time across ideas, where before they ran one per idea. Claude in the
+  desktop app is not counted: Gadget Forge does not start it.
+- **A turn that fails or ends without submitting counts as a stall**; the second blocks the item. A sign-in or
+  usage-limit error pauses the whole swarm instead of burning stalls.
+- **Stopping a turn kills its process group.** Found by test: terminating only `claude` leaves its children
+  holding the output pipe. `forge/runner.py` stops idea conversations the old way and likely has the same gap.
+- **Migration v6** adds `swarm_turns`. Design and examine turns lease the item where it stands.
+- **Not wired in.** `python -m gadgetforge` does not start the supervisor yet; that comes with the Swarm
+  page's start and pause control (slice 7), after the tools exist (slice 6).
+
 ## What the classifier does on real history
 
 Run over the last 18 commits on `main` as if each were one item: 12 high, 6 low. Those commits are whole
@@ -75,8 +109,9 @@ new line on the list, and that is Nikhil's call.
 
 ## Limits not yet enforced
 
-All of slice 5: one session at a time, tool profiles, the secrets store, model by grade. None exists yet.
-Nothing has been moved, and no file outside the repo has been created.
+- Shell access for element agents (above): left off, not enforced.
+- The tool profiles are built and unit-tested as commands, but not yet proven against the real Claude Code.
+- The Corpus agent's profile (web read, no shell, no edit) is defined and switched off.
 
 ## Not verified
 

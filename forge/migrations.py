@@ -123,12 +123,21 @@ def _v5_swarm_queue(db):
     db.graveyard.create_index([("element", ASCENDING)], name="element")
 
 
+def _v6_swarm_turns(db):
+    """One record per swarm turn (swarm/supervisor.py): which agent, item and model, what it called, how it ended."""
+    if "swarm_turns" not in db.list_collection_names():
+        db.create_collection("swarm_turns")
+    db.swarm_turns.create_index([("item", ASCENDING), ("startedAt", ASCENDING)], name="item_turns")
+    db.swarm_turns.create_index([("status", ASCENDING), ("startedAt", ASCENDING)], name="status")
+
+
 MIGRATIONS = [
     (1, "collections, validators and indexes", _v1_collections_validators_indexes),
     (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),
     (3, "jobs status enum includes cancelled", _v3_cancelled_status),
     (4, "conversation thread, Claude Code runs and sessions", _v4_conversations),
     (5, "agent swarm: work items, epochs, graveyard, revert counters", _v5_swarm_queue),
+    (6, "agent swarm: turn log", _v6_swarm_turns),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

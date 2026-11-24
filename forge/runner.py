@@ -158,6 +158,13 @@ class Runner:
 
     # -- one turn ---------------------------------------------------------------------------------
     def run(self, db, slug, msgs):
+        """One turn for one idea. Only one model session runs at a time across the viewer and the swarm
+        (swarm/gate.py); a person's turn waits for a running swarm turn and then goes first."""
+        from swarm.gate import GATE
+        with GATE.person(slug):
+            self._run(db, slug, msgs)
+
+    def _run(self, db, slug, msgs):
         run_id = uuid.uuid4().hex[:10]
         with self.lock:
             self.active.setdefault(slug, {"proc": None, "runId": None})
