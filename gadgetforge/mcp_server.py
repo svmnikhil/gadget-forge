@@ -62,8 +62,8 @@ def start_viewer():
 
 @mcp.tool()
 def forge_bench() -> dict:
-    """The user's bench: which dev board, breadboard and 3D printer they have, the choices available, and the
-    tray pieces suggested for printing. Call this first; if nothing is chosen yet, ask the user and call
+    """The user's bench: which dev board, breadboard and 3D printer they have and the choices available.
+    Call this first; if nothing is chosen yet, ask the user and call
     forge_set_bench before designing."""
     saved = db().settings.find_one({"_id": USER}) or {}
     parts, printers = tray.bench_parts(), tray.printers()
@@ -71,7 +71,6 @@ def forge_bench() -> dict:
             "boards": [{"id": p["partId"], "name": p["name"]} for p in parts.values() if p["category"] == "dev_board"],
             "breadboards": [{"id": p["partId"], "name": p["name"]} for p in parts.values() if p["category"] == "breadboard"],
             "printers": [{"id": p["printerId"], "name": p["name"], "bed_mm": p["bed_mm"]} for p in printers.values()],
-            "tray_pieces_to_print": tray.suggest(saved.get("boardId"), saved.get("breadboardId")) if saved.get("breadboardId") else None,
             "toolchain": toolchain.report(),
             "bench_page": f"http://localhost:{PORT}/bench.html"}
 
@@ -83,7 +82,7 @@ def forge_set_bench(board_id: str, breadboard_id: str, printer_id: str = "generi
     if board_id not in parts or breadboard_id not in parts or printer_id not in tray.printers():
         return {"saved": False, "reason": "unknown id; use ids from forge_bench"}
     db().settings.update_one({"_id": USER}, {"$set": {"boardId": board_id, "breadboardId": breadboard_id, "printerId": printer_id}}, upsert=True)
-    return {"saved": True, "tray_pieces_to_print": tray.suggest(board_id, breadboard_id)}
+    return {"saved": True}
 
 
 @mcp.tool()
