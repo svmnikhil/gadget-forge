@@ -64,7 +64,7 @@ Still open, and both need the Mac:
 
 ## What the classifier does on real history
 
-Run over the last 18 commits on `main` as if each were one item: 15 high, 3 low. Those commits are whole
+Run over the last 18 commits on `main` as if each were one item: 12 high, 6 low. Those commits are whole
 sprints of 10 to 30 files, which is not what swarm items look like, so this is not a false-positive rate.
 It does show the classifier leans hard toward asking. The real rate needs the trial epoch.
 
