@@ -39,6 +39,8 @@ elements:
       - scripts/build_trays.py
       - scripts/m2a_space_test.py
       - roles/Mechanical.md
+      - forge/shell_layout.py
+      - scripts/shell_layout.py
     tests: []
   viewer:
     files:
