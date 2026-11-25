@@ -9,11 +9,26 @@ A missing or unreadable picture still gets a row saying it did not work.
 
     .venv/bin/python scripts/m2a_space_test.py [render.png] [out folder]
 
-Nothing here touches the network or needs a token; the part that calls the
-Spaces is separate and imports gradio_client only inside itself.
+Nothing above touches the network or needs a token.
+
+Live part, only with --live: send the render and the prompt to every candidate
+Space for every seed, save the pictures that come back in the output folder,
+then write the same report, each row also holding what was sent, the seconds
+the call took and whether it worked.
+
+    .venv/bin/python scripts/m2a_space_test.py [render.png] [out folder] --live
+
+The live part needs gradio_client, imported only inside itself, and a Hugging
+Face token, set on the bench page and read from the secrets store when the
+script runs. The token is never printed or written anywhere; an error is
+recorded by its type alone, because its message may repeat the token.
 """
+import base64
+import io
 import json
+import os
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -35,13 +50,15 @@ SEEDS = [7, 11, 23]          # three candidates per Space, as the concept stage 
 SIZE = 768
 
 # The Spaces' published parameters (not yet checked against a live call).
+# "image" is the keyword the render goes under; "image_as" is how it is sent:
+# "file" (gradio_client's handle_file) or "b64_json" (JSON text of a list holding the file's base64).
 CANDIDATES = {
     "mcp-tools/FLUX.1-Kontext-Dev": {
-        "api_name": "/infer", "image": "input_image",
+        "api_name": "/infer", "image": "input_image", "image_as": "file",
         "params": {"randomize_seed": False, "guidance_scale": 2.5, "steps": 20},
     },
     "prithivMLmods/Flux.2-Klein-Edit-Ultra-Fast": {
-        "api_name": "/infer", "image": "images_b64_json",
+        "api_name": "/infer", "image": "images_b64_json", "image_as": "b64_json",
         "params": {"randomize_seed": False, "width": SIZE, "height": SIZE, "steps": 4, "guidance_scale": 1.0},
     },
 }
@@ -104,9 +121,14 @@ def _tile(img, label):
     return t
 
 
-def write_report(render=RENDER, out=OUT):
-    """Measure every Space and seed's picture in `out` against `render`; write results.json and contact_sheet.png."""
+def write_report(render=RENDER, out=OUT, calls=None):
+    """Measure every Space and seed's picture in `out` against `render`; write results.json and contact_sheet.png.
+
+    `calls`, after a live run, maps (space, seed) to that call's record (sent, seconds, call_ok, call_error);
+    each is added to its row, and a call that did not work is not measured.
+    """
     render, out = Path(render), Path(out)
+    calls = calls or {}
     out.mkdir(parents=True, exist_ok=True)
     ref_img = Image.open(render).convert("RGB")
     ref_mask = silhouette(ref_img)
@@ -118,8 +140,13 @@ def write_report(render=RENDER, out=OUT):
             path = out / picture_name(space, seed)
             row = {"space": space, "seed": seed, "file": str(path), "ok": False,
                    "proportion_error_pct": None, "outline_overlap": None}
+            call = calls.get((space, seed))
+            if call is not None:
+                row.update(call)
             img = None
-            if not path.exists():
+            if call is not None and not call["call_ok"]:
+                row["error"] = f"call failed: {call['call_error']}"
+            elif not path.exists():
                 row["error"] = "picture missing"
             else:
                 try:
@@ -166,9 +193,109 @@ def write_report(render=RENDER, out=OUT):
     print(f"Wrote results.json and contact_sheet.png in {out}/")
 
 
+# --- live -----------------------------------------------------------------
+def _picture_bytes(result):
+    """The picture a Space returned, as bytes: a file path, a dict with path or url, or base64 (bare or a data URL)."""
+    if isinstance(result, (list, tuple)) and result:
+        result = result[0]
+    if isinstance(result, dict):
+        found = result.get("path")
+        if not (isinstance(found, str) and os.path.exists(found)):
+            found = result.get("url") or found or result.get("image")
+        result = found
+    if not isinstance(result, str) or not result:
+        raise ValueError("the Space returned no picture")
+    if result.startswith("data:"):
+        return base64.b64decode(result.split(",", 1)[1])
+    if os.path.exists(result):
+        return Path(result).read_bytes()
+    if result.startswith(("http://", "https://")):
+        from urllib.request import urlopen
+        with urlopen(result, timeout=120) as response:      # the token is not sent with this
+            return response.read()
+    return base64.b64decode(result)
+
+
+def _save_picture(result, path):
+    img = Image.open(io.BytesIO(_picture_bytes(result)))
+    img.load()
+    img.convert("RGB").save(path, format="PNG")
+
+
+def _render_argument(render, how, handle_file):
+    if how == "b64_json":
+        return json.dumps([base64.b64encode(Path(render).read_bytes()).decode()])
+    return handle_file(str(render))
+
+
+def _seconds(since):
+    return round(time.monotonic() - since, 2)
+
+
+def run_live(render=RENDER, out=OUT):
+    """Send `render` and PROMPT to every Space in CANDIDATES for every seed, save the pictures in `out`, write the report.
+
+    The token comes from the secrets store, here in this process, and goes only to gradio_client. Nothing
+    of an error but its type is printed or kept. A Space that cannot be connected to, or a call that fails,
+    still gets its rows and the run goes on.
+    """
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from swarm import secrets
+    token = secrets.get()
+    if not token:
+        sys.exit("A Hugging Face token is needed to call the Spaces. Set it on the bench page, then run this again.")
+
+    import inspect
+    from gradio_client import Client, handle_file
+
+    # gradio_client named this argument hf_token before it named it token
+    token_keyword = "hf_token" if "hf_token" in inspect.signature(Client.__init__).parameters else "token"
+    render, out = Path(render), Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    calls = {}
+
+    for space, cand in CANDIDATES.items():
+        def record(seed, seconds, error=None):
+            calls[(space, seed)] = {
+                "sent": {"space": space, "api_name": cand["api_name"], "seed": seed, "prompt": PROMPT,
+                         "params": dict(cand["params"])},
+                "seconds": seconds, "call_ok": error is None, "call_error": error}
+
+        t0 = time.monotonic()
+        try:
+            client = Client(space, **{token_keyword: token})
+        except Exception as e:
+            took = _seconds(t0)
+            print(f"{space}: could not connect ({type(e).__name__})")
+            for seed in SEEDS:
+                record(seed, took, type(e).__name__)
+            continue
+        for seed in SEEDS:
+            t0 = time.monotonic()
+            try:
+                keywords = dict(cand["params"], prompt=PROMPT, seed=seed, api_name=cand["api_name"])
+                keywords[cand["image"]] = _render_argument(render, cand.get("image_as"), handle_file)
+                result = client.predict(**keywords)
+                took = _seconds(t0)
+                _save_picture(result, out / picture_name(space, seed))
+            except Exception as e:
+                record(seed, _seconds(t0), type(e).__name__)
+                print(f"{space} seed {seed}: call failed ({type(e).__name__})")
+                continue
+            record(seed, took)
+            print(f"{space} seed {seed}: picture back in {took:.1f} s")
+
+    write_report(render=render, out=out, calls=calls)
+
+
 def main():
-    args = sys.argv[1:]
-    write_report(render=args[0] if args else RENDER, out=args[1] if len(args) > 1 else OUT)
+    args = [a for a in sys.argv[1:] if a != "--live"]
+    render, out = args[0] if args else RENDER, args[1] if len(args) > 1 else OUT
+    if "--live" in sys.argv[1:]:
+        run_live(render=render, out=out)
+    else:
+        write_report(render=render, out=out)
 
 
 if __name__ == "__main__":
