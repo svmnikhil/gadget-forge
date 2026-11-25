@@ -50,6 +50,7 @@ PROFILES = {
     "platform": {"tools": READ + ["Edit", "Write"], "writes": True},
     "viewer": {"tools": READ + ["Edit", "Write"], "writes": True},
     "shell": {"tools": READ + ["Edit", "Write"], "writes": True},
+    "catalogue": {"tools": READ + ["Edit", "Write"], "writes": True},
     # Reads the web, writes only schema-checked records through swarm_submit. Not started in SW1.
     "corpus": {"tools": ["WebFetch", "WebSearch"], "writes": False, "off": True},
 }
