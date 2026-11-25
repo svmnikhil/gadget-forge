@@ -95,7 +95,7 @@ def args(w):
 
 # -- what a session is given -------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("agent", ["conductor", "examiner", "platform", "viewer", "shell"])
+@pytest.mark.parametrize("agent", ["conductor", "examiner", "platform", "viewer", "shell", "catalogue"])
 def test_no_agent_gets_a_shell_a_resume_or_any_tool_but_the_swarms(agent, tmp_path):
     cmd = supervisor.command(agent, "p", tmp_path / "mcp.json", "claude-fable-5-2", claude="claude")
     tools = cmd[cmd.index("--tools") + 1].split(",")
@@ -107,7 +107,7 @@ def test_no_agent_gets_a_shell_a_resume_or_any_tool_but_the_swarms(agent, tmp_pa
     assert "--resume" not in cmd and "--continue" not in cmd and "--dangerously-skip-permissions" not in cmd
     assert [t for t in allowed if t.startswith("mcp__")] == [f"mcp__gadgetforge__{t}" for t in supervisor.SWARM_TOOLS]
     assert "mcp__gadgetforge__forge_merge" in denied and "WebFetch" not in tools and "WebFetch" in denied
-    writes = agent in ("platform", "viewer", "shell")
+    writes = agent in ("platform", "viewer", "shell", "catalogue")
     assert ("Edit" in tools) == writes and ("Edit" in denied) != writes
 
 
@@ -250,7 +250,7 @@ def test_a_signed_out_claude_code_pauses_the_swarm(world, monkeypatch):
 
 def test_an_element_with_no_agent_yet_is_blocked_not_run(world):
     w = world
-    it = item(w.db, "examined", element="catalogue")
+    it = item(w.db, "examined", element="electrical_firmware")
     w.sup.set_enabled(w.db, True)
     assert w.sup.tick(w.db) is None
     now = w.db.work_items.find_one({"_id": it["_id"]})
