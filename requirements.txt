@@ -10,3 +10,5 @@ pytest
 mongomock
 trimesh
 matplotlib
+gradio_client
+pillow
