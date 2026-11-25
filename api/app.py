@@ -1,6 +1,8 @@
 """FastAPI layer under the Gadget Forge viewer (`python -m gadgetforge` starts it with the conversation runner).
 The viewer reads the ledger, queues the user's messages for the runner, and is where merges are approved."""
+import importlib.util
 import json
+import threading
 import time
 import os
 import re
@@ -566,6 +568,90 @@ def hf_token_remove():
     from swarm import secrets
     _hf(secrets.clear)
     return {"set": False}
+
+
+# ---- the live Space test: scripts/m2a_space_test.py run in the background, one run at a time ---------
+REPO = Path(__file__).resolve().parent.parent
+SPACE_TEST_RENDER = REPO / "swarm" / "plan" / "reference" / "massing.png"
+SPACE_TEST_OUT = REPO / "data" / "m2a"
+_space_test_lock = threading.Lock()
+_space_test = {"state": "never_run", "error": None, "rows": []}
+_space_test_module = None
+
+
+def space_test_script():
+    """scripts/m2a_space_test.py, loaded once."""
+    global _space_test_module
+    if _space_test_module is None:
+        spec = importlib.util.spec_from_file_location("m2a_space_test", REPO / "scripts" / "m2a_space_test.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _space_test_module = mod
+    return _space_test_module
+
+
+def _space_test_run():
+    """The background run. Only an error's type is kept: its text could hold the token."""
+    try:
+        out = Path(SPACE_TEST_OUT)
+        space_test_script().run_live(render=SPACE_TEST_RENDER, out=out)
+        rows = json.loads((out / "results.json").read_text())["rows"]
+        done = {"state": "finished", "error": None, "rows": rows}
+    except BaseException as e:      # SystemExit too: the script exits when it has no token
+        done = {"state": "failed", "error": type(e).__name__, "rows": []}
+    with _space_test_lock:
+        _space_test.update(done)
+
+
+def _mean(values):
+    return sum(values) / len(values) if values else None
+
+
+def _space_test_spaces(rows):
+    """Per Space, in the order first seen: the means over the pictures that measured and the calls that worked."""
+    by_space = {}
+    for row in rows:
+        by_space.setdefault(row.get("space"), []).append(row)
+    spaces = []
+    for space, mine in by_space.items():
+        measured = [r for r in mine if r.get("ok")]
+        worked = [r for r in mine if r.get("call_ok")]
+        spaces.append({
+            "space": space,
+            "mean_proportion_error_pct": _mean([r["proportion_error_pct"] for r in measured]),
+            "mean_outline_overlap": _mean([r["outline_overlap"] for r in measured]),
+            "mean_seconds": _mean([r["seconds"] for r in worked if r.get("seconds") is not None]),
+            "calls_ok": len(worked), "calls": len(mine)})
+    return spaces
+
+
+@app.post("/space-test/run")
+def space_test_run():
+    from swarm import secrets
+    if not _hf(secrets.get):
+        raise HTTPException(409, "No Hugging Face token is set. Set it on the bench page, then run the test again.")
+    with _space_test_lock:
+        if _space_test["state"] == "running":
+            raise HTTPException(409, "A Space test is already running. Wait for it to finish.")
+        _space_test.update(state="running", error=None, rows=[])
+    threading.Thread(target=_space_test_run, name="space-test", daemon=True).start()
+    return {"state": "running"}
+
+
+@app.get("/space-test")
+def space_test_state():
+    with _space_test_lock:
+        now = dict(_space_test)
+    return {"state": now["state"], "error": now["error"], "rows": now["rows"],
+            "spaces": _space_test_spaces(now["rows"])}
+
+
+@app.get("/space-test/contact_sheet.png")
+def space_test_contact_sheet():
+    f = Path(SPACE_TEST_OUT) / "contact_sheet.png"
+    if not f.is_file():
+        raise HTTPException(404)
+    return Response(f.read_bytes(), media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 DEFAULT_VENDORS = [
