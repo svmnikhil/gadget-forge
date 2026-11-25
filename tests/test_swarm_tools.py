@@ -381,6 +381,7 @@ def test_a_planning_turn_hands_back_ordered_requests_and_questions_for_the_direc
     plan = queue.plan_item(w.db)["_id"]
     assert queue.may_plan(w.db)[0] is False
     c = w.turn("conductor", plan)
+    assert queue.may_plan(w.db)[0] is False
     seen = tools.brief(w.db, "conductor", plan, c)
     assert seen["you_may_submit"] == ["plan"] and "roadmap" in seen["this_is_a_planning_turn"] and seen["landed"] == []
     assert "planning item" in tools.submit(w.db, plan, "design", {}, c)["refused"]

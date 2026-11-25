@@ -123,6 +123,8 @@ def brief(db, agent, item_id, ctx):
                 "If the roadmap has nothing left that can be done without the director, hand back no requests.")
             out["waiting_on_the_director"] = [f"{i['_id']}: {i['title']}" for i in others
                                               if i["status"] in ("blocked", "awaiting_director")]
+            out["already_queued_behind_something"] = [f"{i['_id']}: {i['title']}" for i in others
+                                                      if i["status"] in ("queued", "designed", "examined")]
             out["closed_without_landing"] = [f"{i['_id']}: {i['title']} ({(i.get('release') or {}).get('reason')}: "
                                              f"{((i.get('release') or {}).get('note') or '')[:160]})"
                                              for i in others if i["status"] in queue.DEAD

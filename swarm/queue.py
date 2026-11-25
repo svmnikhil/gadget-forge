@@ -416,8 +416,8 @@ def may_plan(db):
     being worked on, and only if the last plan led to something landing or a question has since been answered.
     A plan that produced nothing is not asked for again until the director adds something."""
     items = list(db.work_items.find())
-    if any(i["status"] in IN_FLIGHT for i in items):
-        return False, "work is still in the queue"
+    if next_ready(db) or any(i.get("lease") or i["status"] in WORKING for i in items):
+        return False, "work is still in the queue"      # items waiting behind the director do not hold planning up
     plans = sorted((i for i in items if i.get("kind") == "plan"), key=lambda i: i["createdAt"])
     if not plans:
         return True, ""
