@@ -111,6 +111,8 @@ elements:
       - tests/test_swarm_urgency.py
       - tests/test_swarm_supervisor.py
       - docs/sw1-report.md
+      - swarm/scorecard.py
+      - tests/test_swarm_scorecard.py
     tests: [tests/test_flow.py, tests/test_swarm_elements.py, tests/test_swarm_queue.py, tests/test_swarm_urgency.py, tests/test_swarm_supervisor.py, tests/test_swarm_tools.py, tests/test_swarm_page.py, tests/test_swarm_director.py]
   corpus:
     files:
