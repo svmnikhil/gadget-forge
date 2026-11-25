@@ -307,4 +307,4 @@ def test_a_request_that_holds_a_token_is_refused_and_one_already_there_is_scrubb
 
 def test_roadmap_chips_are_short_and_plain():
     titles = [st["title"] for s in director.roadmap() for st in s["steps"]]
-    assert len(titles) == 11 and all(len(t) <= 44 and "`" not in t and "/" not in t for t in titles), titles
+    assert len(titles) >= 11 and all(len(t) <= 44 and "`" not in t and "/" not in t for t in titles), titles

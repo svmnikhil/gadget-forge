@@ -10,7 +10,49 @@ Ask, do not decide: anything on the high-urgency list in `swarm/urgency.py`; whi
 what a user sees disappear; the scorecard's rows; anything about users' ideas; prints, the bench, parts;
 typing a token. A question is cheap. A wrong guess that lands is not.
 
-## 1. Finish the trial epoch
+## 1. Epoch 1: the first concept image
+
+Set 2026-11-25 after a product review of everything changed so far (the review, the spec and the plan are in the
+director's project as `epoch-1.md`). The finding: almost everything landed so far is the swarm working on itself.
+**This section comes first.** Work in the sections below it only when nothing here can move, or when a step here
+needs it. Step numbers are not an order; the order is the one written here.
+
+The goal: a person sees concept images for the desk light, drawn around its real parts, and picks one.
+
+12. **Ask the three open questions.** Each as a question with choices, never as an ordinary request: (a) which
+    rows the scorecard has, proposing suite pass rate, share of landed items a user would notice, items landed per
+    turn, share of landed items undone, and share of viewer items seen in a browser; (b) what a forge builds until
+    shells exist: keep the hinged cover and say so on screen, or build no body; (c) whether to add a catalogue
+    agent now, since step 16 needs catalogue data and no agent owns it. Do this before anything else.
+13. **Measure the scorecard once.** With the rows the director chose. Code produces every number and stores it
+    with the log it came from. No agent writes, rounds or recalls a scorecard number.
+14. **A token ask points to the bench page.** When something waits on a token, the Swarm page sends the director to
+    the field on the bench page and offers no text box of its own.
+15. **Run the Space test live.** The live half of step 3, with the token from the store. Then put the choice of
+    Space to the director as a question whose options carry each Space's measured numbers.
+16. **Mount and access data for the desk light's parts.** For each catalogue part the desk light uses: how it may
+    be mounted and what kind of access it needs. Waits on the answer to 12(c).
+17. **Lay out the shell.** The same work as step 11, for the desk light first: at least two packings, each with an
+    envelope, required openings and a massing render.
+18. **The image adapter.** The server asks the chosen Space for three concept images from a packing render and a
+    prompt and stores them beside the job. The token never leaves the server. With no token or no answer the
+    forge says so plainly and carries on.
+19. **The Concept tab.** The idea page shows the candidates over their massing and records the person's pick.
+20. **Settle the tray half-state.** From the answer to 12(b): the screen and what the forge builds must agree.
+21. **Look at pages before they land.** An acceptance environment that opens a page in a real browser on the Mac
+    and checks what a person would see. Use it for every viewer item once it exists.
+22. **Measure the scorecard again** and say, from the numbers, whether the epoch made things better.
+
+Also wanted, behind the steps above: the Conductor keeps a notebook of where things are in the repo, so it reads
+less on each turn.
+
+### At the end of every epoch
+
+Once per epoch, when it ends, and not after each change. Do three things on what the epoch changed, on a planning turn: say what a person using Gadget Forge can do
+now that they could not before, and what is half-done or was never looked at; say what the next epoch must deliver
+and how it will be judged; and size the work in turns. Put the target to the director as a question with choices.
+
+## 2. Finish the trial epoch
 
 Landed so far: the element map owns `swarm/secrets.py` and gives `scripts/m2a_space_test.py` to shell; the
 bench page, the ideas page, the `bench-setup` skill and `forge_bench` no longer ask the user to print tray
@@ -39,7 +81,7 @@ pieces.
    builds a hinged cover on one and the idea page still offers a Tray STL. What a user sees in the meantime is
    the director's call: ask.
 
-## 2. Make the swarm keep itself honest (SW2, first part)
+## 3. Make the swarm keep itself honest (SW2, first part)
 
 5. **Keep every landed test.** Acceptance tests of landed items become permanent tests under `tests/acceptance/` (evaluation). Today they
    stay on the work item and are run once.
@@ -53,13 +95,13 @@ pieces.
 9. **Test the checks themselves.** A mutant for every existing gate check: one small defect planted in a passing design, to measure whether
    the check catches it. Start with the electrical gate.
 
-## 3. The scorecard (SW2, epoch zero)
+## 4. The scorecard (SW2, epoch zero)
 
 10. **Choose the scorecard's rows.** The scorecard's rows are not decided. Ask the director, proposing rows: gate catch rate on mutants, suite
     pass rate, items landed per turn, revert rate per element, and blind-forge success once a held-out set exists.
     No model writes a scorecard number: code produces each one and stores it with the log it came from.
 
-## 4. Shells (track M)
+## 5. Shells (track M)
 
 11. **Lay out the shell.** `shell_layout` (shell): code packs the placed parts of a design into two or three candidate packings and
     states the envelope, the required openings and service access, with a massing render of each. Needs, per
