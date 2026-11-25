@@ -56,6 +56,11 @@ elements:
       - demo/**
       - forge/__init__.py
       - forge/gates.py
+      - forge/gates_common.py
+      - forge/gates_goal_spec.py
+      - forge/gates_physics.py
+      - forge/gates_electrical.py
+      - forge/gates_mechanical.py
       - forge/gitops.py
       - forge/hashes.py
       - forge/learnings.py
