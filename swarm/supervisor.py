@@ -331,10 +331,10 @@ class Supervisor:
         if used >= self.max_turns_per_day(db):
             self._pause(db, f"{used} turns in the last 24 hours, which is the cap; raise it or start again tomorrow")
             return None
-        ready = queue.needs_card(db) + queue.next_ready(db)        # what the director is waiting to read comes first
-        if not ready and self.plans:
-            caught_up = queue.catchup_item(db)
-            ready = [caught_up] if caught_up else []
+        # What the director is waiting to read comes first: cards, then plain lines for the brief, then the work.
+        if self.plans:
+            queue.catchup_item(db)
+        ready = queue.needs_card(db) + sorted(queue.next_ready(db), key=lambda i: i.get("kind") != "catchup")
         if not ready and self.plans:
             ok, why = queue.may_plan(db)
             self.idle_why = None if ok else why
