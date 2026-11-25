@@ -136,6 +136,8 @@ def apply(db, item, repo=None, worktrees=None, who="code", caps=None, log_dir=No
     if seen["ran"] and not seen["passed"]:
         return undo(db, db.work_items.find_one({"_id": item_id}), repo, who="code",
                     why="the acceptance test did not pass on the target after the merge")
+    if seen["ran"]:
+        keep_acceptance_test(db, item, repo, merge)
     kind = "passes_on_target" if seen["ran"] else "not_run_on_target"
     db.work_items.update_one({"_id": item_id}, {"$push": {"evidence": {"kind": kind, "ref": seen.get("log"),
                                                                          "at": queue.now()}}})
@@ -144,6 +146,32 @@ def apply(db, item, repo=None, worktrees=None, who="code", caps=None, log_dir=No
     queue.transition(db, item_id, "done", what="closed")
     supervisor.drop_worktree(item, repo, worktrees)
     return db.work_items.find_one({"_id": item_id})
+
+
+def keep_acceptance_test(db, item, repo, merge):
+    """Roadmap step 5: the frozen acceptance test that just passed on the target becomes a permanent test there.
+    It is folded into the merge commit that landed the item, so one undo takes out the change and its test.
+    Returns the commit the item is applied as: the amended one, or `merge` if the test could not be kept."""
+    item_id, acc = item["_id"], item["acceptance"]
+    path = repo / acc["test"]
+    before = path.read_bytes() if path.exists() else None
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(acc["source"])
+    if not _git(repo, "status", "--porcelain", "--", acc["test"], check=False):
+        return merge  # the target already has exactly this test
+    added = supervisor.subprocess.run(["git", "add", "--", acc["test"]], cwd=str(repo), capture_output=True, text=True)
+    r = added if added.returncode != 0 else supervisor.subprocess.run(
+        ["git", *supervisor.GIT_ID, "commit", "--amend", "--no-edit", "-q", "--", acc["test"]], cwd=str(repo),
+        capture_output=True, text=True)
+    if r.returncode != 0 or _git(repo, "rev-parse", "HEAD^1", check=False) != _git(repo, "rev-parse", f"{merge}^1"):
+        _git(repo, "reset", "-q", "--", acc["test"], check=False)
+        path.unlink() if before is None else path.write_bytes(before)
+        _note(db, item_id, "code", f"the acceptance test was not kept at {acc['test']}: {r.stderr.strip()[:200]}")
+        return merge
+    kept = _git(repo, "rev-parse", "HEAD")
+    db.work_items.update_one({"_id": item_id}, {"$set": {"applyCommit": kept}})
+    _note(db, item_id, "code", f"kept the acceptance test at {acc['test']} in the same commit, now {kept[:7]}")
+    return kept
 
 
 def undo(db, item, repo=None, who="director", why="undone by the director"):
