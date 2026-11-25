@@ -15,6 +15,7 @@ The same `command()` is used by scripts/spike_headless.py, so the spike tests ex
 import json
 import os
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -90,6 +91,17 @@ def clean_env():
     return env
 
 
+def stop_group(proc):
+    """Stop claude and everything it started (its MCP server included): it runs in its own process group."""
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        try:
+            proc.terminate()
+        except ProcessLookupError:
+            pass
+
+
 def prompt_for(slug, texts, is_new):
     said = "\n\n".join(texts)
     if is_new:
@@ -152,7 +164,7 @@ class Runner:
     def stop_run(self, slug):
         a = self.active.get(slug)
         if a and a.get("proc"):
-            a["proc"].terminate()
+            stop_group(a["proc"])
             return True
         return False
 
@@ -184,10 +196,10 @@ class Runner:
         result, session_id, said_any, err_tail = None, sess, False, []
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                                    text=True, env=clean_env(), cwd=str(ROOT))
+                                    text=True, env=clean_env(), cwd=str(ROOT), start_new_session=True)
             self.active[slug]["proc"] = proc
             self.active[slug]["runId"] = run_id
-            killer = threading.Timer(RUN_TIMEOUT_S, proc.terminate)
+            killer = threading.Timer(RUN_TIMEOUT_S, stop_group, args=(proc,))
             killer.start()
             for line in proc.stdout:
                 log.write(line)
