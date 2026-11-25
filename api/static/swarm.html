@@ -97,7 +97,7 @@ async function load(){if(typing())return;const d=await (await fetch('/swarm')).j
   $('dcount').textContent=d.decisions.length?`${d.decisions.length}, oldest first`:'';
   $('decisions').innerHTML=d.decisions.map(decisionHtml).join('')||'<p class="none">Nothing is waiting on you.</p>';
   $('stuckwrap').hidden=!d.stuck.length;
-  $('stuck').innerHTML=d.stuck.map(x=>`<div class="card stuck"><b>${esc(x.headline)}</b><div class="then">${esc(x.why)}</div><div class="row"><button class="btn sm" onclick="unstick('${x.id}',true)">${esc(x.go)}</button><button class="btn sm ghost" onclick="unstick('${x.id}',false)">${esc(x.stop)}</button><input id="note-${x.id}" placeholder="A note (optional)"></div><details><summary>The technical detail</summary><pre>${esc(x.id+'\n'+x.detail)}</pre></details></div>`).join('');
+  $('stuck').innerHTML=d.stuck.map(x=>`<div class="card stuck"><b>${esc(x.headline)}</b><div class="then">${esc(x.why)}</div><div class="row"><button class="btn sm" onclick="unstick('${x.id}',true)">${esc(x.go)}</button><button class="btn sm ghost" onclick="unstick('${x.id}',false)">${esc(x.stop)}</button>${x.blockedOn==='secret'?'<a class="btn sm ghost" href="/bench.html#hf-token">Open the bench page</a>':`<input id="note-${x.id}" placeholder="A note (optional)">`}</div><details><summary>The technical detail</summary><pre>${esc(x.id+'\n'+x.detail)}</pre></details></div>`).join('');
   let h='<tr><th>Item</th><th>Part</th><th>Status</th><th>Model</th><th>Updated</th><th></th></tr>';
   for(const [name,label] of [['working','Being worked on'],['waiting','Waiting for a turn'],['landed','In the code'],['closed','Closed without landing']]){
     if(!q[name].length)continue;h+=`<tr class="gh"><td colspan="6">${label} (${q[name].length})</td></tr>`;
