@@ -160,6 +160,41 @@ Open from the brief's exit tests, not yet shown by a run on the Mac: a wrong acc
 editing a test failing scope (3), a planted high-urgency change held (4), a lapsed lease (5), a forge started
 during a swarm turn (6), the secret-leak test (7). All have unit tests; none has happened live.
 
+## The director's page (2026-11-25)
+
+By the morning of 2026-11-25 the swarm had run 51 turns (cost estimate 23.94 USD) and landed 13 items, planning
+its own work from the roadmap. Nikhil's verdict on the page: too basic, and the asks too technical to decide from.
+The asks were written by the builder for someone who would read the code.
+
+Changed, on `sw1` (`69b90c9`, `2af65d1`, `8ab3013`); tag `swarm-before-director-ui-2026-11-25` marks the code before:
+
+- **A brief** at the top: what landed, what needs a decision, what is stuck, turns and cost, since the director
+  last caught up, with the roadmap as progress. Every number is counted by code.
+- **Decision cards in plain words**, written by the Examiner, which did not build the change. Code refuses file
+  names, paths, identifiers, HTTP verbs and item ids in them, and shows its own facts beside the card: why it is
+  asked, what was checked, what was not. The technical detail is folded away.
+- **Questions as choices**: two to four options, each saying what happens if chosen, with a suggested one.
+- **Stuck is not a decision**: plumbing problems are a separate section with two plain buttons. "Continue" now
+  drops the dead dependency, where before the item was blocked again at once.
+- Every design carries one plain sentence and who would notice the change. Landed work from before gets its
+  sentence in a catch-up turn, which runs ahead of other work.
+- **Migration v8** adds four optional fields to work items (`plain`, `notice`, `step`, `card`) and rewrites
+  nothing. A test holds every existing field of every swarm document equal before and after. Applied on the Mac
+  at 08:45 after backup `backup-v8-20261125-084506`; the swarm's 13 landed items, queue and history read
+  unchanged through the new page.
+
+Shown live on the Mac: the viewer restarted itself onto new code three times (the self-restart had been unproven);
+the page renders in the browser pane.
+
+**A token was typed into the queue.** A request holding a Hugging Face token was found waiting in the queue. No
+agent turn had read it. It was in the database and in the v8 backup. Now: a request holding anything shaped like
+a credential is refused with a pointer to the bench page; one already there is scrubbed at every tick; the
+request was closed and the token removed from the backup file. In that backup file ten stand-in tokens inside
+stored acceptance tests were replaced as well, so those test texts in the backup no longer match their hashes;
+the live database was not touched there. The token should be revoked and a new one typed into the bench page.
+
+Not yet seen live: a decision card or a question with options written by a real agent; the catch-up turn.
+
 ## What the classifier does on real history
 
 Run over the last 18 commits on `main` as if each were one item: 12 high, 6 low. Those commits are whole
