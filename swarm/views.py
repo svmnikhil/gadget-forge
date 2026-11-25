@@ -1,5 +1,5 @@
 """Read models for the Swarm page. Plain data from the queue; nothing here changes anything."""
-from . import queue, urgency
+from . import director, queue, urgency
 
 WAITING = ("queued", "designed", "examined")
 WORKING = ("preflight", "building", "checking")
@@ -32,6 +32,7 @@ def row(item):
             "word": word(item), "confirmedByHand": confirmed_by_hand(item), "failures": queue.failures(item),
             "stalls": item.get("stalls", 0), "blockedOn": item.get("blockedOn"), "updatedAt": item.get("updatedAt"),
             "waitsFor": item.get("dependsOn", []), "canRequeue": item["status"] in queue.DEAD,
+            "plain": item.get("plain"),
             "appliedBy": next((d["who"] for d in item.get("decisions", []) if d["what"].startswith("merged into")), None),
             "canUndo": item["status"] in LANDED and bool(item.get("applyCommit"))}
 
@@ -58,14 +59,46 @@ def ask(item):
             "canUnblock": item["status"] == "blocked"}
 
 
+STUCK = {
+    "dependency": ("It was waiting for a step that was dropped.", "Continue without that step", "Drop this too"),
+    "director": ("It failed or stalled too many times to keep trying on its own.", "Try again", "Drop it"),
+    "secret": ("It needs your token. Type it into the field on the bench page.", "I have typed it in", "Drop it"),
+    "physical": ("It needs something done by hand: a print, the bench or a part.", "It is done", "Drop it"),
+    "budget": ("It ran out of the plan's allowance.", "Try again", "Drop it"),
+}
+
+
+def decision(item):
+    """A decision for the director: the Examiner's plain-words card when there is one, and beside it what code
+    knows. With no card yet, the item's own words stand in and the page says so."""
+    card, is_question = item.get("card"), item.get("kind") == "question"
+    then = (item.get("request") or "").split("\n\nQuestion for the director:")[0] if is_question else None
+    return {"id": item["_id"], "kind": "question" if is_question else "change", "element": item["element"],
+            "headline": (card or {}).get("headline") or item.get("plain") or item["title"], "card": card,
+            "cardPending": not card and item.get("cardTries", 0) < 2, "then": then,
+            "facts": None if is_question else director.facts(item), "since": item.get("updatedAt"),
+            "detail": ask(item)}
+
+
+def stuck(item):
+    said, go, stop = STUCK.get(item.get("blockedOn"), STUCK["director"])
+    last = (item.get("decisions") or [{}])[-1].get("what", "")
+    return {"id": item["_id"], "headline": item.get("plain") or item["title"], "why": said, "go": go, "stop": stop,
+            "blockedOn": item.get("blockedOn"), "since": item.get("updatedAt"), "detail": last[:300]}
+
+
 def overview(db, status=None):
     items = list(db.work_items.find().sort("createdAt", -1).limit(300))
     needs = [ask(i) for i in items if i["status"] in ("awaiting_director", "blocked")]
     groups = {"waiting": WAITING, "working": WORKING, "landed": LANDED, "closed": ("reverted", "released")}
-    hidden = ("needs_split", "planned")        # a split or a plan lives on in its children; do not list it as dead
+    hidden = ("needs_split", "planned", "caught_up")   # a split or a plan lives on in its children; not dead work
     items = [i for i in items if (i.get("release") or {}).get("reason") not in hidden]
     epoch = db.epochs.find_one({"verdict": None}, sort=[("openedAt", -1)])
-    return {"status": status or {}, "needsYou": needs,
+    asks = sorted((i for i in items if i["status"] == "awaiting_director"
+                   or (i["status"] == "blocked" and i.get("kind") == "question")), key=lambda i: i["updatedAt"])
+    return {"status": status or {}, "needsYou": needs, "brief": director.brief(db),
+            "decisions": [decision(i) for i in asks],
+            "stuck": [stuck(i) for i in items if i["status"] == "blocked" and i.get("kind") != "question"],
             "queue": {name: [row(i) for i in items if i["status"] in sts] for name, sts in groups.items()},
             "epoch": epoch and {"id": epoch["_id"], "hypothesis": epoch["hypothesis"], "target": epoch["target"]},
             "turns": list(db.swarm_turns.find().sort("startedAt", -1).limit(12)),

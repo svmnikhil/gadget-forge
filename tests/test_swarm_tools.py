@@ -66,6 +66,7 @@ class World:
         it = queue.request(self.db, text)
         c = self.turn("conductor", it["_id"])
         out = tools.submit(self.db, it["_id"], "design", {"title": "triple", "element": "platform", "complexity": "standard",
+                           "plain": "Numbers can now be tripled as well as doubled.", "notice": "swarm",
                            "files": list(files), "acceptance": {"test": ACC_PATH, "environment": environment,
                                                                 "source": source}}, c)
         assert out.get("accepted"), out
@@ -126,19 +127,23 @@ def test_a_design_must_stay_in_one_element_and_keep_the_test_out_of_its_files(w)
     c = w.turn("conductor", i)
     assert set(tools.brief(w.db, "conductor", i, c)["elements"]) == {"platform", "viewer", "evaluation"}
     base = {"title": "triple", "element": "platform", "complexity": "standard", "files": ["pkg/triple.py"],
+            "plain": "Numbers can now be tripled as well as doubled.", "notice": "swarm", "roadmap_step": 2,
             "acceptance": {"test": ACC_PATH, "environment": "unit", "source": ACC}}
     for bad, why in [({"files": ["pkg/triple.py", "web/page.html"]}, "belongs to"),
                      ({"files": ["nowhere/x.py"]}, "no element"),
                      ({"files": ["pkg/triple.py", ACC_PATH]}, "belongs to"),
                      ({"acceptance": {**base["acceptance"], "test": "tests/test_triple.py"}}, "under tests/acceptance/"),
                      ({"acceptance": {**base["acceptance"], "source": "X = 1\n"}}, "at least one test"),
-                     ({"element": "marketing"}, "element must be")]:
+                     ({"element": "marketing"}, "element must be"),
+                     ({"plain": "pkg/triple.py gets a triple() function"}, "plain words"),
+                     ({"plain": ""}, "plain is empty"), ({"notice": "everyone"}, "notice must be")]:
         out = tools.submit(w.db, i, "design", {**base, **bad}, c)
         assert why in out.get("refused", ""), (bad, out)
         assert w.item(i)["status"] == "queued"
     assert tools.submit(w.db, i, "design", base, c) == {"accepted": True, "status": "designed",
                                                         "next": "the Examiner reads the test before anything is built"}
     assert w.item(i)["files"] == ["pkg/triple.py"] and w.item(i)["lease"] is None
+    assert w.item(i)["plain"].startswith("Numbers can now") and w.item(i)["notice"] == "swarm" and w.item(i)["step"] == 2
 
 
 def test_a_test_that_passes_without_the_feature_is_refused_before_any_build(w):
@@ -389,10 +394,14 @@ def test_a_planning_turn_hands_back_ordered_requests_and_questions_for_the_direc
     assert "refused" in tools.submit(w.db, plan, "plan", {"note": "x", "requests": [{"request": "a", "after": [3]}]}, c)
     out = tools.submit(w.db, plan, "plan", {"note": "the store is next on the roadmap", "requests": [
         {"request": "build the secrets store"}, {"request": "the token field"}, {"request": "pin mcp", "after": []}],
-        "questions": [{"question": "What should the idea page show instead of the tray?", "then": "change the Cover tab"}]}, c)
+        "questions": [{"question": "What should the idea page show instead of the tray?", "then": "change the Cover tab",
+                       "options": [{"label": "An empty shell tab", "means": "The tab stays, and says a shell comes later."},
+                                   {"label": "Hide the tab", "means": "The tab disappears until shells are built."}],
+                       "recommended": 0, "because": "People keep their bearings when a tab does not vanish."}]}, c)
     kids = [w.item(k) for k in out["children"]]
     assert [k["dependsOn"] for k in kids] == [[], [kids[0]["_id"]], []] and all(k["source"] == "plan" for k in kids)
     q = w.item(out["questions"][0])
+    assert [o["label"] for o in q["card"]["options"]] == ["An empty shell tab", "Hide the tab"] and q["card"]["recommended"] == 0
     assert q["status"] == "blocked" and q["blockedOn"] == "director" and q["kind"] == "question"
     assert w.item(plan)["status"] == "released" and w.item(plan)["release"]["reason"] == "planned"
     from swarm import views

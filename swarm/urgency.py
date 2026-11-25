@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # What decides what the swarm may do without asking.
 POWERS = ("swarm/urgency.py", "swarm/checks.py", "swarm/queue.py", "swarm/elements.yaml", "swarm/elements.py",
           "swarm/models.yaml", "swarm/decisions.yaml", "swarm/plan/**", "swarm/profiles.yaml", "swarm/supervisor.py",
-          "swarm/secrets.py", "swarm/tools.py", "swarm/apply.py", "swarm/gate.py", "swarm/agents/*/brief.md", "forge/runner.py", "plugin/**/.mcp.json",
+          "swarm/secrets.py", "swarm/tools.py", "swarm/apply.py", "swarm/gate.py", "swarm/director.py", "swarm/views.py", "swarm/agents/*/brief.md", "forge/runner.py", "plugin/**/.mcp.json",
           "plugin/**/server-launch.sh", ".claude/**")
 # Code whose removal a git revert of the swarm's commit would restore, but which a person asked to keep.
 KEEP = ("forge/tray.py", "forge/cover.py", "scripts/build_trays.py", "library/trays/**")

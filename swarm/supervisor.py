@@ -117,6 +117,8 @@ def profiles_proven(probe=None):
 
 def turn_for(item):
     """(agent, working status or None) for the item's next turn, or None when no turn applies."""
+    if item["status"] in ("awaiting_director", "blocked"):
+        return "examiner", None            # only ever to write the director's card (queue.needs_card)
     if item["status"] == "queued":
         return "conductor", None
     if item["status"] == "designed":
@@ -329,7 +331,10 @@ class Supervisor:
         if used >= self.max_turns_per_day(db):
             self._pause(db, f"{used} turns in the last 24 hours, which is the cap; raise it or start again tomorrow")
             return None
-        ready = queue.next_ready(db)
+        ready = queue.needs_card(db) + queue.next_ready(db)        # what the director is waiting to read comes first
+        if not ready and self.plans:
+            caught_up = queue.catchup_item(db)
+            ready = [caught_up] if caught_up else []
         if not ready and self.plans:
             ok, why = queue.may_plan(db)
             self.idle_why = None if ok else why
@@ -408,6 +413,13 @@ class Supervisor:
         why = None if ok else ((result or {}).get("result") or " ".join(err or []) or "Claude Code stopped without a result")
         now = db.work_items.find_one({"_id": item["_id"]})
         moved = now["status"] not in (item["status"], "preflight", "building")
+        if item["status"] in ("awaiting_director", "blocked"):
+            # A card turn. It never moves the item and never counts as a stall: with no card after two tries the
+            # page shows what code knows and the item's own words.
+            if (now.get("lease") or {}).get("holder") == turn_id:
+                db.work_items.update_one({"_id": item["_id"]}, {"$set": {"lease": None}, "$inc": {"cardTries": 1}})
+            return self._end(db, turn_id, item, "done" if ok and now.get("card") else "error",
+                             None if now.get("card") else (why or "ended without a card"), result, commit)
         if not ok or not moved:
             # The session failed, or ended without submitting what its turn was for. Either way the item goes
             # back to where it waited and the stall is counted, so a second one blocks it with its log.

@@ -137,6 +137,21 @@ def _v7_requests(db):
     db.command("collMod", "work_items", validator=SWARM_VALIDATORS["work_items"])
 
 
+def _v8_director_page(db):
+    """The director's page (plain-words decision cards, questions with options, the brief) reads four new optional
+    fields on work items: `plain`, `notice`, `step` and `card`. Nothing is rewritten and nothing is removed: every
+    item the swarm has made keeps its id, status, history, attempts, evidence, branch and acceptance test exactly.
+    This only (a) gives items made before today an explicit empty `plain` and `card`, so 'has none yet' can be
+    asked of the database, and code can fill them in later turns; (b) records which items predate the page; and
+    (c) adds the index the brief sorts by. The JSON backup of every collection runs first, as for any migration."""
+    if "work_items" not in db.list_collection_names():
+        return
+    for field in ("plain", "notice", "step", "card"):
+        db.work_items.update_many({field: {"$exists": False}}, {"$set": {field: None}})
+    db.work_items.update_many({"madeBefore": {"$exists": False}}, {"$set": {"madeBefore": "director-page"}})
+    db.work_items.create_index([("updatedAt", ASCENDING)], name="updated")
+
+
 MIGRATIONS = [
     (1, "collections, validators and indexes", _v1_collections_validators_indexes),
     (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),
@@ -145,6 +160,7 @@ MIGRATIONS = [
     (5, "agent swarm: work items, epochs, graveyard, revert counters", _v5_swarm_queue),
     (6, "agent swarm: turn log", _v6_swarm_turns),
     (7, "agent swarm: requests have no files yet", _v7_requests),
+    (8, "director page: plain lines and cards on work items (adds fields, rewrites nothing)", _v8_director_page),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

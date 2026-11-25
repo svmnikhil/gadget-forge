@@ -97,6 +97,7 @@ def create(db, title, element, files, acceptance, complexity="standard", source=
                            "hash": None, "examinedBy": None, "examinedAt": None},
             "status": "queued", "lease": None, "release": None, "blockedOn": None, "blockedFrom": None,
             "branch": None, "base": None, "attempts": [], "stalls": 0, "handoff": None, "evidence": [],
+            "plain": None, "notice": None, "step": None, "card": None,
             "decisions": [_decision("code", "created", at)], "createdAt": at, "updatedAt": at}
     db.work_items.insert_one(item)
     return item
@@ -118,13 +119,15 @@ def request(db, text, source="director", source_ref=None, epoch=None, at=None, d
                            "examinedBy": None, "examinedAt": None},
             "status": "queued", "lease": None, "release": None, "blockedOn": None, "blockedFrom": None,
             "branch": None, "base": None, "attempts": [], "stalls": 0, "handoff": None, "evidence": [],
+            "plain": None, "notice": None, "step": None, "card": None,
             "decisions": [_decision(source if source == "director" else "code", "requested", at)],
             "createdAt": at, "updatedAt": at}
     db.work_items.insert_one(item)
     return item
 
 
-def design(db, item_id, title, element, files, acceptance, complexity, depends_on=None, at=None):
+def design(db, item_id, title, element, files, acceptance, complexity, depends_on=None, at=None, plain=None,
+           notice=None, step=None):
     """The Conductor's design for a queued item: what it is, whose it is, what it may change, how it is judged."""
     from . import elements
     item = _get(db, item_id)
@@ -139,7 +142,8 @@ def design(db, item_id, title, element, files, acceptance, complexity, depends_o
     acc = {"test": acceptance["test"], "environment": acceptance["environment"], "expected": acceptance.get("expected"),
            "source": acceptance["source"], "hash": None, "examinedBy": None, "examinedAt": None}
     return transition(db, item_id, "designed", who="agent", what="designed by the conductor", at=at, title=title,
-                      element=element, files=sorted(files), acceptance=acc, complexity=complexity,
+                      element=element, files=sorted(files), acceptance=acc, complexity=complexity, plain=plain,
+                      notice=notice, step=step if step is not None else item.get("step"),
                       dependsOn=list(item.get("dependsOn", []) if depends_on is None else depends_on), lease=None)
 
 
@@ -190,7 +194,11 @@ def unblock(db, item_id, who, note, at=None):
         raise QueueError(f"{item_id} is not blocked")
     at = at or now()
     back = WORKING.get(item["blockedFrom"], item["blockedFrom"])
-    upd = {"status": back, "blockedOn": None, "blockedFrom": None, "stalls": 0, "updatedAt": at}
+    upd = {"status": back, "blockedOn": None, "blockedFrom": None, "stalls": 0, "updatedAt": at, "card": None,
+           "cardTries": 0}
+    if item.get("blockedOn") == "dependency":
+        alive = {i["_id"] for i in db.work_items.find({"status": {"$nin": list(DEAD)}}, {"_id": 1})}
+        upd["dependsOn"] = [d for d in item.get("dependsOn", []) if d in alive]
     if item.get("kind") == "question":
         if not (note or "").strip():
             raise QueueError("a question needs an answer")
@@ -212,7 +220,7 @@ def take(db, item_id, holder, to=None, at=None):
     at = at or now()
     lease = {"holder": holder, "takenAt": at, "renewedAt": at, "cap": at + HARD_CAP}
     if to is None:
-        if item["status"] not in ("queued", "designed", "examined"):
+        if item["status"] not in ("queued", "designed", "examined", "awaiting_director", "blocked"):
             raise QueueError(f"{item_id}: {item['status']} is not waiting for a turn")
         db.work_items.update_one({"_id": item_id}, {"$set": {"lease": lease, "updatedAt": at},
                                                    "$push": {"decisions": _decision("code", f"taken by {holder}", at)}})
@@ -251,6 +259,10 @@ def lapsed(item, at):
 def _lapse(db, item, at, why="lease lapsed"):
     stalls = item.get("stalls", 0) + 1
     holder = (item.get("lease") or {}).get("holder")
+    if item["status"] in ("awaiting_director", "blocked"):
+        # A turn that was only writing the director's card: let go, change nothing else about the item.
+        db.work_items.update_one({"_id": item["_id"]}, {"$set": {"lease": None}, "$inc": {"cardTries": 1}})
+        return "returned"
     if stalls >= MAX_STALLS:
         transition(db, item["_id"], "blocked", what=f"stalled {stalls} times (last holder {holder}); read the log",
                    at=at, blockedOn="director", blockedFrom=item["status"], lease=None, stalls=stalls)
@@ -361,13 +373,50 @@ DEAD = ("released", "reverted")
 IN_FLIGHT = ("queued", "designed", "examined", "preflight", "building", "checking")
 
 
-def question(db, text, then, source="plan", source_ref=None, parent=None, at=None):
+def question(db, text, then, source="plan", source_ref=None, parent=None, at=None, card=None):
     """Something only the director can decide. It waits under 'Needs you'; the answer is added to the request
     and the item joins the queue for the Conductor to design."""
     item = request(db, f"{then.strip()}\n\nQuestion for the director: {text.strip()}", source=source,
                    source_ref=source_ref, parent=parent, kind="question", at=at)
-    db.work_items.update_one({"_id": item["_id"]}, {"$set": {"title": text.strip().splitlines()[0][:120]}})
+    db.work_items.update_one({"_id": item["_id"]}, {"$set": {"title": text.strip().splitlines()[0][:120], "card": card}})
     return block(db, item["_id"], "director", text.strip()[:400], at=at)
+
+
+def drop(db, item_id, who, note, at=None):
+    """The director gives up on a blocked item. It is closed, and says who closed it and why."""
+    item = _get(db, item_id)
+    if item["status"] != "blocked":
+        raise QueueError(f"{item_id} is not blocked")
+    at = at or now()
+    db.work_items.update_one({"_id": item_id}, {"$set": {
+        "status": "released", "blockedOn": None, "blockedFrom": None, "lease": None, "updatedAt": at,
+        "release": {"reason": "director_dropped", "note": note or "dropped by the director", "children": []}},
+        "$push": {"decisions": _decision(who, f"dropped: {note or 'no reason given'}"[:400], at)}})
+    return _get(db, item_id)
+
+
+def needs_card(db):
+    """Items waiting on the director that have no plain-words card yet, oldest first. Two tries each; after that
+    the page shows what code knows and the item's own words."""
+    out = []
+    for i in db.work_items.find({"status": {"$in": ["awaiting_director", "blocked"]}, "lease": None}).sort("updatedAt", 1):
+        ask = i["status"] == "awaiting_director" or (i.get("kind") == "question" and i.get("blockedOn") == "director")
+        if ask and not i.get("card") and i.get("cardTries", 0) < 2:
+            out.append(i)
+    return out
+
+
+def catchup_item(db, at=None):
+    """A turn for the Conductor to say, in one plain sentence each, what the landed items without one changed.
+    None when there is nothing to say or one is already waiting."""
+    if db.work_items.find_one({"kind": "catchup", "status": "queued"}):
+        return None
+    missing = db.work_items.count_documents({"status": {"$in": ["applied", "observed", "done"]}, "plain": None})
+    tried = db.work_items.count_documents({"kind": "catchup"})
+    if not missing or tried >= 3:
+        return None
+    return request(db, "Say what each landed item changed, in one plain sentence each, for the director's brief.",
+                   source="plan", kind="catchup", at=at)
 
 
 def requeue(db, item_id, who, note, depends_on=None, at=None):

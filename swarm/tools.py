@@ -11,13 +11,13 @@ from pathlib import Path
 
 import yaml
 
-from . import checks, elements, queue
+from . import checks, director, elements, queue
 
 ROOT = Path(__file__).resolve().parent.parent
 NOTEBOOKS = ROOT / "data" / "swarm" / "notebooks"
 NOTEBOOK_MAX_LINES = 200
 ACCEPTANCE_DIR = "tests/acceptance/"
-KINDS = {"conductor": ("design", "release", "plan"), "examiner": ("examined",),
+KINDS = {"conductor": ("design", "release", "plan", "plain"), "examiner": ("examined", "card"),
          "builder": ("approach", "handoff", "release")}
 SIMILAR = 0.6          # share of an approach's words found in a dead one before it counts as the same approach
 MAX_REFUSALS = 3
@@ -102,9 +102,24 @@ def brief(db, agent, item_id, ctx):
         return {"refused": str(e)}
     acc = item["acceptance"]
     out = {"item": item["_id"], "title": item["title"], "request": item.get("request") or item["title"],
-           "status": item["status"], "you_may_submit": [k for k in KINDS[role(agent)] if k != "plan"],
+           "status": item["status"], "you_may_submit": [k for k in KINDS[role(agent)] if k not in ("plan", "plain", "card")],
            "caps": {"turn_minutes": int(queue.HARD_CAP.total_seconds() // 60), "notebook_lines": NOTEBOOK_MAX_LINES}}
     refused = [d["what"] for d in item.get("decisions", []) if d["what"].startswith(("test refused", "design refused"))]
+    if role(agent) == "examiner" and item["status"] in ("awaiting_director", "blocked"):
+        return _card_brief(db, item, out, ctx)
+    if item.get("kind") == "catchup":
+        landed = db.work_items.find({"status": {"$in": ["applied", "observed", "done"]}, "plain": None}).sort("updatedAt", 1)
+        out["you_may_submit"] = ["plain"]
+        out["this_is_a_catch_up_turn"] = (
+            "The director reads a brief of what landed. For each item below write one plain sentence of at most 160 "
+            "characters saying what changed, for someone who will not read the code: no file names, paths, function "
+            "names or item ids. Say who would notice it: `user` (someone using Gadget Forge sees or does something "
+            "differently) or `swarm` (only the swarm's own machinery changed). Give `roadmap_step` when it is one of "
+            "the numbered steps in swarm/plan/roadmap.md. Submit kind `plain` with items: {id: {plain, notice, roadmap_step}}.")
+        out["landed_without_a_plain_line"] = [{"id": i["_id"], "title": i["title"], "request": (i.get("request") or "")[:500],
+                                               "built": ((i.get("handoff") or {}).get("result") or "")[:400],
+                                               "files": i.get("files", [])} for i in landed][:25]
+        return out
     if role(agent) == "conductor":
         raw = yaml.safe_load((Path(ctx.get("repo") or ROOT) / "swarm" / "elements.yaml").read_text())["elements"]
         out["elements"] = {n: (spec or {}).get("files", []) for n, spec in raw.items()}
@@ -146,6 +161,36 @@ def brief(db, agent, item_id, ctx):
     return out
 
 
+def _card_brief(db, item, out, ctx):
+    """What the Examiner needs to write the director's card: the ask, what the builder said, what code found, and
+    the change itself."""
+    import subprocess
+    out["you_may_submit"] = ["card"]
+    rules = ("Plain words for someone who will not read the code and has been away: no file names, paths, function or "
+             "field names, HTTP verbs, status codes or item ids. You did not build this; say what you see, including "
+             "what worries you.")
+    if item.get("kind") == "question":
+        out["write_the_directors_card"] = (
+            "This is a question only the director can answer. " + rules + " Submit kind `card` with: headline (the "
+            "question in one sentence, at most 140 characters), options (two to four, each {label, means}: a label of a "
+            "few words and what happens if it is chosen), recommended (the position of the one you would choose) and "
+            "because (why, in one sentence).")
+        return out
+    out["write_the_directors_card"] = (
+        "The director must approve or reject this change. " + rules + " Submit kind `card` with: headline (what it is, "
+        "one sentence, at most 140 characters); does (one to three lines: what changes for the person using Gadget "
+        "Forge); unasked (up to three things the builder did that the request did not ask for, or an empty list); "
+        "look_at (the one thing most worth the director's attention before saying yes); if_yes and if_no (what happens "
+        "next, one sentence each); recommend (approve, reject or your_call) and because (one sentence).")
+    out.update({"element": item["element"], "builder_says": item.get("handoff") or {}, "code_says": director.facts(item),
+                "check": (item.get("lastCheck") or {}).get("summary"), "files_changed": item.get("files", [])})
+    if item.get("base") and item.get("branch"):
+        r = subprocess.run(["git", "diff", "--no-color", item["base"], item["branch"]], capture_output=True, text=True,
+                           cwd=str(ctx.get("repo") or ROOT), errors="replace")
+        out["the_change"] = r.stdout[:14000] + ("\n[cut]" if len(r.stdout) > 14000 else "")
+    return out
+
+
 # -- swarm_submit -----------------------------------------------------------------------------------------
 
 def _design(db, item, p, ctx):
@@ -170,9 +215,15 @@ def _design(db, item, p, ctx):
         raise ToolError("the acceptance test must define at least one test with an assertion")
     if len(source) > 20000:
         raise ToolError("the acceptance test is too long; test one behaviour")
+    said, problem = director.check_plain_line({"plain": p.get("plain"), "notice": p.get("notice"),
+                                               "roadmap_step": p.get("roadmap_step")})
+    if problem:
+        raise ToolError(f"{problem}. A design carries `plain` (one sentence, at most 160 characters, saying what "
+                        "changes for the person using Gadget Forge or for the swarm), `notice` (user or swarm) and, "
+                        "when it comes from the roadmap, `roadmap_step`.")
     try:
         queue.design(db, item["_id"], (p.get("title") or item["title"])[:120], element, files, acc,
-                     p.get("complexity") or "hard")
+                     p.get("complexity") or "hard", plain=said["plain"], notice=said["notice"], step=said["step"])
     except queue.QueueError as e:
         raise ToolError(str(e))
     return {"accepted": True, "status": "designed", "next": "the Examiner reads the test before anything is built"}
@@ -244,6 +295,16 @@ def _children(db, item, children, questions, lo, hi):
             specs.append((text, c.get("after") if isinstance(c, dict) else None))
     asks = [q for q in (questions or []) if isinstance(q, dict) and str(q.get("question") or "").strip()
             and str(q.get("then") or "").strip()]
+    cards = []
+    for n, q in enumerate(asks):
+        card, problem = director.check_card({"headline": q.get("question"), "options": q.get("options"),
+                                             "recommended": q.get("recommended"), "because": q.get("because")}, question=True)
+        if problem:
+            raise ToolError(f"question {n}: {problem}. A question is {{question, then, options, recommended, because}}: "
+                            "the question in one plain sentence of at most 140 characters; two to four options, each "
+                            "{label, means} saying what happens if it is chosen; the position of the one you would "
+                            "choose and why. The director answers with one click.")
+        cards.append(card)
     if not lo <= len(specs) + len(asks) or len(specs) > hi or len(asks) > MAX_QUESTIONS:
         raise ToolError(f"hand back {lo} to {hi} children, each a request in plain words, and at most {MAX_QUESTIONS} "
                         "questions, each {question, then}")
@@ -256,7 +317,8 @@ def _children(db, item, children, questions, lo, hi):
         kids.append(queue.request(db, text, source="split" if item.get("kind") != "plan" else "plan",
                                   source_ref=item["_id"], epoch=item.get("epoch"), depends_on=waits,
                                   parent=item["_id"])["_id"])
-    asked = [queue.question(db, q["question"], q["then"], source_ref=item["_id"], parent=item["_id"])["_id"] for q in asks]
+    asked = [queue.question(db, q["question"], q["then"], source_ref=item["_id"], parent=item["_id"], card=card)["_id"]
+             for q, card in zip(asks, cards)]
     return kids, asked
 
 
@@ -303,6 +365,42 @@ def _plan(db, item, p):
     return {"accepted": True, "status": "released", "children": kids, "questions": asked}
 
 
+def _card(db, item, p):
+    """The Examiner's plain-words card for something waiting on the director. It changes nothing about the item
+    but what the director reads; the facts beside it are code's."""
+    is_question = item.get("kind") == "question" and item["status"] == "blocked"
+    if item["status"] != "awaiting_director" and not is_question:
+        raise ToolError("a card is written only for something waiting on the director")
+    card, problem = director.check_card(p, question=is_question)
+    if problem:
+        raise ToolError(problem)
+    db.work_items.update_one({"_id": item["_id"]}, {"$set": {"card": {**card, "by": "examiner", "at": queue.now()},
+                                                            "lease": None}})
+    return {"accepted": True, "next": "the director reads it; you are done with this turn"}
+
+
+def _plain(db, item, p):
+    """The Conductor's catch-up: one plain sentence for each landed item that has none."""
+    if item.get("kind") != "catchup":
+        raise ToolError("plain lines are submitted only on a catch-up item")
+    lines, saved = p.get("items") or {}, 0
+    if not isinstance(lines, dict) or not lines:
+        raise ToolError("items is {item id: {plain, notice, roadmap_step}}")
+    for item_id, entry in lines.items():
+        said, problem = director.check_plain_line(entry)
+        if problem:
+            raise ToolError(f"{item_id}: {problem}")
+    for item_id, entry in lines.items():
+        said, _ = director.check_plain_line(entry)
+        upd = {"plain": said["plain"], "notice": said["notice"]}
+        if said["step"] is not None:
+            upd["step"] = said["step"]
+        saved += db.work_items.update_one({"_id": item_id, "plain": None}, {"$set": upd}).modified_count
+    queue.transition(db, item["_id"], "released", who="agent", what=f"said {saved} landed items in plain words",
+                     lease=None, release={"reason": "caught_up", "note": f"{saved} items", "children": []})
+    return {"accepted": True, "saved": saved}
+
+
 def submit(db, item_id, kind, payload, ctx):
     """One submission. Returns {"accepted": bool, ...} or {"refused": why}; a refusal changes nothing."""
     try:
@@ -313,6 +411,12 @@ def submit(db, item_id, kind, payload, ctx):
         payload = payload or {}
         if payload.get("notebook"):
             write_notebook(agent, payload["notebook"])
+        if kind == "card":
+            return _card(db, item, payload)
+        if kind == "plain":
+            return _plain(db, item, payload)
+        if item.get("kind") == "catchup":
+            raise ToolError("this is a catch-up item: submit kind `plain`")
         if kind == "plan":
             return _plan(db, item, payload)
         if item.get("kind") == "plan":

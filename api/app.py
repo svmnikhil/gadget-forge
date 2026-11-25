@@ -380,6 +380,41 @@ def swarm_unblock(item_id: str, body: SwarmNote):
     return _j(_swarm(swarm_queue.unblock, db(), item_id, "director", body.text or "unblocked by the director"))
 
 
+class SwarmAnswer(BaseModel):
+    choice: int | None = None
+    text: str = ""
+
+
+@app.post("/swarm/items/{item_id}/answer")
+def swarm_answer(item_id: str, body: SwarmAnswer):
+    """The director answers a question: one of the options offered, words of their own, or both."""
+    from swarm import queue as swarm_queue
+    item = db().work_items.find_one({"_id": item_id}) or {}
+    options = (item.get("card") or {}).get("options") or []
+    said = []
+    if body.choice is not None:
+        if not 0 <= body.choice < len(options):
+            raise HTTPException(409, "that is not one of the options")
+        said.append(f"{options[body.choice]['label']} ({options[body.choice]['means']})")
+    if body.text.strip():
+        said.append(body.text.strip())
+    return _j(_swarm(swarm_queue.unblock, db(), item_id, "director", ". ".join(said)))
+
+
+@app.post("/swarm/items/{item_id}/drop")
+def swarm_drop(item_id: str, body: SwarmNote):
+    from swarm import queue as swarm_queue
+    return _j(_swarm(swarm_queue.drop, db(), item_id, "director", body.text))
+
+
+@app.post("/swarm/seen")
+def swarm_seen():
+    """The director has caught up: the brief starts again from now."""
+    from swarm import director as swarm_director
+    swarm_director.mark_seen(db())
+    return {"ok": True}
+
+
 @app.post("/swarm/items/{item_id}/requeue")
 def swarm_requeue(item_id: str, body: SwarmNote):
     """Put a released or reverted item back in the queue, with a note for the Conductor."""
