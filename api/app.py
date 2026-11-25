@@ -192,19 +192,6 @@ def bringup_save(job_id: str, body: Measured):
     return {"ok": True}
 
 
-@app.get("/jobs/{job_id}/cover.stl")
-def cover_stl(job_id: str):
-    return Response(_design_file(job_id, "phase-6/cover.stl"), media_type="model/stl",
-                    headers={"Content-Disposition": 'inline; filename="cover.stl"'})
-
-
-@app.get("/jobs/{job_id}/cover")
-def cover_info(job_id: str):
-    meta = json.loads(_design_file(job_id, "phase-6/cover.json"))
-    return {"meta": meta, "print_md": _design_file(job_id, "phase-6/print.md").decode(),
-            "tray_stl": f"/library/trays/{meta['trayPieceId']}.stl"}
-
-
 @app.get("/ideas")
 def ideas(user: str = "demo"):
     """One entry per idea, newest first: what is on main and the change waiting for the user."""
