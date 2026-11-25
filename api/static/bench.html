@@ -34,6 +34,14 @@
   <p class="sub">When this is on, what you type in the viewer goes to Claude Code on this computer, signed in with your own Claude plan. Gadget Forge never sees your login, removes any API key before starting Claude Code, and never lets it merge: merging stays a button you press.</p>
   <div class="convo" id="convo"></div>
 
+  <h2 id="hugging-face">Hugging Face</h2>
+  <p class="sub">A Hugging Face token lets Gadget Forge call models on your account. It is kept in a file on this computer that only the server reads, and it is never shown again after you save it.</p>
+  <div class="convo">
+    <div id="hf-status">Checking…</div>
+    <div class="row"><input id="hf-token" type="password" autocomplete="off" spellcheck="false" placeholder="hf_..." style="font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:8px 10px;flex:1;min-width:220px"><button class="btn go2 sm" id="hf-save">Save</button><button class="btn ghost sm" id="hf-remove">Remove</button></div>
+    <div class="dim" id="hf-msg"></div>
+  </div>
+
   <h2>Part vendors</h2>
   <p class="dim">Where Gadget Forge points you for parts and datasheets. Edit to match where you actually buy.</p>
   <div class="vendors" id="vendors"></div>
@@ -68,5 +76,16 @@ window.setRunner=async(on,go)=>{if(on&&!go&&!confirm('The spike has not confirme
   await fetch('/runner',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,enabled:on})});convo()};
 $('save').onclick=async()=>{const r=await fetch('/bench',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,printerId:$('printer').value,boardId:$('board').value||null,breadboardId:$('bb').value||null})});
   if(r.ok){render(await r.json());$('saved').textContent='Saved.'}else{$('saved').textContent='Could not save: '+(await r.text()).slice(0,120)}};
+const HF='/secrets/hf-token';
+function hfPaint(set){$('hf-status').innerHTML=set?'<b>A token is set.</b>':'<b>No token is set.</b>';$('hf-remove').disabled=!set}
+async function hf(method,body){$('hf-msg').textContent='';
+  try{const r=await fetch(HF,{method,headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined}),d=await r.json().catch(()=>({}));
+    if(!r.ok){$('hf-msg').textContent=typeof d.detail==='string'?d.detail:'That did not work. Nothing was changed.';return false}
+    hfPaint(d.set);return true}
+  catch(e){$('hf-msg').textContent='Could not reach Gadget Forge. Nothing was changed.';return false}}
+$('hf-save').onclick=async()=>{if(await hf('PUT',{token:$('hf-token').value})){$('hf-token').value='';$('hf-msg').textContent='Saved.'}};
+$('hf-remove').onclick=async()=>{if(await hf('DELETE')){$('hf-token').value='';$('hf-msg').textContent='Removed.'}};
+$('hf-token').onkeydown=e=>{if(e.key==='Enter')$('hf-save').click()};
+hf('GET');
 load();
 </script></body></html>

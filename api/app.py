@@ -489,6 +489,50 @@ def bench_save(body: BenchSettings):
     return _bench_view(body.user)
 
 
+# ---- the Hugging Face token: kept by swarm/secrets.py, never by the database -----------------------
+def _hf(fn, *a):
+    """Run a secrets-store call. What went wrong is never repeated: an error's text could hold the token."""
+    try:
+        return fn(*a)
+    except Exception:
+        pass
+    raise HTTPException(500, "The token store could not be read or written. Nothing was changed.")
+
+
+@app.get("/secrets/hf-token")
+def hf_token_status():
+    """Whether a token is set. The token itself is never sent to the page."""
+    from swarm import secrets
+    return {"set": bool(_hf(secrets.status)["set"])}
+
+
+@app.put("/secrets/hf-token")
+async def hf_token_save(request: Request):
+    """The body is read here, not by a pydantic model: a validation error would repeat the token."""
+    from swarm import secrets
+    try:
+        body = json.loads(await request.body())
+    except Exception:
+        body = None
+    token = body.get("token") if isinstance(body, dict) else None
+    if not isinstance(token, str):
+        raise HTTPException(400, 'Send the token as JSON: {"token": "..."}.')
+    token = token.strip()
+    if not token:
+        raise HTTPException(400, "The token is empty. Paste your Hugging Face token first.")
+    if any(ch.isspace() for ch in token):
+        raise HTTPException(400, "The token has a space or a line break in it. Paste it again.")
+    await run_in_threadpool(_hf, secrets.save, token)
+    return {"set": True}
+
+
+@app.delete("/secrets/hf-token")
+def hf_token_remove():
+    from swarm import secrets
+    _hf(secrets.clear)
+    return {"set": False}
+
+
 DEFAULT_VENDORS = [
     {"name": "Universal Solder (CANADUINO)", "url": "https://www.universal-solder.ca/", "country": "CA"},
     {"name": "Canada Robotix", "url": "https://canadarobotix.com/", "country": "CA"},
