@@ -281,3 +281,30 @@ def test_the_migration_is_safe_on_a_database_with_no_swarm_yet(db):
     from forge import migrations
     migrations._v8_director_page(db)
     assert "work_items" not in db.list_collection_names()
+
+
+# -- a token never belongs in the queue ----------------------------------------------------------------------
+
+FAKE = "hf_" + "Zz9" * 11            # shaped like a token; not one
+
+
+def test_a_request_that_holds_a_token_is_refused_and_one_already_there_is_scrubbed(db):
+    with pytest.raises(queue.QueueError, match="bench page"):
+        queue.request(db, f"here is the huggingFace token: {FAKE}")
+    assert db.work_items.count_documents({}) == 0
+    only = queue.request(db, "placeholder")
+    real = queue.request(db, "placeholder two")
+    db.work_items.update_one({"_id": only["_id"]}, {"$set": {"title": f"here is the huggingFace token: {FAKE}",
+                                                            "request": f"here is the huggingFace token: {FAKE}"}})
+    db.work_items.update_one({"_id": real["_id"]}, {"$set": {"request": f"Run the Space test with {FAKE} and keep the contact sheet"}})
+    assert sorted(i for i, what in queue.tend(db) if what == "scrubbed") == sorted([only["_id"], real["_id"]])
+    assert FAKE not in str(list(db.work_items.find()))
+    a, b = db.work_items.find_one({"_id": only["_id"]}), db.work_items.find_one({"_id": real["_id"]})
+    assert a["status"] == "released" and a["release"]["reason"] == "director_dropped", "nothing to build: closed"
+    assert b["status"] == "queued" and queue.REMOVED in b["request"] and "contact sheet" in b["request"]
+    assert queue.tend(db) == [] and [i["_id"] for i in queue.next_ready(db)] == [real["_id"]]
+
+
+def test_roadmap_chips_are_short_and_plain():
+    titles = [st["title"] for s in director.roadmap() for st in s["steps"]]
+    assert len(titles) == 11 and all(len(t) <= 44 and "`" not in t and "/" not in t for t in titles), titles

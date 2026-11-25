@@ -41,27 +41,27 @@ pieces.
 
 ## 2. Make the swarm keep itself honest (SW2, first part)
 
-5. Acceptance tests of landed items become permanent tests under `tests/acceptance/` (evaluation). Today they
+5. **Keep every landed test.** Acceptance tests of landed items become permanent tests under `tests/acceptance/` (evaluation). Today they
    stay on the work item and are run once.
-6. `forge/gates.py` and `method/gates.yaml` hold every stage's checks in one file each, so the electrical and
+6. **One file of checks per stage.** `forge/gates.py` and `method/gates.yaml` hold every stage's checks in one file each, so the electrical and
    shell agents cannot improve their own gate. Split them per stage and give each part to its element.
    Moving a check must not change what it checks; this is high urgency and will be asked.
-7. Pin `mcp` in `requirements.txt` to the major version the server is written for (1.x). Changes what gets
+7. **Pin a dependency.** Pin `mcp` in `requirements.txt` to the major version the server is written for (1.x). Changes what gets
    installed, so it will be asked.
-8. Stopping an idea conversation (`forge/runner.py`) should stop its whole process group, as the swarm's
+8. **Stopping a conversation stops all of it.** Stopping an idea conversation (`forge/runner.py`) should stop its whole process group, as the swarm's
    turns already do.
-9. A mutant for every existing gate check: one small defect planted in a passing design, to measure whether
+9. **Test the checks themselves.** A mutant for every existing gate check: one small defect planted in a passing design, to measure whether
    the check catches it. Start with the electrical gate.
 
 ## 3. The scorecard (SW2, epoch zero)
 
-10. The scorecard's rows are not decided. Ask the director, proposing rows: gate catch rate on mutants, suite
+10. **Choose the scorecard's rows.** The scorecard's rows are not decided. Ask the director, proposing rows: gate catch rate on mutants, suite
     pass rate, items landed per turn, revert rate per element, and blind-forge success once a held-out set exists.
     No model writes a scorecard number: code produces each one and stores it with the log it came from.
 
 ## 4. Shells (track M)
 
-11. `shell_layout` (shell): code packs the placed parts of a design into two or three candidate packings and
+11. **Lay out the shell.** `shell_layout` (shell): code packs the placed parts of a design into two or three candidate packings and
     states the envelope, the required openings and service access, with a massing render of each. Needs, per
     catalogue part, the mount methods it allows and the kind of access it needs (catalogue; no agent for that
     element yet, so it will wait).

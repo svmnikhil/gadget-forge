@@ -8,6 +8,7 @@ A note on leases. A turn holds one item under a lease that it must renew. When t
 took it, and the stall is counted. A second stall blocks the item so a person can read its log.
 """
 import hashlib
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -44,6 +45,29 @@ RENEW_EVERY = timedelta(minutes=5)
 LAPSE_AFTER = timedelta(minutes=15)
 HARD_CAP = timedelta(minutes=45)
 MAX_STALLS = 2
+
+
+# Anything shaped like a credential. The queue is read by agents and written to backups, so one must never be in it.
+SECRET_SHAPED = re.compile(r"\b(hf_[A-Za-z0-9]{16,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,}|"
+                           r"AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,})")
+REMOVED = "[a token was typed here and has been removed]"
+
+
+def scrub(db, at=None):
+    """Take anything shaped like a credential out of the queue's words. A request that was only there to hand
+    over a token is closed. Returns the ids touched. Runs at every tick: cheap, and it must never be skipped."""
+    out = []
+    for item in db.work_items.find({"$or": [{"title": SECRET_SHAPED}, {"request": SECRET_SHAPED}]}):
+        upd = {k: SECRET_SHAPED.sub(REMOVED, item[k]) for k in ("title", "request") if isinstance(item.get(k), str)}
+        left = SECRET_SHAPED.sub("", item.get("request") or item.get("title") or "")
+        only_a_token = len(re.sub(r"(?i)\b(here|is|the|my|hugging ?face|hf|token|api|key|this|use|for|it)\b|[^a-z]", "", left.lower())) < 12
+        if only_a_token and item["status"] == "queued" and not item.get("lease"):
+            upd.update({"status": "released", "release": {"reason": "director_dropped", "children": [],
+                        "note": "It held a token and nothing to build. Tokens go in the field on the bench page."}})
+        db.work_items.update_one({"_id": item["_id"]}, {"$set": {**upd, "updatedAt": at or now()}, "$push": {
+            "decisions": _decision("code", "a token was removed from this item's words", at or now())}})
+        out.append(item["_id"])
+    return out
 
 
 class QueueError(ValueError):
@@ -108,6 +132,9 @@ def request(db, text, source="director", source_ref=None, epoch=None, at=None, d
     turn gives it an element, the files it may change and its acceptance test."""
     if not (text or "").strip():
         raise QueueError("a request needs words")
+    if SECRET_SHAPED.search(text):
+        raise QueueError("That looks like a token. It was not saved. Type it into the Hugging Face field on the bench "
+                         "page instead: the queue is read by agents and is never the place for one.")
     if source not in SOURCES:
         raise QueueError(f"bad source: {source}")
     at = at or now()
@@ -437,7 +464,7 @@ def tend(db, at=None):
     - An item released as missing_dependency is tried again, once, when the siblings asked for before it have
       landed; until then it waits on the ones that have not.
     - An item waiting on something that is dead cannot ever start: it is put to the director."""
-    out = []
+    out = [(i, "scrubbed") for i in scrub(db, at)]
     for item_id in [i["_id"] for i in db.work_items.find().sort("createdAt", 1)]:
         items = {i["_id"]: i for i in db.work_items.find()}       # read again: an earlier step may have moved things
         item = items[item_id]

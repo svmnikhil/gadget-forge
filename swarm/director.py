@@ -174,8 +174,9 @@ def roadmap(path=None):
             out.append({"title": section.group(1).strip(), "steps": []})
         elif step and out:
             bold = re.match(r"\*\*(.+?)\*\*", step.group(2))
-            title = bold.group(1) if bold else step.group(2).split(". ")[0]
-            out[-1]["steps"].append({"n": int(step.group(1)), "title": title.strip(" .,:*`")[:80]})
+            title = bold.group(1) if bold else re.split(r"[.:(;]| so | are | hold | become ", step.group(2))[0]
+            title = re.sub(r"`[^`]*`\s*(and\s*)?", "", title).strip(" .,:*`")
+            out[-1]["steps"].append({"n": int(step.group(1)), "title": (title[:1].upper() + title[1:])[:44]})
     return out
 
 
