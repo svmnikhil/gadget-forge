@@ -380,6 +380,17 @@ def swarm_unblock(item_id: str, body: SwarmNote):
     return _j(_swarm(swarm_queue.unblock, db(), item_id, "director", body.text or "unblocked by the director"))
 
 
+@app.post("/swarm/items/{item_id}/requeue")
+def swarm_requeue(item_id: str, body: SwarmNote):
+    """Put a released or reverted item back in the queue, with a note for the Conductor."""
+    from swarm import queue as swarm_queue
+    out = _swarm(swarm_queue.requeue, db(), item_id, "director", body.text or "asked for again by the director")
+    if body.text.strip():
+        db().work_items.update_one({"_id": item_id}, {"$set": {
+            "request": f"{out.get('request') or out['title']}\n\nFrom the director: {body.text.strip()}"}})
+    return _j(db().work_items.find_one({"_id": item_id}))
+
+
 @app.post("/swarm/turn/stop")
 def swarm_stop_turn():
     return {"stopped": supervisor().stop_turn()}

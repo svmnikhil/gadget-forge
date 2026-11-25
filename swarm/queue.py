@@ -102,7 +102,7 @@ def create(db, title, element, files, acceptance, complexity="standard", source=
     return item
 
 
-def request(db, text, source="director", source_ref=None, epoch=None, at=None):
+def request(db, text, source="director", source_ref=None, epoch=None, at=None, depends_on=(), parent=None, kind=None):
     """Something to be done, in plain words, before it is an item anyone can build. The Conductor's design
     turn gives it an element, the files it may change and its acceptance test."""
     if not (text or "").strip():
@@ -112,8 +112,8 @@ def request(db, text, source="director", source_ref=None, epoch=None, at=None):
     at = at or now()
     item = {"_id": "W-" + uuid.uuid4().hex[:8], "title": text.strip().splitlines()[0][:120], "request": text.strip(),
             "element": "conductor", "epoch": epoch, "complexity": "hard", "model": None, "source": source,
-            "sourceRef": source_ref, "parent": None, "goalTier": None, "urgency": None, "urgencyReasons": [],
-            "dependsOn": [], "files": [],
+            "sourceRef": source_ref, "parent": parent, "goalTier": None, "urgency": None, "urgencyReasons": [],
+            "dependsOn": list(depends_on), "files": [], "kind": kind,
             "acceptance": {"test": "", "environment": "unit", "expected": None, "source": "", "hash": None,
                            "examinedBy": None, "examinedAt": None},
             "status": "queued", "lease": None, "release": None, "blockedOn": None, "blockedFrom": None,
@@ -124,7 +124,7 @@ def request(db, text, source="director", source_ref=None, epoch=None, at=None):
     return item
 
 
-def design(db, item_id, title, element, files, acceptance, complexity, depends_on=(), at=None):
+def design(db, item_id, title, element, files, acceptance, complexity, depends_on=None, at=None):
     """The Conductor's design for a queued item: what it is, whose it is, what it may change, how it is judged."""
     from . import elements
     item = _get(db, item_id)
@@ -140,7 +140,7 @@ def design(db, item_id, title, element, files, acceptance, complexity, depends_o
            "source": acceptance["source"], "hash": None, "examinedBy": None, "examinedAt": None}
     return transition(db, item_id, "designed", who="agent", what="designed by the conductor", at=at, title=title,
                       element=element, files=sorted(files), acceptance=acc, complexity=complexity,
-                      dependsOn=list(depends_on), lease=None)
+                      dependsOn=list(item.get("dependsOn", []) if depends_on is None else depends_on), lease=None)
 
 
 def transition(db, item_id, to, who="code", what=None, at=None, **fields):
@@ -190,8 +190,13 @@ def unblock(db, item_id, who, note, at=None):
         raise QueueError(f"{item_id} is not blocked")
     at = at or now()
     back = WORKING.get(item["blockedFrom"], item["blockedFrom"])
-    db.work_items.update_one({"_id": item_id}, {"$set": {"status": back, "blockedOn": None, "blockedFrom": None,
-                                                        "stalls": 0, "updatedAt": at},
+    upd = {"status": back, "blockedOn": None, "blockedFrom": None, "stalls": 0, "updatedAt": at}
+    if item.get("kind") == "question":
+        if not (note or "").strip():
+            raise QueueError("a question needs an answer")
+        upd.update({"request": f"{item['request']}\n\nThe director's answer ({at:%Y-%m-%d}): {note.strip()}",
+                    "kind": None, "answeredAt": at})
+    db.work_items.update_one({"_id": item_id}, {"$set": upd,
                                                "$push": {"decisions": _decision(who, f"unblocked: {note}", at)}})
     return _get(db, item_id)
 
@@ -350,3 +355,79 @@ def next_ready(db):
     done = {i["_id"] for i in db.work_items.find({"status": "done"}, {"_id": 1})}
     waiting = db.work_items.find({"status": {"$in": ["queued", "designed", "examined"]}, "lease": None})
     return [i for i in sorted(waiting, key=lambda i: i["createdAt"]) if set(i.get("dependsOn", [])) <= done]
+
+
+DEAD = ("released", "reverted")
+IN_FLIGHT = ("queued", "designed", "examined", "preflight", "building", "checking")
+
+
+def question(db, text, then, source="plan", source_ref=None, parent=None, at=None):
+    """Something only the director can decide. It waits under 'Needs you'; the answer is added to the request
+    and the item joins the queue for the Conductor to design."""
+    item = request(db, f"{then.strip()}\n\nQuestion for the director: {text.strip()}", source=source,
+                   source_ref=source_ref, parent=parent, kind="question", at=at)
+    db.work_items.update_one({"_id": item["_id"]}, {"$set": {"title": text.strip().splitlines()[0][:120]}})
+    return block(db, item["_id"], "director", text.strip()[:400], at=at)
+
+
+def requeue(db, item_id, who, note, depends_on=None, at=None):
+    """Put a released or reverted item back in the queue, as a request again, with what was learned."""
+    item = _get(db, item_id)
+    if item["status"] not in DEAD:
+        raise QueueError(f"{item_id} is {item['status']}; only a released or reverted item can be requeued")
+    fields = {"release": None, "lease": None, "stalls": 0, "revived": item.get("revived", 0) + 1}
+    if depends_on is not None:
+        fields["dependsOn"] = list(depends_on)
+    if item["acceptance"].get("hash") is None:          # never examined: it is still a request
+        fields["element"] = "conductor"
+    return transition(db, item_id, "queued", who=who, what=f"requeued: {note}"[:400], at=at, **fields)
+
+
+def tend(db, at=None):
+    """Housekeeping the queue does for itself, every tick. Returns [(item id, what happened)].
+    - An item released as missing_dependency is tried again, once, when the siblings asked for before it have
+      landed; until then it waits on the ones that have not.
+    - An item waiting on something that is dead cannot ever start: it is put to the director."""
+    out = []
+    for item_id in [i["_id"] for i in db.work_items.find().sort("createdAt", 1)]:
+        items = {i["_id"]: i for i in db.work_items.find()}       # read again: an earlier step may have moved things
+        item = items[item_id]
+        if item["status"] == "released" and (item.get("release") or {}).get("reason") == "missing_dependency" \
+                and item.get("parent") and not item.get("revived"):
+            # The order the parent gave its children is the order they were asked for.
+            order = ((items.get(item["parent"]) or {}).get("release") or {}).get("children") or []
+            if item_id not in order:
+                continue
+            earlier = [items[s] for s in order[:order.index(item_id)] if s in items]
+            if earlier and all(s["status"] not in DEAD for s in earlier) and any(s["status"] == "done" for s in earlier):
+                requeue(db, item_id, "code", "what it was waiting for has landed or is on its way",
+                        depends_on=[s["_id"] for s in earlier if s["status"] != "done"], at=at)
+                out.append((item_id, "requeued"))
+        elif item["status"] in ("queued", "designed", "examined") and not item.get("lease"):
+            dead = [d for d in item.get("dependsOn", []) if d in items and items[d]["status"] in DEAD]
+            if dead:
+                block(db, item_id, "dependency", f"it waits on {', '.join(dead)}, which did not land", at=at)
+                out.append((item_id, "blocked"))
+    return out
+
+
+def may_plan(db):
+    """(ok, why not). Whether the Conductor should be given a planning turn now: only when nothing is waiting or
+    being worked on, and only if the last plan led to something landing or a question has since been answered.
+    A plan that produced nothing is not asked for again until the director adds something."""
+    items = list(db.work_items.find())
+    if any(i["status"] in IN_FLIGHT for i in items):
+        return False, "work is still in the queue"
+    plans = sorted((i for i in items if i.get("kind") == "plan"), key=lambda i: i["createdAt"])
+    if not plans:
+        return True, ""
+    last = plans[-1]
+    if any(i["status"] == "done" and i["updatedAt"] > last["createdAt"] for i in items):
+        return True, ""
+    return False, "the last plan has not led to anything landing yet; add a request or answer a question"
+
+
+def plan_item(db, at=None):
+    return request(db, "Plan the next work. Read swarm/plan/roadmap.md and what has landed, and hand back the next "
+                       "few requests in order, with any question only the director can answer.",
+                   source="plan", kind="plan", at=at)

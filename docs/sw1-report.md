@@ -17,9 +17,9 @@ below: the workspace can edit the repo, run Python and git, and reach PyPI, but 
 | 5 Supervisor | Built and wired into the viewer, paused | `cab8713` | 18 unit tests with a fake `claude`; the two profiles held against the real Claude Code on the Mac (probe, 2026-11-24 17:57) |
 | 6 Tools and agents | Built | `d7d913b` | 16 unit tests: the agent's part played by direct tool calls; git, cascade, urgency, merge and revert real, on a throwaway repo. No real agent has used the tools yet |
 | 7 Swarm page | Built | `08e7169` | 5 unit tests on the data and the API; the page's script parses. The page has not been looked at in a browser |
-| 8 Trial epoch | Not started | | needs the viewer restarted on this branch, then three requests typed into the Swarm page |
+| 8 Trial epoch | Run once on the Mac, 2026-11-24 18:34 to 18:55: four items landed with no person writing code; then it stopped with work thrown away (below). Fixed, not yet re-run | | `data/swarm/turns/`, the queue read through the viewer |
 
-Suite at the last commit: 165 passed, 2 skipped (35 passed, 2 skipped before SW1). Run in the Linux
+Suite at the last commit: 172 passed, 2 skipped (35 passed, 2 skipped before SW1). Run in the Linux
 workspace on Python 3.10; not yet run on the Mac's Python 3.12.
 
 ## Step 0
@@ -113,6 +113,52 @@ refuses to start on a computer where this file is missing or says failed.
   `FastMCP` is gone and the plugin's server will not start. Not changed here: it alters what gets installed.
 - **The four words** on the page: checked (the cascade passed in full), unchecked, refuted (the last check
   failed, or it was reverted), dead (released). "Confirmed by hand" is a separate mark and nothing sets it yet.
+
+## The first live run (2026-11-24, on the Mac)
+
+Nikhil restarted the viewer, typed the three trial requests and pressed Start. Migrations v5 to v7 applied to the
+real database after a backup. 18 turns in 21 minutes, every one ended `done`, Claude Code's cost estimate 7.27 USD
+in total (Conductor turns on Fable 0.29 to 1.09 each; build turns on Sonnet or Opus 0.06 to 0.29).
+
+What worked, with real agents: the Conductor split all three requests by element; the Examiner ran
+`acceptance_on_base` before accepting each test; build agents submitted an approach, edited, ran `fast`, and
+handed off; code judged, classed all four as low urgency and merged them. Landed on `sw1`: the element map owns
+`swarm/secrets.py`; shell owns `scripts/m2a_space_test.py`; the bench page and ideas page no longer ask for tray
+pieces (viewer); the `bench-setup` skill, plugin README and `forge_bench` no longer do either (platform). The suite
+still passes on the result (165 at that point). So trial item 3 landed without asking, as predicted.
+
+Why it stopped. Three gaps in the machinery, none in the agents:
+
+1. **Children of a split had no order.** All were queued at once. The Conductor reached the second and third
+   before the first had landed and released them as `missing_dependency`, correctly.
+2. **A `missing_dependency` release was a dead end.** Nothing brought the item back when the dependency landed.
+   The secrets store, the token field and the Space test were all thrown away this way.
+3. **Nothing made new goals.** With the queue empty the swarm sat enabled and idle.
+
+Also seen: the Space test's request did not carry what was already decided (which Spaces, which render, what
+passes), and the Conductor rightly refused to guess. And a running viewer keeps the code it loaded, so a landed
+change to `api/` or `swarm/` would not have taken effect until a restart.
+
+What was changed in answer:
+
+- Children are built in the order given, each waiting for the one before unless it says otherwise (`after`).
+- `missing_dependency` with `waits_for` keeps the item in the queue behind what it names. One released the old
+  way is brought back once, by code, when its earlier siblings have landed. An item waiting on something dead is
+  put to the director.
+- **Planning turns.** When nothing is waiting or being worked on, the Conductor gets a turn to read
+  `swarm/plan/roadmap.md` and hand back up to five ordered requests and up to three questions for the director.
+  It plans again only after something has landed; an empty plan is not asked for twice.
+- **Questions.** What only the director can decide waits under Needs you with an answer box; the answer is added
+  to the request and the Conductor designs from it.
+- `swarm/plan/roadmap.md` holds the direction and what is already decided, with the stand-in render and the
+  draft Space test beside it. Changing anything under `swarm/plan/` is high urgency.
+- **The viewer restarts itself** on new code before the next turn, after checking the new code imports; if it
+  does not, the swarm pauses and says why. Unproven: it has never run on the Mac.
+- A cap of 150 turns in 24 hours, after which the swarm pauses. "Ask again" on the page requeues a closed item.
+
+Open from the brief's exit tests, not yet shown by a run on the Mac: a wrong acceptance test refused (2), a build
+editing a test failing scope (3), a planted high-urgency change held (4), a lapsed lease (5), a forge started
+during a swarm turn (6), the secret-leak test (7). All have unit tests; none has happened live.
 
 ## What the classifier does on real history
 

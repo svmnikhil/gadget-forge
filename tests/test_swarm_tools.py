@@ -299,13 +299,15 @@ def test_a_merge_whose_test_fails_on_the_target_is_taken_back_out(w, monkeypatch
 def test_a_split_hands_back_requests_and_a_dead_approach_is_buried(w):
     i = queue.request(w.db, "token field on the bench page and a secrets store behind it")["_id"]
     c = w.turn("conductor", i)
-    assert "two to four" in tools.submit(w.db, i, "release", {"reason": "needs_split", "note": "crosses elements",
-                                                              "children": ["only one"]}, c)["refused"]
+    assert "2 to 4" in tools.submit(w.db, i, "release", {"reason": "needs_split", "note": "crosses elements",
+                                                         "children": ["only one"]}, c)["refused"]
     out = tools.submit(w.db, i, "release", {"reason": "needs_split", "note": "crosses viewer and platform",
                        "children": ["a password field on the bench page", "a secrets store the server reads"]}, c)
     kids = [w.item(k) for k in out["children"]]
     assert w.item(i)["status"] == "released" and [k["status"] for k in kids] == ["queued", "queued"]
     assert all(k["parent"] == i and k["source"] == "split" for k in kids)
+    assert kids[0]["dependsOn"] == [] and kids[1]["dependsOn"] == [kids[0]["_id"]], "built in the order given"
+    assert [x["_id"] for x in queue.next_ready(w.db)] == [kids[0]["_id"]]
     j, c = w.built({"pkg/triple.py": GOOD})
     assert "refused" in tools.submit(w.db, j, "release", {"reason": "approach_dead", "note": "cannot work"}, c)
     tools.submit(w.db, j, "release", {"reason": "approach_dead", "note": "cannot work", "graveyard": {
@@ -337,3 +339,77 @@ def test_the_mcp_server_serves_the_swarm_tools_only_to_a_swarm_turn(monkeypatch)
     monkeypatch.setenv("GF_SWARM_ITEM", "W-9")
     ctx = mcp_server._swarm_ctx()
     assert ctx["agent"] == "viewer" and ctx["item"] == "W-9" and "unit" in ctx["capabilities"]
+
+
+# -- order, waiting, questions, planning (added after the first live run stopped with work thrown away) -------
+
+def test_an_item_that_names_what_it_waits_for_stays_in_the_queue_behind_it(w):
+    first, second = queue.request(w.db, "the secrets store")["_id"], queue.request(w.db, "the token field, after the store")["_id"]
+    c = w.turn("conductor", second)
+    assert "refused" in tools.submit(w.db, second, "release", {"reason": "missing_dependency", "note": "needs the store",
+                                                               "waits_for": ["W-nope"]}, c)
+    out = tools.submit(w.db, second, "release", {"reason": "missing_dependency", "note": "needs the store",
+                                                 "waits_for": [first]}, c)
+    now = w.item(second)
+    assert out["status"] == "queued" and now["status"] == "queued" and now["dependsOn"] == [first] and now["lease"] is None
+    assert [x["_id"] for x in queue.next_ready(w.db)] == [first]
+
+
+def test_work_released_for_a_missing_dependency_comes_back_when_its_earlier_siblings_land(w):
+    """What happened on 2026-11-24: three children queued at once, the second and third released before the first landed."""
+    parent = queue.request(w.db, "the token field")["_id"]
+    a, b, c = [queue.request(w.db, t, source="split", parent=parent)["_id"] for t in ("element map", "the store", "the field")]
+    w.db.work_items.update_one({"_id": parent}, {"$set": {"status": "released", "release": {
+        "reason": "needs_split", "note": "three, in order", "children": [a, b, c]}}})
+    for x in (b, c):
+        queue.take(w.db, x, "T")
+        queue.release(w.db, x, "missing_dependency", "the one before it has not landed")
+    assert queue.tend(w.db) == [], "nothing has landed yet"
+    for s in ("designed", "examined", "preflight", "building", "checking", "applied", "observed", "done"):
+        queue.transition(w.db, a, s)
+    assert sorted(queue.tend(w.db) + queue.tend(w.db)) == sorted([(b, "requeued"), (c, "requeued")])
+    assert w.item(b)["status"] == "queued" and w.item(b)["dependsOn"] == [] and w.item(b)["element"] == "conductor"
+    assert w.item(c)["dependsOn"] == [b] and [x["_id"] for x in queue.next_ready(w.db)] == [b]
+    assert queue.tend(w.db) == [], "revived once, not in a loop"
+    queue.take(w.db, b, "T2")
+    queue.release(w.db, b, "out_of_budget", "gave up")
+    assert queue.tend(w.db) == [(c, "blocked")] and w.item(c)["blockedOn"] == "dependency"
+
+
+def test_a_planning_turn_hands_back_ordered_requests_and_questions_for_the_director(w):
+    assert queue.may_plan(w.db) == (True, "")
+    plan = queue.plan_item(w.db)["_id"]
+    assert queue.may_plan(w.db)[0] is False
+    c = w.turn("conductor", plan)
+    seen = tools.brief(w.db, "conductor", plan, c)
+    assert seen["you_may_submit"] == ["plan"] and "roadmap" in seen["this_is_a_planning_turn"] and seen["landed"] == []
+    assert "planning item" in tools.submit(w.db, plan, "design", {}, c)["refused"]
+    assert "refused" in tools.submit(w.db, plan, "plan", {"note": "x", "requests": [{"request": f"r{n}"} for n in range(6)]}, c)
+    assert "refused" in tools.submit(w.db, plan, "plan", {"note": "x", "requests": [{"request": "a", "after": [3]}]}, c)
+    out = tools.submit(w.db, plan, "plan", {"note": "the store is next on the roadmap", "requests": [
+        {"request": "build the secrets store"}, {"request": "the token field"}, {"request": "pin mcp", "after": []}],
+        "questions": [{"question": "What should the idea page show instead of the tray?", "then": "change the Cover tab"}]}, c)
+    kids = [w.item(k) for k in out["children"]]
+    assert [k["dependsOn"] for k in kids] == [[], [kids[0]["_id"]], []] and all(k["source"] == "plan" for k in kids)
+    q = w.item(out["questions"][0])
+    assert q["status"] == "blocked" and q["blockedOn"] == "director" and q["kind"] == "question"
+    assert w.item(plan)["status"] == "released" and w.item(plan)["release"]["reason"] == "planned"
+    from swarm import views
+    o = views.overview(w.db)
+    assert o["needsYou"][0]["isQuestion"] and "Your answer" in o["needsYou"][0]["need"]
+    assert plan not in [r["id"] for r in o["queue"]["closed"]], "a plan lives on in its children"
+    with pytest.raises(queue.QueueError):
+        queue.unblock(w.db, q["_id"], "director", " ")
+    back = queue.unblock(w.db, q["_id"], "director", "show the shell tab, empty until M3")
+    assert back["status"] == "queued" and "show the shell tab" in back["request"] and back["kind"] is None
+    assert "change the Cover tab" in tools.brief(w.db, "conductor", q["_id"], w.turn("conductor", q["_id"]))["request"]
+
+
+def test_the_swarm_plans_again_only_after_something_landed(w):
+    plan = queue.plan_item(w.db)["_id"]
+    tools.submit(w.db, plan, "plan", {"note": "nothing left that I can do without the director"}, w.turn("conductor", plan))
+    ok, why = queue.may_plan(w.db)
+    assert ok is False and "has not led to anything landing" in why, "an empty plan is not asked for again and again"
+    i = w.handed_off({"pkg/triple.py": GOOD})
+    assert queue.may_plan(w.db) == (False, "work is still in the queue")
+    assert w.judge(i)["status"] == "done" and queue.may_plan(w.db) == (True, "")

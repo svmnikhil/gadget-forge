@@ -90,5 +90,10 @@ def test_the_api_starts_paused_takes_a_request_and_refuses_what_the_queue_refuse
     assert c.post(f"/swarm/items/{made['_id']}/undo").status_code == 409
     assert c.post(f"/swarm/items/{made['_id']}/reject", json={"text": "no"}).status_code == 409
     assert c.get("/swarm/items/W-nope").status_code == 404
+    assert c.post(f"/swarm/items/{made['_id']}/requeue", json={"text": ""}).status_code == 409, "it is not dead"
+    queue.take(db, made["_id"], "T")
+    queue.release(db, made["_id"], "missing_dependency", "needs the store first")
+    again = c.post(f"/swarm/items/{made['_id']}/requeue", json={"text": "the store has landed"}).json()
+    assert again["status"] == "queued" and again["request"].endswith("From the director: the store has landed")
     assert c.get("/swarm.html").status_code == 200 and "Needs you" in c.get("/swarm.html").text
     assert 'href="/swarm.html"' in c.get("/").text or 'href="/swarm.html"' in c.get("/index.html").text

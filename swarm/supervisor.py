@@ -57,6 +57,8 @@ NEVER = ["Bash", "BashOutput", "KillShell", "NotebookEdit", "Task", "Agent", "Mu
          f"mcp__{SERVER}__forge_merge", f"mcp__{SERVER}__forge_set_bench", f"mcp__{SERVER}__forge_start",
          f"mcp__{SERVER}__forge_submit", f"mcp__{SERVER}__forge_cancel"]
 GIT_ID = ["-c", "user.name=Gadget Forge swarm", "-c", "user.email=swarm@gadgetforge.local"]
+DAY = __import__("datetime").timedelta(hours=24)
+MAX_TURNS_PER_DAY = 150
 QUIET_S = int(queue.LAPSE_AFTER.total_seconds())
 CAP_S = int(queue.HARD_CAP.total_seconds())
 
@@ -233,16 +235,36 @@ def _stop(proc):
         proc.terminate()
 
 
+def restart_viewer():
+    """Start the viewer again on the code now on disk, in place of this process. Checks first that the new code
+    imports; if it does not, returns why and changes nothing."""
+    import sys
+    probe = subprocess.run([sys.executable, "-c", "import api.app, swarm.supervisor, swarm.apply, gadgetforge.mcp_server"],
+                           cwd=str(ROOT), capture_output=True, text=True, timeout=120,
+                           env={**os.environ, "GF_NO_BROWSER": "1"})
+    if probe.returncode != 0:
+        return (probe.stderr.strip().splitlines() or ["the new code does not import"])[-1][:240]
+    print("[gadgetforge swarm] new code has landed; restarting the viewer on it", flush=True)
+    os.environ["GF_NO_BROWSER"] = "1"
+    os.chdir(str(ROOT))
+    os.execv(sys.executable, [sys.executable, "-m", "gadgetforge"])
+
+
 # -- the supervisor ---------------------------------------------------------------------------------------
 
 class Supervisor:
     def __init__(self, db_factory, user="demo", poll_s=5.0, repo=None, worktrees=None, quiet_s=QUIET_S, cap_s=CAP_S,
-                 gate=GATE, models=None, step0=None, after=None, probe=None):
+                 gate=GATE, models=None, step0=None, after=None, probe=None,
+                 plans=True, restart=None):
         self.db_factory, self.user, self.poll_s = db_factory, user, poll_s
         self.repo, self.worktrees = Path(repo or ROOT), Path(worktrees or WORKTREES)
         self.quiet_s, self.cap_s, self.gate = quiet_s, cap_s, gate
         self.models, self.step0 = models or load_models(), step0
         self.probe = probe
+        self.plans = plans                 # give the Conductor a planning turn when the queue runs dry
+        self.restart = restart             # callable that restarts the process on the code now on disk
+        self.boot = _git(self.repo, "rev-parse", "HEAD", check=False) if restart else None
+        self.idle_why = None
         if after is None:
             from . import apply as _apply
             after = lambda db, item, turn: _apply.after_turn(db, item, turn, repo=self.repo, worktrees=self.worktrees)  # noqa: E731
@@ -267,13 +289,15 @@ class Supervisor:
                 raise SwarmError(why)
             if not forge_runner.claude_bin():
                 raise SwarmError("Claude Code is not installed on this computer")
-        db.settings.update_one({"_id": "swarm"}, {"$set": {"enabled": bool(on)}}, upsert=True)
+        db.settings.update_one({"_id": "swarm"}, {"$set": {"enabled": bool(on), "pausedWhy": None}}, upsert=True)
 
     def status(self, db):
         ok, why = self.can_start()
         cur = {k: v for k, v in (self.current or {}).items() if k != "proc"} or None
         paused = (db.settings.find_one({"_id": "swarm"}) or {}).get("pausedWhy") if not self.enabled(db) else None
         return {"enabled": self.enabled(db), "canStart": ok, "whyNot": why, "pausedWhy": paused, "current": cur,
+                "idleWhy": self.idle_why, "turnsToday": db.swarm_turns.count_documents({"startedAt": {"$gte": queue.now() - DAY}}),
+                "maxTurnsPerDay": self.max_turns_per_day(db),
                 "gate": self.gate.state(), "target": target_branch(self.repo)}
 
     # -- loop -----------------------------------------------------------------------------------------
@@ -291,9 +315,27 @@ class Supervisor:
     def tick(self, db):
         """Reap, then run at most one turn. Returns the turn record, or None when no turn ran."""
         queue.reap(db)
+        queue.tend(db)
         if not self.enabled(db) or self.current:
             return None
-        for item in queue.next_ready(db):
+        if self.restart and self.stale() and self.gate.try_swarm("restart"):
+            try:
+                why = self.restart()          # does not return when it works: the process starts again on new code
+            finally:
+                self.gate.release()
+            self._pause(db, f"new code has landed but the viewer could not restart on it: {why}")
+            return None
+        used = db.swarm_turns.count_documents({"startedAt": {"$gte": queue.now() - DAY}})
+        if used >= self.max_turns_per_day(db):
+            self._pause(db, f"{used} turns in the last 24 hours, which is the cap; raise it or start again tomorrow")
+            return None
+        ready = queue.next_ready(db)
+        if not ready and self.plans:
+            ok, why = queue.may_plan(db)
+            self.idle_why = None if ok else why
+            if ok:
+                ready = [queue.plan_item(db)]
+        for item in ready:
             plan = turn_for(item)
             if not plan:
                 continue
@@ -309,6 +351,23 @@ class Supervisor:
                 self.current = None
                 self.gate.release()
         return None
+
+    def _pause(self, db, why):
+        db.settings.update_one({"_id": "swarm"}, {"$set": {"enabled": False, "pausedWhy": why[:300]}}, upsert=True)
+
+    def max_turns_per_day(self, db):
+        return int((db.settings.find_one({"_id": "swarm"}) or {}).get("maxTurnsPerDay") or MAX_TURNS_PER_DAY)
+
+    def stale(self):
+        """True when code this process is running has changed on disk since it started: the swarm merges its
+        own improvements, and a process keeps running what it loaded."""
+        if not self.boot:
+            return False
+        head = _git(self.repo, "rev-parse", "HEAD", check=False)
+        if not head or head == self.boot:
+            return False
+        changed = _git(self.repo, "diff", "--name-only", self.boot, head, check=False).splitlines()
+        return any(f.endswith(".py") and f.split("/")[0] in ("api", "forge", "gadgetforge", "swarm") for f in changed)
 
     # -- one turn -------------------------------------------------------------------------------------
     def run_turn(self, db, item, agent, working):

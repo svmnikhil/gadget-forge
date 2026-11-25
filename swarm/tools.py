@@ -17,10 +17,12 @@ ROOT = Path(__file__).resolve().parent.parent
 NOTEBOOKS = ROOT / "data" / "swarm" / "notebooks"
 NOTEBOOK_MAX_LINES = 200
 ACCEPTANCE_DIR = "tests/acceptance/"
-KINDS = {"conductor": ("design", "release"), "examiner": ("examined",),
+KINDS = {"conductor": ("design", "release", "plan"), "examiner": ("examined",),
          "builder": ("approach", "handoff", "release")}
 SIMILAR = 0.6          # share of an approach's words found in a dead one before it counts as the same approach
 MAX_REFUSALS = 3
+MAX_PLAN = 5           # requests one planning turn may hand back
+MAX_QUESTIONS = 3
 
 
 class ToolError(ValueError):
@@ -100,7 +102,7 @@ def brief(db, agent, item_id, ctx):
         return {"refused": str(e)}
     acc = item["acceptance"]
     out = {"item": item["_id"], "title": item["title"], "request": item.get("request") or item["title"],
-           "status": item["status"], "you_may_submit": list(KINDS[role(agent)]),
+           "status": item["status"], "you_may_submit": [k for k in KINDS[role(agent)] if k != "plan"],
            "caps": {"turn_minutes": int(queue.HARD_CAP.total_seconds() // 60), "notebook_lines": NOTEBOOK_MAX_LINES}}
     refused = [d["what"] for d in item.get("decisions", []) if d["what"].startswith(("test refused", "design refused"))]
     if role(agent) == "conductor":
@@ -108,6 +110,25 @@ def brief(db, agent, item_id, ctx):
         out["elements"] = {n: (spec or {}).get("files", []) for n, spec in raw.items()}
         out["acceptance_tests_live_under"] = ACCEPTANCE_DIR
         out["earlier_designs_refused"] = refused[-3:]
+        out["waits_for"] = item.get("dependsOn", [])
+        others = list(db.work_items.find({"_id": {"$ne": item["_id"]}}).sort("createdAt", 1))
+        out["landed"] = [f"{i['_id']}: {i['title']}" for i in others if i["status"] == "done"][-30:]
+        if item.get("kind") == "plan":
+            out["you_may_submit"] = ["plan"]
+            out["this_is_a_planning_turn"] = (
+                "Read swarm/plan/roadmap.md. Hand back, with swarm_submit kind `plan`, {note, requests, questions}: "
+                f"at most {MAX_PLAN} requests, each {{request, after}} in plain words and sized for one element and one "
+                f"turn, in the order they must land; and at most {MAX_QUESTIONS} questions, each {{question, then}}, for "
+                "what only the director can decide. Do not repeat what has landed or is waiting on the director. "
+                "If the roadmap has nothing left that can be done without the director, hand back no requests.")
+            out["waiting_on_the_director"] = [f"{i['_id']}: {i['title']}" for i in others
+                                              if i["status"] in ("blocked", "awaiting_director")]
+            out["closed_without_landing"] = [f"{i['_id']}: {i['title']} ({(i.get('release') or {}).get('reason')}: "
+                                             f"{((i.get('release') or {}).get('note') or '')[:160]})"
+                                             for i in others if i["status"] in queue.DEAD
+                                             and (i.get("release") or {}).get("reason") not in ("needs_split", "planned")][-15:]
+            out["what_agents_said_comes_next"] = [f"{i['_id']}: {(i.get('handoff') or {}).get('next')}" for i in others
+                                                  if (i.get("handoff") or {}).get("next")][-10:]
         return out
     out.update({"element": item["element"], "files_you_may_change": item["files"], "complexity": item["complexity"],
                 "acceptance": {"test": acc["test"], "environment": acc["environment"], "expected": acc.get("expected"),
@@ -210,28 +231,74 @@ def _handoff(db, item, p, ctx):
     return {"accepted": True, "status": "checking", "next": "code decides; you are done with this turn"}
 
 
+def _children(db, item, children, questions, lo, hi):
+    """Make a split's or a plan's children. Each child is a request in plain words. They are built in the order
+    given: a child waits for the one before it unless it says otherwise with `after` (a list of positions,
+    0 for the first child; an empty list means it waits for nothing)."""
+    specs = []
+    for c in children or []:
+        text = str(c.get("request") if isinstance(c, dict) else c or "").strip()
+        if text and text != "None":
+            specs.append((text, c.get("after") if isinstance(c, dict) else None))
+    asks = [q for q in (questions or []) if isinstance(q, dict) and str(q.get("question") or "").strip()
+            and str(q.get("then") or "").strip()]
+    if not lo <= len(specs) + len(asks) or len(specs) > hi or len(asks) > MAX_QUESTIONS:
+        raise ToolError(f"hand back {lo} to {hi} children, each a request in plain words, and at most {MAX_QUESTIONS} "
+                        "questions, each {question, then}")
+    for n, (_, after) in enumerate(specs):
+        if after is not None and not (isinstance(after, list) and all(isinstance(a, int) and 0 <= a < n for a in after)):
+            raise ToolError(f"child {n}: `after` lists the positions of earlier children it waits for")
+    kids = []
+    for n, (text, after) in enumerate(specs):
+        waits = [kids[a] for a in after] if after is not None else kids[-1:]
+        kids.append(queue.request(db, text, source="split" if item.get("kind") != "plan" else "plan",
+                                  source_ref=item["_id"], epoch=item.get("epoch"), depends_on=waits,
+                                  parent=item["_id"])["_id"])
+    asked = [queue.question(db, q["question"], q["then"], source_ref=item["_id"], parent=item["_id"])["_id"] for q in asks]
+    return kids, asked
+
+
 def _release(db, item, p):
     reason, note = p.get("reason"), (p.get("note") or "").strip()
+    if reason == "missing_dependency" and p.get("waits_for"):
+        # It names what it waits for: it stays in the queue behind those items and is not thrown away.
+        known = [w for w in p["waits_for"] if db.work_items.find_one({"_id": w})]
+        if not note or known != list(p["waits_for"]):
+            raise ToolError("waits_for must be ids of items in the queue, with a note saying what was found")
+        if item["status"] != "queued":
+            raise ToolError("only an item that has not been designed can be put back to wait")
+        db.work_items.update_one({"_id": item["_id"]}, {"$set": {"lease": None, "dependsOn": sorted(set(
+            item.get("dependsOn", []) + known))}, "$push": {"decisions": {"who": "agent", "at": queue.now(),
+            "what": f"waits for {', '.join(known)}: {note[:300]}"}}})
+        return {"accepted": True, "status": "queued", "waits_for": known}
     if reason != "needs_split":
         try:
             queue.release(db, item["_id"], reason, note, graveyard=p.get("graveyard"))
         except queue.QueueError as e:
             raise ToolError(str(e))
         return {"accepted": True, "status": "released", "children": []}
-    # A split hands back two to four requests in plain words; the Conductor designs each as its own item.
-    texts = [str(c.get("request") if isinstance(c, dict) else c).strip() for c in (p.get("children") or [])]
-    texts = [t for t in texts if t and t != "None"]
-    if not 2 <= len(texts) <= 4:
-        raise ToolError("needs_split must carry two to four children, each a request in plain words")
     if not note:
         raise ToolError("a release needs a note saying what was found")
     if "released" not in queue.TRANSITIONS[item["status"]]:
         raise ToolError(f"an item that is {item['status']} cannot be released")
-    kids = [queue.request(db, t, source="split", source_ref=item["_id"], epoch=item.get("epoch"))["_id"] for t in texts]
-    db.work_items.update_many({"_id": {"$in": kids}}, {"$set": {"parent": item["_id"]}})
+    kids, asked = _children(db, item, p.get("children"), p.get("questions"), 2, 4)
     queue.transition(db, item["_id"], "released", who="agent", what="released: needs_split", lease=None,
-                     release={"reason": "needs_split", "note": note, "children": kids})
-    return {"accepted": True, "status": "released", "children": kids}
+                     release={"reason": "needs_split", "note": note, "children": kids + asked})
+    return {"accepted": True, "status": "released", "children": kids, "questions": asked}
+
+
+def _plan(db, item, p):
+    """The Conductor's answer to a planning turn: the next few requests, in order, and what only the director
+    can decide. Nothing to hand back is a valid answer; the swarm then waits for the director."""
+    note = (p.get("note") or "").strip()
+    if item.get("kind") != "plan":
+        raise ToolError("a plan is submitted only on a planning item")
+    if not note:
+        raise ToolError("say in a note what the plan rests on: what has landed and what the roadmap asks for next")
+    kids, asked = _children(db, item, p.get("requests"), p.get("questions"), 0, MAX_PLAN)
+    queue.transition(db, item["_id"], "released", who="agent", what=f"planned {len(kids)} requests, {len(asked)} questions",
+                     lease=None, release={"reason": "planned", "note": note, "children": kids + asked})
+    return {"accepted": True, "status": "released", "children": kids, "questions": asked}
 
 
 def submit(db, item_id, kind, payload, ctx):
@@ -244,6 +311,10 @@ def submit(db, item_id, kind, payload, ctx):
         payload = payload or {}
         if payload.get("notebook"):
             write_notebook(agent, payload["notebook"])
+        if kind == "plan":
+            return _plan(db, item, payload)
+        if item.get("kind") == "plan":
+            raise ToolError("this is a planning item: submit kind `plan`")
         if kind == "design":
             return _design(db, item, payload, ctx)
         if kind == "examined":

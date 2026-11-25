@@ -64,7 +64,8 @@ def world(tmp_path, monkeypatch):
     db = mongomock.MongoClient().forge
     sup = supervisor.Supervisor(lambda: db, repo=repo, worktrees=repo / ".loop" / "worktrees", step0=step0, probe=probe,
                                 gate=gate_mod.SessionGate(), quiet_s=600, cap_s=900,
-                                after=lambda db, it, turn: None)   # judging is slice 6; tested in test_swarm_tools
+                                after=lambda db, it, turn: None,   # judging is slice 6; tested in test_swarm_tools
+                                plans=False)
     return type("W", (), {"db": db, "sup": sup, "repo": repo, "out": out, "step0": step0, "tmp": tmp_path})
 
 
@@ -291,3 +292,47 @@ def test_with_a_swarm_turn_running_a_viewer_message_waits_and_then_runs(world, m
     w.sup.gate.release()
     t.join(2)
     assert order == ["swarm turn ends", "person"] and w.sup.gate.state()["running"] is None
+
+
+# -- keeping itself going ------------------------------------------------------------------------------------
+
+def test_when_the_queue_runs_dry_the_conductor_gets_a_planning_turn(world):
+    w = world
+    w.sup.plans = True
+    w.sup.set_enabled(w.db, True)
+    turn = w.sup.tick(w.db)
+    plan = w.db.work_items.find_one({"kind": "plan"})
+    assert turn["agent"] == "conductor" and turn["item"] == plan["_id"] and turn["model"] == "claude-fable-5-2"
+    queue.release(w.db, plan["_id"], "out_of_budget", "nothing to plan") if plan["status"] == "queued" else None
+    w.db.work_items.update_many({}, {"$set": {"status": "released", "lease": None}})
+    assert w.sup.tick(w.db) is None and "not led to anything landing" in w.sup.status(w.db)["idleWhy"]
+    assert w.db.work_items.count_documents({"kind": "plan"}) == 1, "it does not plan in a loop"
+
+
+def test_the_daily_turn_cap_pauses_the_swarm(world):
+    w = world
+    item(w.db)
+    w.sup.set_enabled(w.db, True)
+    w.db.settings.update_one({"_id": "swarm"}, {"$set": {"maxTurnsPerDay": 2}})
+    w.db.swarm_turns.insert_many([{"_id": f"T{n}", "startedAt": queue.now()} for n in range(2)])
+    assert w.sup.tick(w.db) is None and not w.sup.enabled(w.db)
+    assert "cap" in w.sup.status(w.db)["pausedWhy"]
+    w.sup.set_enabled(w.db, True)
+    assert w.sup.status(w.db)["pausedWhy"] is None
+
+
+def test_when_its_own_code_has_changed_on_disk_the_viewer_restarts_before_the_next_turn(world):
+    w, calls = world, []
+    w.sup.restart, w.sup.boot = (lambda: calls.append("restart") or "the new code does not import"), git(w.repo, "rev-parse", "HEAD")
+    item(w.db)
+    w.sup.set_enabled(w.db, True)
+    (w.repo / "notes.md").write_text("docs only\n")
+    git(w.repo, "add", "-A"); git(w.repo, "commit", "-qm", "docs")
+    assert not w.sup.stale(), "a change that is not code this process runs needs no restart"
+    (w.repo / "swarm").mkdir()
+    (w.repo / "swarm" / "secrets.py").write_text("X = 1\n")
+    git(w.repo, "add", "-A"); git(w.repo, "commit", "-qm", "code")
+    assert w.sup.stale()
+    assert w.sup.tick(w.db) is None and calls == ["restart"]
+    assert not w.sup.enabled(w.db) and "could not restart" in w.sup.status(w.db)["pausedWhy"]
+    assert not w.db.swarm_turns.find_one(), "no turn runs on stale code"
