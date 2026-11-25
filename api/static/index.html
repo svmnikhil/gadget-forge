@@ -184,8 +184,7 @@ async function loadCover(id){try{const d=await (await fetch(`/jobs/${id}/cover?t
     <ul>${m.apertures.map(a=>`<li><b>${esc(a.ref)}</b> ${esc(a.part)}: ${esc(a.treatment)}${a.treatment!=='none'?` Ø${a.diameter_mm} mm`:''}</li>`).join('')}
     ${m.usb_slot?'<li><b>USB</b>: slot in the side wall</li>':''}</ul>
     <div class="acts"><button class="btn sm" id="covtogbtn" onclick="covToggle()">Close the cover</button>
-    <a class="btn sm ghost" href="/jobs/${id}/cover.stl" download>Cover STL</a>
-    <a class="btn sm ghost" href="${esc(d.tray_stl)}" download>Tray STL</a></div>
+    <a class="btn sm ghost" href="/jobs/${id}/cover.stl" download>Cover STL</a></div>
     <pre class="printnotes">${esc(d.print_md)}</pre>`;
 }catch(e){console.log('cover load failed',e)}}
 function clearCov(){if(covScene){covScene.dispose();covScene=null}$('cov3d').innerHTML='';$('covinfo').innerHTML=''}
