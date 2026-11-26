@@ -8,7 +8,7 @@ const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt
 const T = t => t ? new Date(String(t).replace(' ', 'T') + (/[Z+]/.test(String(t).slice(10)) ? '' : 'Z')).getTime() : 0;
 const since = ms => { const s = (Date.now() - ms) / 1000; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
 const COL = {g: '#2fd16c', a: '#f5a524', r: '#ff4d5a', w: '#f2f2ee'};
-const AG = [['conductor', 'C', 'plans the work'], ['examiner', 'E', 'reads tests, writes cards'], ['platform', 'P', 'server, queue, checks'], ['viewer', 'V', 'every screen'], ['shell', 'S', 'enclosures'], ['catalogue', 'K', 'parts data']];
+const AG = [['conductor', 'C', 'writes specs, reads hard tests'], ['platform', 'P', 'server, queue, checks'], ['viewer', 'V', 'every screen'], ['shell', 'S', 'enclosures'], ['catalogue', 'K', 'parts data']];
 const CODE = [['supervisor', 'S', 'Supervisor', 'starts and ends each turn'], ['checks', 'T', 'Checks', 'tests run by code'], ['repo', 'R', 'Repo', 'merges and undoes']];
 const GOALS = [['roadmap', 'R', 'Roadmap', 'the plan and its steps'], ['queue', 'Q', 'Work queue', 'what is asked and where it stands']];
 const RES = [['catalogue', 'Catalogue'], ['goal_spec_physics', 'Goal and physics'], ['electrical_firmware', 'Electrical'], ['shell', 'Shell'], ['viewer', 'Viewer'], ['platform', 'Platform']];
@@ -99,6 +99,12 @@ function toolTarget(ev) {
 }
 function setAgents() { for (const a of AG) W('wn-a-' + a[0]).classList.toggle('on', live.agent === a[0]); }
 function handle(ev) {
+  if (ev.item && items[ev.item] && ev.kind === 'moved' && ev.status) { items[ev.item].status = ev.status; focusId = ev.item; }
+  if (ev.kind === 'turn_started' && ev.item) focusId = ev.item;
+  if (ev.kind === 'check_started') checkNote = 'starting';
+  if (ev.kind === 'check') checkNote = ev.tests != null ? `${ev.stage}: ${ev.tests} tests, ${ev.failed || 0} failed` : String(ev.stage || '');
+  if (ev.kind === 'verdict') checkNote = ev.verdict === 'pass' ? 'all passed' : `${ev.verdict} at ${ev.stage || 'the harness'}`;
+  if (ev.kind !== 'db') setTimeout(renderNow, 0);
   const at = T(ev.at) || Date.now(), who = whoNode(ev.who), res = /^(check_started|check|verdict|moved|decided)$/.test(ev.kind) ? resNode(ev.to) : null;
   switch (ev.kind) {
     case 'db':
@@ -158,6 +164,46 @@ function handle(ev) {
   }
 }
 
+// ---- the strip at the top: what is happening, what stage it is at, what comes next -------------------------------
+// One change goes through the same stages every time. The strip shows the stage of the change being worked on (or
+// the one that will be next), in words, so the map below never has to be decoded to know what to expect.
+const STAGES = [['spec', 'Spec', 'Conductor says what and when it is done'], ['build', 'Test and build', 'the builder writes its test, then the change'],
+  ['checks', 'Checks', 'code runs every test'], ['read', 'Read', 'hard work only: the Conductor reads the test'], ['lands', 'Lands', 'merged, with one-click undo']];
+const STAGE_OF = {queued: 'spec', designed: 'read', examined: 'build', preflight: 'build', building: 'build', checking: 'checks', awaiting_director: 'ok', applied: 'lands', observed: 'lands', done: 'lands', reverted: 'undone', released: 'closed', blocked: 'stuck'};
+const AFTER = {spec: i => `The ${i.element && i.element !== 'conductor' ? i.element : 'right'} agent writes its own test and builds it.`, build: () => 'Code runs every test. That takes about a minute.',
+  checks: i => i.complexity === 'hard' ? 'The Conductor reads the test, because this is hard work. Then it lands.' : 'If they pass, it lands by itself.',
+  read: () => 'Code checks it once more and it lands.', lands: () => '', ok: () => 'It waits for you.', stuck: () => 'It waits until it is unstuck.', undone: () => '', closed: () => ''};
+let focusId = null, checkNote = '';
+function renderNow() {
+  const d = lastD; if (!d) return;
+  const s = d.status || {}, cur = s.current, q = d.queue || {}, dec = d.decisions || [], stuck = d.stuck || [], ep = d.epoch;
+  const waiting = (q.waiting || []).slice().reverse(), working = q.working || [];
+  const nextUp = waiting.find(i => i.status !== 'queued' || !(i.waitsFor || []).length) || waiting[0];
+  const turn = (d.turns || [])[0];
+  const it = (cur && turn && items[turn.item]) || working[0] || (focusId && items[focusId]) || nextUp || null;
+  focusId = it ? it.id : null;
+  const stage = it ? STAGE_OF[it.status] || 'spec' : null, name = it ? String(it.plain || it.title || '').slice(0, 110) : '';
+  let say, small = '';
+  if (!s.canStart) { say = 'The swarm cannot start.'; small = s.whyNot || ''; }
+  else if (ep && ep.ended) { say = 'The epoch has ended. It is waiting for your decisions.'; small = ep.endReason || ''; }
+  else if (s.pausedWhy) { say = 'The swarm paused itself.'; small = s.pausedWhy; }
+  else if (cur) { say = `The ${cur.agent} agent is ${cur.agent === 'conductor' ? (stage === 'read' ? 'reading a test' : stage === 'ok' ? 'writing up a decision for you' : 'planning the work') : cur.agent === 'code' ? 'merging approved changes' : 'building'}.`; small = name; }
+  else if (stage === 'checks' && s.enabled) { say = 'Code is checking a change.'; small = name; }
+  else if (!s.enabled) { say = 'The swarm is switched off.'; small = it ? 'Press Start and it carries on with: ' + name : 'Press Start and the Conductor plans the next work.'; }
+  else { say = 'Between turns.'; small = s.idleWhy || (nextUp ? 'Next: ' + String(nextUp.plain || nextUp.title).slice(0, 110) : ''); }
+  W('w-say').innerHTML = E(say) + (small ? `<small>${E(small)}</small>` : '');
+  const order = STAGES.map(x => x[0]), at = order.indexOf(stage), hard = it && it.complexity === 'hard';
+  W('w-rail').innerHTML = STAGES.map((x, n) => {
+    const skip = x[0] === 'read' && it && !hard, cls = !it ? '' : skip ? 'skip' : stage === 'undone' && x[0] === 'lands' ? 'bad' : at > n || (stage === 'ok' && n < 4) ? 'done' : at === n ? 'now' : '';
+    const sub = at === n && x[0] === 'checks' && checkNote ? checkNote : at === n && x[0] === 'lands' ? 'in the code now' : skip ? 'not needed for this one' : x[2];
+    return `<div class="st ${cls}"><b>${x[1]}</b><span>${E(sub)}</span></div>`;
+  }).join('');
+  const then = waiting.filter(i => !it || i.id !== it.id).length;
+  W('w-next').textContent = !it ? 'The Conductor plans work from the roadmap.' : (stage === 'lands' || stage === 'undone' || stage === 'closed') ? (nextUp && nextUp.id !== it.id ? String(nextUp.plain || nextUp.title).slice(0, 90) : 'The Conductor plans more work from the roadmap.') : (AFTER[stage] || AFTER.spec)(it) + (then ? ` Then ${then} more in the queue.` : '');
+  W('w-youdo').innerHTML = (ep && ep.ended) ? '<a href="#" id="w-openok2">Decide on the epoch</a>' : dec.length ? `<a href="#" id="w-openok2">${dec.length} decision${dec.length === 1 ? '' : 's'} waiting</a>` : stuck.length ? `<a href="#" id="w-openstuck2">${stuck.length} thing${stuck.length === 1 ? ' is' : 's are'} stuck: one click each</a>` : !s.enabled && s.canStart ? 'Press Start when you want it running.' : 'Nothing. It runs by itself.';
+  W('w-epochline').innerHTML = ep ? `${E(ep.target)}: ${ep.steps.length ? ep.steps.filter(x => x.state === 'landed').length + ' of ' + ep.steps.length + ' steps, ' : ''}${ep.used.turns} of ${ep.turnBudget} turns used` : 'None open. <a href="#" id="w-openepoch2" style="color:#f5a524">Start one</a> to get a before and after.';
+}
+
 // ---- the panels, from the page's own four-second read of /swarm ------------------------------------------------
 let lastD = null, okLater = false, seeded = false;
 window.onSwarm = d => {
@@ -197,6 +243,7 @@ window.onSwarm = d => {
     if (shown) for (const t of shown.tools || []) { const g = toolTarget({name: t.name, path: t.path, to: t.element, who: shown.agent}); if (g) link(g[1] === 'in' ? g[0] : 'a-' + shown.agent, g[1] === 'in' ? 'a-' + shown.agent : g[0], g[1] === 'in' ? 'g' : 'a', true); }
     if (shown) say(`Last turn: ${shown.agent}, ${since(T(shown.startedAt))}, ${shown.status}`, '', T(shown.startedAt));
   }
+  renderNow();
   redraw();
 };
 function epochHtml(ep) {
@@ -223,7 +270,7 @@ W('b-ask').onclick = () => window.openDrawer(true);
 W('drawer-x').onclick = () => { W('drawer').hidden = true; };
 W('b-ok').onclick = () => { okLater = false; W('okwrap').hidden = false; };
 W('ok-hide').onclick = () => { okLater = true; W('okwrap').hidden = true; };
-document.addEventListener('click', e => { if (e.target.id === 'w-openok') { e.preventDefault(); W('b-ok').onclick(); } if (e.target.id === 'w-openstuck') { e.preventDefault(); window.openDrawer(); } if (e.target.id === 'w-openepoch') { e.preventDefault(); window.startEpoch(); } });
+document.addEventListener('click', e => { if (e.target.id === 'w-openok') { e.preventDefault(); W('b-ok').onclick(); } if (e.target.id === 'w-openstuck') { e.preventDefault(); window.openDrawer(); } if (e.target.id === 'w-openepoch' || e.target.id === 'w-openepoch2') { e.preventDefault(); window.startEpoch(); } if (e.target.id === 'w-openok2') { e.preventDefault(); W('b-ok').onclick(); } if (e.target.id === 'w-openstuck2') { e.preventDefault(); window.openDrawer(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { W('drawer').hidden = true; if (!W('okwrap').hidden) W('ok-hide').onclick(); } });
 
 // ---- the connection, and replay ---------------------------------------------------------------------------------

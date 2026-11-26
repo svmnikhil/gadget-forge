@@ -31,6 +31,16 @@ body.war{background:#0a0a0a;margin:0;min-height:100vh}
 .wbar .pill{border:1px solid var(--l);padding:3px 8px;color:var(--d)}.wbar .pill.alive{border-color:var(--g);color:var(--g)}
 .wb{border-radius:0;white-space:nowrap;flex:none;margin:0;min-width:max-content;box-sizing:border-box;font:inherit;letter-spacing:.1em;text-transform:uppercase;background:var(--w);color:var(--k);border:0;padding:7px 12px;cursor:pointer}.wb.go{background:var(--g)}.wb.red{background:var(--r);color:#fff}.wb.dim{background:#55554f;color:var(--w)}.wb:disabled{opacity:.5;cursor:default}
 #war{padding:18px 22px 20px;position:relative}
+#w-nowbar{max-width:1380px;margin:0 auto 16px;border:1px solid var(--l);padding:16px 18px;text-transform:none;letter-spacing:0;font-family:'Instrument Sans',system-ui,sans-serif}
+#w-nowbar .say{font:600 22px/1.25 'Bricolage Grotesque','Instrument Sans',sans-serif;color:var(--w);margin-bottom:14px}#w-nowbar .say small{display:block;font:400 14px/1.4 'Instrument Sans',sans-serif;color:var(--d);margin-top:4px}
+#w-nowbar .rail{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#w-nowbar .st{border:1px solid var(--l);padding:8px 10px;color:var(--d);font-size:13px;position:relative;min-width:0}#w-nowbar .st b{display:block;font-weight:600;font-size:14px;color:var(--d)}#w-nowbar .st span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#w-nowbar .st.done{border-color:#1f6b3d}#w-nowbar .st.done b{color:var(--g)}#w-nowbar .st.done b::before{content:"✓ "}
+#w-nowbar .st.now{border-color:var(--w);background:#1a1a18;color:var(--w)}#w-nowbar .st.now b{color:var(--w)}#w-nowbar .st.now b::before{content:"● ";color:var(--a)}
+#w-nowbar .st.bad{border-color:var(--r)}#w-nowbar .st.bad b{color:var(--r)}#w-nowbar .st.skip{opacity:.4}
+#w-nowbar .next{display:grid;grid-template-columns:1.4fr 1fr 1.2fr;gap:6px 18px;margin-top:12px;font-size:14px;color:var(--w)}#w-nowbar .next b{color:var(--d);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin-right:6px}#w-nowbar .next a{color:var(--r)}
+#war .maphead{max-width:1380px;margin:0 auto 8px;color:var(--d);font-size:11px}
+@media(max-width:900px){#w-nowbar .rail,#w-nowbar .next{grid-template-columns:1fr}}
 #war .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1.6fr);gap:0 clamp(44px,7vw,110px);max-width:1380px;margin:0 auto;position:relative;align-items:start}
 #war .col{display:grid;gap:14px}
 #war .pan{border:1px solid var(--l);padding:14px;position:relative;z-index:2;background:var(--k)}#war .you{border-color:var(--r)}#war .hive{border:1px dotted var(--d)}
@@ -63,6 +73,10 @@ body.war{background:#0a0a0a;margin:0;min-height:100vh}
 <button class="wb" id="switch"></button><button class="wb red" id="b-ok" hidden></button><button class="wb" id="b-ask">Ask for something</button><button class="wb dim" id="b-all">Everything</button><button class="wb dim" id="b-replay">Replay</button><a href="/">Back to ideas</a></header>
 <section id="war" aria-label="Live map of the swarm">
 <div id="replaybar" hidden><span id="replaytext"></span><button class="wb" id="replaystop">Stop</button></div>
+<div id="w-nowbar"><div class="say" id="w-say">Loading.</div>
+<div class="rail" id="w-rail"></div>
+<div class="next"><span><b>Next</b> <span id="w-next"></span></span><span><b>You</b> <span id="w-youdo"></span></span><span><b>Epoch</b> <span id="w-epochline"></span></span></div></div>
+<div class="maphead">The map: who is touching what, as it happens</div>
 <div class="grid" id="wgrid"><svg id="wsvg" aria-hidden="true"><g id="wlines"></g><g id="wpings"></g></svg>
 <div class="pan you" id="w-you"><span class="tag">You</span><div class="sub">Directing</div><div class="stat" id="w-youstat"></div><div class="log" id="w-youlog"></div><div class="nowl" id="w-younow"></div></div>
 <div class="col"><div class="pan hive"><span class="tag">The swarm</span><div class="sub" id="w-hivesub"></div><div id="w-agents"></div><div class="stat" id="w-hivestat"></div><div class="nowl" id="w-hivenow"></div></div>
