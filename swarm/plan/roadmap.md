@@ -29,6 +29,12 @@ to 27: `swarm/epoch.py`), the live feed (`swarm/events.py`) and the Swarm page a
 viewer item may add to it only when a step here says so. Row five of the scorecard reads "not measured" until
 step 21 gives a check that opens a page in a browser.
 
+**How work is handed out, from 2026-11-26.** The Conductor writes a short spec (element, files, done when);
+the builder writes its own test and builds in the same turn; code checks the test fails first and judges the rest.
+The Conductor reads the test only on hard items, and writes the rare card for the director. There is no Examiner
+turn. Prefer one item per step below to several small ones, and keep work on the swarm's own files to one item in
+five.
+
 ## 1. Epoch 1: the first concept image
 
 Set 2026-11-25 after a product review of everything changed so far (the review, the spec and the plan are in the

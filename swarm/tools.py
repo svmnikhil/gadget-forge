@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NOTEBOOKS = ROOT / "data" / "swarm" / "notebooks"
 NOTEBOOK_MAX_LINES = 200
 ACCEPTANCE_DIR = "tests/acceptance/"
-KINDS = {"conductor": ("design", "release", "plan", "plain"), "examiner": ("examined", "card"),
+KINDS = {"conductor": ("design", "release", "plan", "plain", "examined", "card"), "examiner": ("examined", "card"),
          "builder": ("approach", "handoff", "release")}
 SIMILAR = 0.6          # share of an approach's words found in a dead one before it counts as the same approach
 MAX_REFUSALS = 3
@@ -156,11 +156,23 @@ def brief(db, agent, item_id, ctx):
         return {"refused": str(e)}
     acc = item["acceptance"]
     out = {"item": item["_id"], "title": item["title"], "request": item.get("request") or item["title"],
-           "status": item["status"], "you_may_submit": [k for k in KINDS[role(agent)] if k not in ("plan", "plain", "card")],
+           "status": item["status"], "you_may_submit": [k for k in KINDS[role(agent)] if k not in ("plan", "plain", "card") and not (k == "examined" and role(agent) == "conductor")],
            "caps": {"turn_minutes": int(queue.HARD_CAP.total_seconds() // 60), "notebook_lines": NOTEBOOK_MAX_LINES}}
     refused = [d["what"] for d in item.get("decisions", []) if d["what"].startswith(("test refused", "design refused"))]
-    if role(agent) == "examiner" and item["status"] in ("awaiting_director", "blocked"):
+    if role(agent) in ("examiner", "conductor") and item["status"] in ("awaiting_director", "blocked"):
         return _card_brief(db, item, out, ctx)
+    if role(agent) == "conductor" and item["status"] == "designed" and item.get("testBy") == "builder":
+        out["you_may_submit"] = ["examined"]
+        out["read_the_builders_test"] = (
+            "This is hard work, and its builder wrote its own test. You did not write it, so read it. Does it fail "
+            "for the right reason without the change, and would it catch the change being done badly? Submit kind "
+            "`examined` with {accept: true or false, reason}. Accept unless the test would pass while `done_when` "
+            "is not true. Do not ask for style changes.")
+        out["done_when"] = acc.get("expected")
+        out["test"] = {"path": acc["test"], "source": acc["source"]}
+        out["what_the_builder_said"] = item.get("handoff") or {}
+        out["files_changed"] = item.get("files", [])
+        return out
     if item.get("kind") == "catchup":
         landed = db.work_items.find({"status": {"$in": ["applied", "observed", "done"]}, "plain": None}).sort("updatedAt", 1)
         out["you_may_submit"] = ["plain"]
@@ -178,6 +190,7 @@ def brief(db, agent, item_id, ctx):
         raw = yaml.safe_load((Path(ctx.get("repo") or ROOT) / "swarm" / "elements.yaml").read_text())["elements"]
         out["elements"] = {n: (spec or {}).get("files", []) for n, spec in raw.items()}
         out["questions"] = _questions(db)
+        out["a_design_is_a_short_spec"] = SPEC_RULE
         out["acceptance_tests_live_under"] = ACCEPTANCE_DIR
         out["earlier_designs_refused"] = refused[-3:]
         out["waits_for"] = item.get("dependsOn", [])
@@ -188,10 +201,13 @@ def brief(db, agent, item_id, ctx):
             out["you_may_submit"] = ["plan"]
             out["this_is_a_planning_turn"] = (
                 "Read swarm/plan/roadmap.md. Hand back, with swarm_submit kind `plan`, {note, requests, questions}: "
-                f"at most {MAX_PLAN} requests, each {{request, after}} in plain words and sized for one element and one "
-                f"turn, in the order they must land; and at most {MAX_QUESTIONS} questions, each {{question, then}}, for "
-                "what only the director can decide. Do not repeat what has landed or is waiting on the director. "
-                "If the roadmap has nothing left that can be done without the director, hand back no requests.")
+                f"at most {MAX_PLAN} requests in the order they must land, and at most {MAX_QUESTIONS} questions, each "
+                "{question, then}, for what only the director can decide. Make each request a ready spec, so no "
+                "second turn is spent designing it: {request, element, files, done_when, complexity, plain, notice, "
+                "roadmap_step, after}. " + SPEC_RULE + " A request you cannot spec yet may be just {request, after}. "
+                "Do not repeat what has landed or is waiting on the director. Product work comes first: at most one "
+                "request in five may change the swarm's own files. If the roadmap has nothing left that can be done "
+                "without the director, hand back no requests.")
             out["waiting_on_the_director"] = [f"{i['_id']}: {i['title']}" for i in others
                                               if i["status"] in ("blocked", "awaiting_director")]
             out["already_queued_behind_something"] = [f"{i['_id']}: {i['title']}" for i in others
@@ -206,6 +222,15 @@ def brief(db, agent, item_id, ctx):
     out.update({"element": item["element"], "files_you_may_change": item["files"], "complexity": item["complexity"],
                 "acceptance": {"test": acc["test"], "environment": acc["environment"], "expected": acc.get("expected"),
                                "source": acc["source"]}})
+    if item.get("testBy") == "builder" and role(agent) == "builder":
+        out["done_when"] = acc.get("expected")
+        out["you_write_the_test"] = (
+            f"No test was written for you. Write your own at {acc['test']} (create the file; it is yours for this "
+            "item): one or two tests that fail before your change and pass after it, and that would catch the change "
+            "being done badly. Test what `done_when` says, not how you built it. Then build. swarm_run reads your test "
+            "as it stands. At the handoff code freezes it and checks it fails without your change; a test that passes "
+            "anyway is refused.")
+        out["earlier_tests_refused"] = refused[-3:]
     if role(agent) == "examiner":
         out["earlier_tests_refused"] = refused[-3:]
         return out
@@ -269,7 +294,53 @@ def _questions(db):
 
 # -- swarm_submit -----------------------------------------------------------------------------------------
 
+SPEC_RULE = ("A spec names one `element`, the `files` it may change (all owned by that element), `done_when` (one or "
+             "two sentences a test could prove), `complexity` (routine, standard, or hard: hard only for gate, safety, "
+             "solver or schema logic), `plain` (one sentence for the director, at most 160 characters), `notice` (user "
+             "or swarm) and `roadmap_step` when it has one. Do not write the test: the builder writes its own and code "
+             "checks that it fails first. Prefer one larger item per roadmap step over several small ones.")
+
+
+def test_path_for(item_id, title):
+    slug = re.sub(r"[^a-z0-9]+", "_", str(title or "").lower()).strip("_")[:40].strip("_") or "item"
+    return f"{ACCEPTANCE_DIR}test_{item_id.lower().replace('-', '_')}_{slug}.py"
+
+
+def _spec(db, item, p, ctx):
+    """A short spec: no test from the Conductor. Returns the reply for swarm_submit."""
+    files, element = list(p.get("files") or []), p.get("element")
+    if element not in elements.ELEMENTS:
+        raise ToolError(f"element must be one of {list(elements.ELEMENTS)}")
+    if not files:
+        raise ToolError("name the files the item may change")
+    emap = _emap(ctx)
+    for f in files:
+        owner = elements.owners(f, emap)
+        if owner != [element]:
+            raise ToolError(f"{f} belongs to {owner or 'no element'}, not {element}. One item, one element: "
+                            "release with needs_split if the work crosses elements, and add a new file to "
+                            "swarm/elements.yaml in a platform item first.")
+    done = str(p.get("done_when") or "").strip()
+    if len(done) < 20:
+        raise ToolError("say when it is done, in a sentence or two a test could prove (`done_when`)")
+    said, problem = director.check_plain_line({"plain": p.get("plain"), "notice": p.get("notice"),
+                                               "roadmap_step": p.get("roadmap_step")})
+    if problem:
+        raise ToolError(f"{problem}. A spec carries `plain` (one sentence, at most 160 characters), `notice` (user or "
+                        "swarm) and, when it comes from the roadmap, `roadmap_step`.")
+    title = (p.get("title") or item["title"])[:120]
+    complexity = p.get("complexity") or "standard"
+    try:
+        queue.spec(db, item["_id"], title, element, files, complexity, done, test_path_for(item["_id"], title),
+                   plain=said["plain"], notice=said["notice"], step=said["step"])
+    except queue.QueueError as e:
+        raise ToolError(str(e))
+    return {"accepted": True, "status": "examined", "next": f"the {element} agent writes its own test and builds"}
+
+
 def _design(db, item, p, ctx):
+    if not (p.get("acceptance") or {}).get("source"):
+        return _spec(db, item, p, ctx)
     files, acc, element = list(p.get("files") or []), dict(p.get("acceptance") or {}), p.get("element")
     test, source = acc.get("test") or "", acc.get("source") or ""
     if element not in elements.ELEMENTS:
@@ -309,6 +380,18 @@ def _examined(db, item, p, ctx):
     reason = (p.get("reason") or "").strip()
     if not reason:
         raise ToolError("say why, in a paragraph")
+    if item.get("testBy") == "builder":            # the Conductor reading a hard item's test, after its checks passed
+        if item["status"] != "designed":
+            raise ToolError(f"there is no test waiting to be read (the item is {item['status']})")
+        if p.get("accept"):
+            queue.transition(db, item["_id"], "checking", who="agent", what=f"test read and accepted: {reason[:300]}",
+                             testRead=True, lease=None)
+            return {"accepted": True, "status": "checking", "next": "code checks it once more and decides"}
+        queue.transition(db, item["_id"], "examined", who="agent", lease=None, testRead=False,
+                         what=f"test refused by the conductor: {reason[:400]}")
+        return {"accepted": True, "status": "examined", "next": "the builder writes a better test"}
+    if role(ctx["agent"]) != "examiner":
+        raise ToolError("the conductor agent may submit `examined` only for a test its builder wrote")
     if not p.get("accept"):
         queue.transition(db, item["_id"], "queued", who="agent", what=f"test refused by the examiner: {reason[:400]}",
                          lease=None)
@@ -354,13 +437,41 @@ def _handoff(db, item, p, ctx):
     if not hand["result"]:
         raise ToolError("say what you built")
     from . import supervisor
+    extra = {}
+    if item.get("testBy") == "builder":
+        item = draft_test(db, item, ctx)
+        seen = checks.acceptance_at(item, item["base"], repo=ctx.get("repo") or ROOT,
+                                    capabilities=ctx.get("capabilities", ("unit",)))
+        if seen["ran"] and seen["passed"]:
+            raise ToolError("your test passes without your change, so it proves nothing. Make it test what "
+                            "`done_when` says, then hand off again")
+        db.work_items.update_one({"_id": item["_id"]}, {"$push": {"evidence": {
+            "kind": "fails_before_build" if seen["ran"] else "not_run_before_build", "ref": seen.get("log"), "at": queue.now()}}})
+        extra = {"testRead": False}
     commit = supervisor.snapshot(ctx["worktree"], f"swarm {item['_id']}: handoff from {ctx['agent']}")
     queue.transition(db, item["_id"], "checking", who="agent", what="handed off; code runs the full checks",
-                     handoff={**hand, "commit": commit, "at": queue.now()}, lease=None)
+                     handoff={**hand, "commit": commit, "at": queue.now()}, lease=None, **extra)
     return {"accepted": True, "status": "checking", "next": "code decides; you are done with this turn"}
 
 
-def _children(db, item, children, questions, lo, hi):
+def draft_test(db, item, ctx):
+    """Read the builder's own test from its worktree and freeze that copy on the item. Called before every check
+    the builder asks for and again at the handoff, so what is judged is what was last read here."""
+    acc = item["acceptance"]
+    path = Path(ctx["worktree"]) / acc["test"]
+    if not path.is_file():
+        raise ToolError(f"write your test at {acc['test']} first")
+    source = path.read_text(errors="replace")
+    if "def test_" not in source or "assert" not in source:
+        raise ToolError("your test must define at least one test with an assertion")
+    if len(source) > 20000:
+        raise ToolError("your test is too long; test what `done_when` says")
+    acc = {**acc, "source": source, "hash": queue.test_hash(source), "examinedBy": "code", "examinedAt": queue.now()}
+    db.work_items.update_one({"_id": item["_id"]}, {"$set": {"acceptance": acc}})
+    return db.work_items.find_one({"_id": item["_id"]})
+
+
+def _children(db, item, children, questions, lo, hi, ctx=None):
     """Make a split's or a plan's children. Each child is a request in plain words. They are built in the order
     given: a child waits for the one before it unless it says otherwise with `after` (a list of positions,
     0 for the first child; an empty list means it waits for nothing)."""
@@ -368,7 +479,7 @@ def _children(db, item, children, questions, lo, hi):
     for c in children or []:
         text = str(c.get("request") if isinstance(c, dict) else c or "").strip()
         if text and text != "None":
-            specs.append((text, c.get("after") if isinstance(c, dict) else None))
+            specs.append((text, c.get("after") if isinstance(c, dict) else None, c if isinstance(c, dict) else {}))
     asks = [q for q in (questions or []) if isinstance(q, dict) and str(q.get("question") or "").strip()
             and str(q.get("then") or "").strip()]
     cards = []
@@ -384,21 +495,28 @@ def _children(db, item, children, questions, lo, hi):
     if not lo <= len(specs) + len(asks) or len(specs) > hi or len(asks) > MAX_QUESTIONS:
         raise ToolError(f"hand back {lo} to {hi} children, each a request in plain words, and at most {MAX_QUESTIONS} "
                         "questions, each {question, then}")
-    for n, (_, after) in enumerate(specs):
+    for n, (_, after, _c) in enumerate(specs):
         if after is not None and not (isinstance(after, list) and all(isinstance(a, int) and 0 <= a < n for a in after)):
             raise ToolError(f"child {n}: `after` lists the positions of earlier children it waits for")
     kids = []
-    for n, (text, after) in enumerate(specs):
+    for n, (text, after, child) in enumerate(specs):
         waits = [kids[a] for a in after] if after is not None else kids[-1:]
-        kids.append(queue.request(db, text, source="split" if item.get("kind") != "plan" else "plan",
-                                  source_ref=item["_id"], epoch=item.get("epoch"), depends_on=waits,
-                                  parent=item["_id"])["_id"])
+        kid = queue.request(db, text, source="split" if item.get("kind") != "plan" else "plan",
+                            source_ref=item["_id"], epoch=item.get("epoch"), depends_on=waits, parent=item["_id"])
+        kids.append(kid["_id"])
+        if child.get("element") and ctx is not None:
+            # A ready spec: no second Conductor turn to design it. One that does not hold up stays a plain request.
+            try:
+                _spec(db, kid, {**child, "title": child.get("title") or text[:120]}, ctx)
+            except ToolError as e:
+                db.work_items.update_one({"_id": kid["_id"]}, {"$push": {"decisions": {
+                    "who": "code", "what": f"design refused: {str(e)[:300]}", "at": queue.now()}}})
     asked = [queue.question(db, q["question"], q["then"], source_ref=item["_id"], parent=item["_id"], card=card)["_id"]
              for q, card in zip(asks, cards)]
     return kids, asked
 
 
-def _release(db, item, p):
+def _release(db, item, p, ctx=None):
     reason, note = p.get("reason"), (p.get("note") or "").strip()
     if reason == "missing_dependency" and p.get("waits_for"):
         # It names what it waits for: it stays in the queue behind those items and is not thrown away.
@@ -421,13 +539,13 @@ def _release(db, item, p):
         raise ToolError("a release needs a note saying what was found")
     if "released" not in queue.TRANSITIONS[item["status"]]:
         raise ToolError(f"an item that is {item['status']} cannot be released")
-    kids, asked = _children(db, item, p.get("children"), p.get("questions"), 2, 4)
+    kids, asked = _children(db, item, p.get("children"), p.get("questions"), 2, 4, ctx)
     queue.transition(db, item["_id"], "released", who="agent", what="released: needs_split", lease=None,
                      release={"reason": "needs_split", "note": note, "children": kids + asked})
     return {"accepted": True, "status": "released", "children": kids, "questions": asked}
 
 
-def _plan(db, item, p):
+def _plan(db, item, p, ctx=None):
     """The Conductor's answer to a planning turn: the next few requests, in order, and what only the director
     can decide. Nothing to hand back is a valid answer; the swarm then waits for the director."""
     note = (p.get("note") or "").strip()
@@ -435,7 +553,7 @@ def _plan(db, item, p):
         raise ToolError("a plan is submitted only on a planning item")
     if not note:
         raise ToolError("say in a note what the plan rests on: what has landed and what the roadmap asks for next")
-    kids, asked = _children(db, item, p.get("requests"), p.get("questions"), 0, MAX_PLAN)
+    kids, asked = _children(db, item, p.get("requests"), p.get("questions"), 0, MAX_PLAN, ctx)
     queue.transition(db, item["_id"], "released", who="agent", what=f"planned {len(kids)} requests, {len(asked)} questions",
                      lease=None, release={"reason": "planned", "note": note, "children": kids + asked})
     return {"accepted": True, "status": "released", "children": kids, "questions": asked}
@@ -494,7 +612,7 @@ def submit(db, item_id, kind, payload, ctx):
         if item.get("kind") == "catchup":
             raise ToolError("this is a catch-up item: submit kind `plain`")
         if kind == "plan":
-            return _plan(db, item, payload)
+            return _plan(db, item, payload, ctx)
         if item.get("kind") == "plan":
             raise ToolError("this is a planning item: submit kind `plan`")
         if kind == "design":
@@ -505,7 +623,7 @@ def submit(db, item_id, kind, payload, ctx):
             return _approach(db, item, payload)
         if kind == "handoff":
             return _handoff(db, item, payload, ctx)
-        return _release(db, item, payload)
+        return _release(db, item, payload, ctx)
     except ToolError as e:
         return {"refused": str(e)}
 
@@ -528,6 +646,8 @@ def run(db, item_id, check, ctx):
             return {"output": "\n".join([first] + [f"ERROR {n}: {r}" for n, r in seen["errors"][:5]])}
         if check not in ("fast", "full"):
             raise ToolError("check must be fast, full or acceptance_on_base")
+        if item.get("testBy") == "builder":
+            item = draft_test(db, item, ctx)
         if role(ctx["agent"]) != "builder" or item["status"] != "building":
             raise ToolError("fast and full run on work in progress, after an accepted approach")
         from . import supervisor

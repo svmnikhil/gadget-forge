@@ -105,7 +105,14 @@ def judge(db, item, repo=None, worktrees=None, caps=None, log_dir=None):
         return db.work_items.find_one({"_id": item_id})
     # Passed, or passed everything that can run here. Code decides who applies it.
     item = db.work_items.find_one({"_id": item_id})
-    verdict = urgency.classify(urgency.facts(repo, item["base"], item["branch"]), item["element"], res,
+    if item.get("testBy") == "builder" and item.get("complexity") == "hard" and not item.get("testRead"):
+        # The builder wrote this test. On hard work someone who did not write it reads it before anything lands.
+        queue.transition(db, item_id, "designed", what="checks passed; the builder's test waits to be read", lease=None)
+        return db.work_items.find_one({"_id": item_id})
+    own_test = item["acceptance"]["test"] if item.get("testBy") == "builder" else None
+    changed = [f for f in urgency.facts(repo, item["base"], item["branch"])
+               if not (f["path"] == own_test and f["status"] == "A")]      # its own new test is not a change to the ruler
+    verdict = urgency.classify(changed, item["element"], res,
                                failures=queue.failures(item), braked=urgency.braked(db))
     db.work_items.update_one({"_id": item_id}, {"$set": {"urgency": verdict["urgency"],
                                                         "urgencyReasons": verdict["reasons"],

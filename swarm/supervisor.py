@@ -119,11 +119,11 @@ def profiles_proven(probe=None):
 def turn_for(item):
     """(agent, working status or None) for the item's next turn, or None when no turn applies."""
     if item["status"] in ("awaiting_director", "blocked"):
-        return "examiner", None            # only ever to write the director's card (queue.needs_card)
+        return "conductor", None           # only ever to write the director's card (queue.needs_card)
     if item["status"] == "queued":
         return "conductor", None
-    if item["status"] == "designed":
-        return "examiner", None
+    if item["status"] == "designed":       # a hard item's test, written by its builder, waits to be read
+        return ("conductor" if item.get("testBy") == "builder" else "examiner"), None
     if item["status"] == "examined":
         return item["element"], "preflight"
     return None

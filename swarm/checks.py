@@ -69,7 +69,8 @@ def scope(item, changed, emap):
         errors.append("the branch changes nothing")
     for _, path in changed:
         if path == acc["test"]:
-            errors.append(f"{path}: the build changed its own acceptance test")
+            if item.get("testBy") != "builder":   # a builder's own test is frozen by code at the handoff; that copy is judged
+                errors.append(f"{path}: the build changed its own acceptance test")
         elif path not in allowed:
             errors.append(f"{path}: not one of the files this item may change")
         elif "evaluation" in elements.owners(path, emap) and item["element"] != "evaluation":

@@ -25,11 +25,11 @@ RELEASE_REASONS = ("acceptance_test_wrong", "missing_dependency", "needs_split",
 # Where an item may go from each status. `blocked` returns only to the status it was blocked from.
 TRANSITIONS = {
     "queued": {"designed", "released", "blocked"},
-    "designed": {"examined", "queued", "released", "blocked"},        # queued: the Examiner refused the test
+    "designed": {"examined", "queued", "released", "blocked", "checking"},   # checking: a builder's test was read and accepted
     "examined": {"preflight", "released", "blocked"},
     "preflight": {"building", "examined", "released", "blocked"},     # examined: the approach was refused
     "building": {"checking", "examined", "released", "blocked"},      # examined: the turn stalled or gave up
-    "checking": {"applied", "awaiting_director", "examined", "released", "blocked"},
+    "checking": {"applied", "awaiting_director", "examined", "released", "blocked", "designed"},   # designed: a hard item's test waits to be read
     "awaiting_director": {"applied", "released", "examined"},   # examined: approved, but it no longer fits what landed
     "applied": {"observed", "reverted"},
     "observed": {"done", "reverted"},
@@ -195,6 +195,28 @@ def transition(db, item_id, to, who="code", what=None, at=None, **fields):
         "decisions": _decision(who, what or f"{item['status']} -> {to}", at)}})
     _tell(db, "moved", who, item, status=to, was=item["status"], commit=(fields.get("applyCommit") or fields.get("revertCommit") or "")[:7] or None, on=fields.get("blockedOn"))
     return _get(db, item_id)
+
+
+def spec(db, item_id, title, element, files, complexity, done_when, test, at=None, plain=None, notice=None, step=None,
+         depends_on=None):
+    """The Conductor's short spec for a queued item: what it is, whose it is, what it may change, and when it is
+    done, in a sentence. No test: the builder writes its own, at `test`, and code freezes it at the handoff
+    (decided 2026-11-26). The item is ready to build at once."""
+    from . import elements
+    item = _get(db, item_id)
+    if item["status"] != "queued":
+        raise QueueError(f"{item_id}: only a queued item can be given a spec (it is {item['status']})")
+    if element not in elements.ELEMENTS or complexity not in COMPLEXITY:
+        raise QueueError(f"bad element or complexity: {element}, {complexity}")
+    if not files or len(str(done_when or "").strip()) < 20:
+        raise QueueError("a spec needs the files it may change and when it is done, in a sentence")
+    acc = {"test": test, "environment": "unit", "expected": str(done_when).strip()[:600], "source": "", "hash": None,
+           "examinedBy": None, "examinedAt": None}
+    transition(db, item_id, "designed", who="agent", what="spec from the conductor", at=at, title=title,
+               element=element, files=sorted(files), acceptance=acc, complexity=complexity, plain=plain, notice=notice,
+               step=step if step is not None else item.get("step"), testBy="builder", testRead=False,
+               dependsOn=list(item.get("dependsOn", []) if depends_on is None else depends_on), lease=None)
+    return transition(db, item_id, "examined", who="code", what="ready to build: the builder writes its own test", at=at)
 
 
 def mark_examined(db, item_id, examiner, at=None):

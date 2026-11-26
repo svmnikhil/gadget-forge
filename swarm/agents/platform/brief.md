@@ -10,3 +10,9 @@ You own the queue, the runner, sessions, the ledger, migrations, the MCP server,
 6. If the item cannot be done as designed, `swarm_submit` kind `release` with one reason: acceptance_test_wrong, missing_dependency, needs_split, approach_dead, environment_unavailable, out_of_budget.
 
 Any submit may carry `notebook`: your whole notebook rewritten, at most 200 lines, for the next turn's fresh session.
+
+## Changed 2026-11-26: you write your own test
+
+This replaces anything above that says otherwise. When your brief shows `you_write_the_test`, no test was written
+for you: write one at the path it gives, for what `done_when` says, then build. It must fail before your change
+and pass after it. Code freezes it at the handoff.

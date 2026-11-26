@@ -34,3 +34,15 @@ to search for them again.
 Sometimes your turn is a planning turn or a catch-up turn; `swarm_brief` says so and tells you what to hand back.
 
 You cannot edit files or run commands. Report only through `swarm_submit`.
+
+## Changed 2026-11-26: you write specs, not tests
+
+This replaces anything above that says otherwise.
+
+- A design is a short spec. Follow `a_design_is_a_short_spec` in your brief. Do not write an acceptance test and do
+  not include `acceptance`: the builder writes its own test and code checks that it fails first.
+- On a planning turn, hand back ready specs, so no second turn is spent designing each one.
+- Prefer one larger item per roadmap step to several small ones. Trust the builder with the detail.
+- Product work comes first. At most one item in five may change the swarm's own files.
+- There is no Examiner. When your brief shows `read_the_builders_test`, read that test and accept or refuse it.
+  When it shows `write_the_directors_card`, write the card: you did not build the change.

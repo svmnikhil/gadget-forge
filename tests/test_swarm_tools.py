@@ -511,3 +511,106 @@ def test_the_page_is_told_a_change_is_approved_and_on_its_way(w):
     apply.approve(w.db, i)
     d = views.overview(w.db)["decisions"][0]
     assert d["approved"] is True and d["cameBack"] is None
+
+
+# -- 2026-11-26: the Conductor writes a spec, the builder writes its own test, no Examiner turn ------------------
+
+SPEC = {"title": "triple", "element": "platform", "complexity": "standard", "files": ["pkg/triple.py"],
+        "done_when": "pkg.triple.triple(3) returns 9 and triple(0) returns 0.",
+        "plain": "Numbers can now be tripled as well as doubled.", "notice": "swarm"}
+
+
+def specced(w, **over):
+    it = queue.request(w.db, "add a triple function")
+    out = tools.submit(w.db, it["_id"], "design", {**SPEC, **over}, w.turn("conductor", it["_id"]))
+    assert out.get("status") == "examined", out
+    return it["_id"]
+
+
+def building(w, i):
+    c = w.turn("platform", i, "preflight")
+    assert tools.submit(w.db, i, "approach", {"approach": "add pkg/triple.py with a pure function returning three times its input"}, c)["accepted"]
+    return c
+
+
+def write(w, i, path, text):
+    f = w.wts / i / path
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(text)
+
+
+def test_a_spec_is_ready_to_build_with_no_test_and_no_examiner_turn(w):
+    i = specced(w)
+    it = w.item(i)
+    assert it["status"] == "examined" and it["testBy"] == "builder" and it["acceptance"]["source"] == ""
+    assert it["acceptance"]["test"].startswith("tests/acceptance/test_w_") and it["acceptance"]["expected"].startswith("pkg.triple")
+    assert supervisor.turn_for(it) == ("platform", "preflight")
+    b = tools.brief(w.db, "platform", i, building(w, i))
+    assert "you_write_the_test" in b and b["done_when"] == SPEC["done_when"]
+    bad = queue.request(w.db, "x")
+    out = tools.submit(w.db, bad["_id"], "design", {**SPEC, "done_when": "works"}, w.turn("conductor", bad["_id"]))
+    assert "done" in out["refused"]
+
+
+def test_the_builder_writes_its_test_and_code_refuses_one_that_proves_nothing(w):
+    i = specced(w)
+    c = building(w, i)
+    path = w.item(i)["acceptance"]["test"]
+    write(w, i, "pkg/triple.py", GOOD)
+    assert "write your test" in tools.submit(w.db, i, "handoff", {"result": "added it"}, c)["refused"]
+    write(w, i, path, EMPTY)
+    out = tools.submit(w.db, i, "handoff", {"result": "added it"}, c)
+    assert "proves nothing" in out["refused"] and w.item(i)["status"] == "building"
+    write(w, i, path, ACC)
+    assert tools.submit(w.db, i, "handoff", {"result": "added it"}, c)["status"] == "checking"
+    it = w.item(i)
+    assert it["acceptance"]["source"] == ACC and queue.acceptance_intact(it) and it["acceptance"]["examinedBy"] == "code"
+    assert any(e["kind"] == "fails_before_build" for e in it["evidence"])
+    done = w.judge(i)
+    assert done["status"] == "done" and done["urgency"] == "low", (done["status"], done.get("urgencyReasons"), done.get("lastCheck"))
+    assert (w.repo / "pkg/triple.py").read_text() == GOOD and (w.repo / path).read_text() == ACC
+
+
+def test_a_hard_items_test_is_read_by_the_conductor_before_it_lands(w):
+    i = specced(w, complexity="hard")
+    c = building(w, i)
+    write(w, i, "pkg/triple.py", GOOD)
+    write(w, i, w.item(i)["acceptance"]["test"], ACC)
+    assert tools.submit(w.db, i, "handoff", {"result": "added it"}, c)["status"] == "checking"
+    waiting = w.judge(i)
+    assert waiting["status"] == "designed" and not (w.repo / "pkg/triple.py").exists(), "nothing lands before the read"
+    assert supervisor.turn_for(waiting) == ("conductor", None)
+    c2 = w.turn("conductor", i)
+    b = tools.brief(w.db, "conductor", i, c2)
+    assert b["you_may_submit"] == ["examined"] and b["test"]["source"] == ACC and "read_the_builders_test" in b
+    assert tools.submit(w.db, i, "examined", {"accept": True, "reason": "it checks the real behaviour"}, c2)["status"] == "checking"
+    assert w.judge(i)["status"] == "done"
+
+    j = specced(w, complexity="hard", files=["pkg/quad.py"], title="quad")
+    c = building(w, j)
+    write(w, j, "pkg/quad.py", "def quad(x):\n    return x * 4\n")
+    write(w, j, w.item(j)["acceptance"]["test"], "from pkg.quad import quad\n\n\ndef test_quad():\n    assert quad(1) == 4\n")
+    tools.submit(w.db, j, "handoff", {"result": "added it"}, c)
+    w.judge(j)
+    out = tools.submit(w.db, j, "examined", {"accept": False, "reason": "one case is not enough"}, w.turn("conductor", j))
+    assert out["status"] == "examined" and supervisor.turn_for(w.item(j)) == ("platform", "preflight")
+    assert any("one case" in r for r in tools.brief(w.db, "platform", j, w.turn("platform", j, "preflight"))["earlier_tests_refused"])
+
+
+def test_a_planning_turn_hands_back_ready_specs(w):
+    plan = queue.plan_item(w.db)
+    c = w.turn("conductor", plan["_id"])
+    assert "ready spec" in tools.brief(w.db, "conductor", plan["_id"], c)["this_is_a_planning_turn"]
+    out = tools.submit(w.db, plan["_id"], "plan", {"note": "next", "requests": [
+        {"request": "add a triple function", **SPEC}, {"request": "something not yet clear"}]}, c)
+    assert out.get("accepted"), out
+    kids = sorted(w.db.work_items.find({"parent": plan["_id"]}), key=lambda i: i["createdAt"])
+    assert [k["status"] for k in kids] == ["examined", "queued"] and kids[0]["testBy"] == "builder"
+    assert kids[0]["element"] == "platform" and kids[1]["dependsOn"] == [kids[0]["_id"]]
+
+
+def test_the_conductor_writes_the_directors_card_and_no_turn_goes_to_the_examiner(w):
+    assert supervisor.turn_for({"status": "awaiting_director"}) == ("conductor", None)
+    assert supervisor.turn_for({"status": "blocked"}) == ("conductor", None)
+    assert supervisor.turn_for({"status": "designed", "testBy": "builder"}) == ("conductor", None)
+    assert supervisor.turn_for({"status": "designed"}) == ("examiner", None), "an old item with a conductor-written test still gets its read"

@@ -69,7 +69,7 @@ def test_the_examiner_writes_the_card_and_code_writes_the_facts_beside_it(db):
               lastCheck={"verdict": "pass", "summary": "PASS 205 tests in 5 stages", "unavailable": []},
               evidence=[{"kind": "fails_before_build"}], handoff={"result": "GET/PUT/DELETE /secrets/hf-token ..."})
     assert [i["_id"] for i in queue.needs_card(db)] == [item["_id"]]
-    assert supervisor.turn_for(item) == ("examiner", None)
+    assert supervisor.turn_for(item) == ("conductor", None)   # since 2026-11-26 the Conductor writes cards; the Examiner still may
     queue.take(db, item["_id"], "T1")
     c = ctx("examiner", item["_id"])
     seen = tools.brief(db, "examiner", item["_id"], c)
