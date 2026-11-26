@@ -310,6 +310,24 @@ def swarm_overview():
     return _j(swarm_views.overview(db(), supervisor().status(db())))
 
 
+@app.get("/swarm/events")
+def swarm_events(request: Request, after: str | None = None):
+    """One open connection: each interaction as it is recorded, and the database's activity between beats."""
+    from swarm import events as swarm_events_mod
+    last = after or request.headers.get("last-event-id")
+    return StreamingResponse(swarm_events_mod.stream(db(), last), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@app.get("/swarm/events/history")
+def swarm_events_history(turn: str | None = None, hours: float = 24):
+    """Stored interactions, for replay: one turn's, or the last so many hours (seven days are kept)."""
+    from datetime import timedelta
+    from swarm import events as swarm_events_mod, queue as swarm_queue
+    since = swarm_queue.now() - timedelta(hours=max(0.1, min(float(hours), 24 * 7)))
+    return _j({"events": swarm_events_mod.history(db(), since=None if turn else since, turn=turn)})
+
+
 @app.get("/swarm/items/{item_id}")
 def swarm_item(item_id: str):
     from swarm import views as swarm_views
@@ -342,8 +360,10 @@ def swarm_request(body: SwarmNote):
 
 @app.post("/swarm/items/{item_id}/approve")
 def swarm_approve(item_id: str):
-    from swarm import apply as swarm_apply
-    return _j(_swarm(swarm_apply.approve, db(), item_id))
+    from swarm import apply as swarm_apply, events as swarm_events_mod
+    out = _swarm(swarm_apply.approve, db(), item_id)
+    swarm_events_mod.emit(db(), "decided", "you", to=(out or {}).get("element"), item=item_id, what="approved")
+    return _j(out)
 
 
 @app.post("/swarm/items/{item_id}/reject")

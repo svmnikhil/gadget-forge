@@ -268,7 +268,7 @@ def test_the_migration_changes_nothing_the_agents_made_and_the_page_reads_their_
                 assert set(new) - set(old) == added and new["plain"] is None and new["madeBefore"] == "director-page"
             else:
                 assert new == old
-    assert migrations.SCHEMA_VERSION == 8 and migrations.MIGRATIONS[-1][2] is migrations._v8_director_page
+    assert migrations.SCHEMA_VERSION >= 8 and migrations._v8_director_page in [m[2] for m in migrations.MIGRATIONS]
     o = views.overview(db)                                # the new page reads the old work without a single new field
     assert len(o["decisions"]) == 2 and all(d["card"] is None and d["cardPending"] for d in o["decisions"])
     assert o["brief"]["counts"]["landed"] == 1 and o["brief"]["behindTheScenes"][0]["isPlain"] is False

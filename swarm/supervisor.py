@@ -32,7 +32,7 @@ import yaml
 
 from forge import runner as forge_runner
 
-from . import queue
+from . import events, queue
 from .gate import GATE
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -312,6 +312,7 @@ class Supervisor:
             if not forge_runner.claude_bin():
                 raise SwarmError("Claude Code is not installed on this computer")
         db.settings.update_one({"_id": "swarm"}, {"$set": {"enabled": bool(on), "pausedWhy": None}}, upsert=True)
+        events.emit(db, "switched", "you", to="supervisor", on=bool(on))
 
     def status(self, db):
         ok, why = self.can_start()
@@ -394,6 +395,7 @@ class Supervisor:
 
     def _pause(self, db, why):
         db.settings.update_one({"_id": "swarm"}, {"$set": {"enabled": False, "pausedWhy": why[:300]}}, upsert=True)
+        events.emit(db, "paused", "supervisor", to="you", why=why[:160])
 
     def max_turns_per_day(self, db):
         return int((db.settings.find_one({"_id": "swarm"}) or {}).get("maxTurnsPerDay") or MAX_TURNS_PER_DAY)
@@ -417,6 +419,8 @@ class Supervisor:
         turn = {"_id": turn_id, "item": item["_id"], "agent": agent, "model": model, "status": "running",
                 "startedAt": started, "tools": [], "log": str(TURNS / turn_id)}
         db.swarm_turns.insert_one(turn)
+        events.emit(db, "turn_started", "supervisor", to=agent, item=item["_id"], turn=turn_id, model=model,
+                    element=item.get("element"))
         self.current = {"turn": turn_id, "item": item["_id"], "agent": agent, "model": model, "startedAt": started}
         try:
             if PROFILES[agent]["writes"]:
@@ -515,9 +519,11 @@ class Supervisor:
             if ev.get("type") == "assistant":
                 for block in (ev.get("message") or {}).get("content", []):
                     if block.get("type") == "tool_use":
-                        db.swarm_turns.update_one({"_id": turn_id}, {"$push": {"tools": {
-                            "name": block.get("name", "").replace(f"mcp__{SERVER}__", ""), "at": queue.now(),
-                            **touched(block.get("input"), cwd)}}})
+                        tool = {"name": block.get("name", "").replace(f"mcp__{SERVER}__", ""), "at": queue.now(),
+                                **touched(block.get("input"), cwd)}
+                        db.swarm_turns.update_one({"_id": turn_id}, {"$push": {"tools": tool}})
+                        events.emit(db, "tool", self.current.get("agent"), to=tool.get("element"), item=item_id,
+                                    turn=turn_id, name=tool["name"], path=tool.get("path"))
             if ev.get("type") == "result":
                 result = ev
         err = proc.stderr.read().splitlines()[-8:]
@@ -533,6 +539,8 @@ class Supervisor:
                         "costEstimateUsd": result.get("total_cost_usd"), "usage": result.get("usage")})
         db.swarm_turns.update_one({"_id": turn_id}, {"$set": upd})
         out = db.swarm_turns.find_one({"_id": turn_id})
+        events.emit(db, "turn_ended", out.get("agent"), to="supervisor", item=item["_id"], turn=turn_id, status=status,
+                    cost=round(float(upd.get("costEstimateUsd") or 0), 2))
         (TURNS / turn_id).mkdir(parents=True, exist_ok=True)
         (TURNS / turn_id / "result.json").write_text(json.dumps(out, indent=1, default=str))
         return out

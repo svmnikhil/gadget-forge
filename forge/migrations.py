@@ -152,6 +152,15 @@ def _v8_director_page(db):
     db.work_items.create_index([("updatedAt", ASCENDING)], name="updated")
 
 
+def _v9_swarm_events(db):
+    """The live feed behind the Swarm page (swarm/events.py): one small record per interaction, deleted by the
+    database itself after seven days. Adds a collection and two indexes; touches no old data."""
+    if "swarm_events" not in db.list_collection_names():
+        db.create_collection("swarm_events")
+    db.swarm_events.create_index([("at", ASCENDING)], name="expire", expireAfterSeconds=7 * 24 * 3600)
+    db.swarm_events.create_index([("turn", ASCENDING)], name="turn")
+
+
 MIGRATIONS = [
     (1, "collections, validators and indexes", _v1_collections_validators_indexes),
     (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),
@@ -161,6 +170,7 @@ MIGRATIONS = [
     (6, "agent swarm: turn log", _v6_swarm_turns),
     (7, "agent swarm: requests have no files yet", _v7_requests),
     (8, "director page: plain lines and cards on work items (adds fields, rewrites nothing)", _v8_director_page),
+    (9, "agent swarm: live feed of interactions, kept seven days", _v9_swarm_events),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

@@ -124,6 +124,7 @@ def create(db, title, element, files, acceptance, complexity="standard", source=
             "plain": None, "notice": None, "step": None, "card": None,
             "decisions": [_decision("code", "created", at)], "createdAt": at, "updatedAt": at}
     db.work_items.insert_one(item)
+    _tell(db, "asked", item.get("source") or "code", item, status=item["status"], question=item.get("kind") == "question" or None)
     return item
 
 
@@ -150,6 +151,7 @@ def request(db, text, source="director", source_ref=None, epoch=None, at=None, d
             "decisions": [_decision(source if source == "director" else "code", "requested", at)],
             "createdAt": at, "updatedAt": at}
     db.work_items.insert_one(item)
+    _tell(db, "asked", item.get("source") or "code", item, status=item["status"], question=item.get("kind") == "question" or None)
     return item
 
 
@@ -174,6 +176,12 @@ def design(db, item_id, title, element, files, acceptance, complexity, depends_o
                       dependsOn=list(item.get("dependsOn", []) if depends_on is None else depends_on), lease=None)
 
 
+def _tell(db, kind, who, item, **facts):
+    """One line for the live feed (swarm/events.py). Ids, statuses and element names only."""
+    from . import events
+    events.emit(db, kind, who, to=item.get("element"), item=item.get("_id"), **facts)
+
+
 def transition(db, item_id, to, who="code", what=None, at=None, **fields):
     """The only way an item's status changes. Refuses anything TRANSITIONS does not allow."""
     item = _get(db, item_id)
@@ -185,6 +193,7 @@ def transition(db, item_id, to, who="code", what=None, at=None, **fields):
     upd = {"status": to, "updatedAt": at, **fields}
     db.work_items.update_one({"_id": item_id}, {"$set": upd, "$push": {
         "decisions": _decision(who, what or f"{item['status']} -> {to}", at)}})
+    _tell(db, "moved", who, item, status=to, was=item["status"], commit=(fields.get("applyCommit") or fields.get("revertCommit") or "")[:7] or None, on=fields.get("blockedOn"))
     return _get(db, item_id)
 
 
@@ -233,6 +242,7 @@ def unblock(db, item_id, who, note, at=None):
                     "kind": None, "answeredAt": at})
     db.work_items.update_one({"_id": item_id}, {"$set": upd,
                                                "$push": {"decisions": _decision(who, f"unblocked: {note}", at)}})
+    _tell(db, "moved", who, item, status=back, was="blocked")
     return _get(db, item_id)
 
 

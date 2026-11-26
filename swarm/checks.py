@@ -154,8 +154,24 @@ def fast_sample(tree, suite, log, timeout, seed=FAST_SEED, k=FAST_SAMPLE):
     return sorted(random.Random(seed).sample(ids, min(k, len(ids))))
 
 
+class _Stages(dict):
+    """The cascade's stages; tells `on_stage` as each one gets its numbers, so the Swarm page can show it live."""
+
+    def __init__(self, on_stage=None):
+        super().__init__()
+        self.on_stage = on_stage
+
+    def __setitem__(self, name, info):
+        super().__setitem__(name, info)
+        if self.on_stage:
+            try:
+                self.on_stage(name, info)
+            except Exception:
+                pass
+
+
 def run(item, repo=None, base=None, branch=None, fast=False, capabilities=("unit",), suite=("tests",),
-        log_dir=None, timeout=900):
+        log_dir=None, timeout=900, on_stage=None):
     """Run the cascade for one item. Returns
     {verdict, stage, stages: {name: {...}}, errors: [(name, reason)], unavailable: [..], scorecard, log}."""
     repo = Path(repo or ROOT)
@@ -164,7 +180,7 @@ def run(item, repo=None, base=None, branch=None, fast=False, capabilities=("unit
     log_dir.mkdir(parents=True, exist_ok=True)
     log = log_dir / f"{item['_id']}-{time.strftime('%Y%m%d-%H%M%S')}-{random.randrange(16**4):04x}.log"
     log.write_text(f"item {item['_id']} base {base} branch {branch} fast={fast}\n")
-    res = {"verdict": "pass", "stage": None, "stages": {}, "errors": [], "unavailable": [],
+    res = {"verdict": "pass", "stage": None, "stages": _Stages(on_stage), "errors": [], "unavailable": [],
            "scorecard": "not yet measured", "fast": fast, "log": str(log)}
     tree = None
 

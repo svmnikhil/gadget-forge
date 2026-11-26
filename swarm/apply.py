@@ -34,6 +34,24 @@ def _first_lines(res, n=4):
     return " | ".join(checks.render(res).splitlines()[:n])[:600]
 
 
+def watching(db, item):
+    """Tell the live feed as each check stage gets its numbers. Counts only."""
+    from . import events
+    events.emit(db, "check_started", "checks", to=item.get("element"), item=item["_id"])
+
+    def on_stage(name, info):
+        events.emit(db, "check", "checks", to=item.get("element"), item=item["_id"], stage=name,
+                    tests=info.get("tests"), failed=info.get("failed"), files=info.get("files"),
+                    unavailable=info.get("unavailable"))
+    return on_stage
+
+
+def watched(db, item, res):
+    from . import events
+    events.emit(db, "verdict", "checks", to=item.get("element"), item=item["_id"], verdict=res["verdict"],
+                stage=res.get("stage"))
+
+
 def bring_up_to_date(item, repo, worktrees=None):
     """If the target moved since the item branched, merge the target into the item's branch so the checks judge
     what would really land. Returns (base commit to check against, None) or (None, why it could not be done)."""
@@ -67,7 +85,8 @@ def judge(db, item, repo=None, worktrees=None, caps=None, log_dir=None):
         db.work_items.update_one({"_id": item_id}, {"$set": {"base": base}})
         item = db.work_items.find_one({"_id": item_id})
     res = checks.run(item, repo=repo, base=item["base"], branch=item["branch"],
-                     capabilities=caps or capabilities(), log_dir=log_dir)
+                     capabilities=caps or capabilities(), log_dir=log_dir, on_stage=watching(db, item))
+    watched(db, item, res)
     summary = _first_lines(res)
     queue.record_attempt(db, item_id, item.get("approach"), item.get("model"), res["verdict"], log_ref=res["log"],
                          unavailable=res["unavailable"])
@@ -232,7 +251,8 @@ def finish_approved(db, item, repo=None, worktrees=None, caps=None, log_dir=None
         db.work_items.update_one({"_id": item_id}, {"$set": {"base": base}})
         item = db.work_items.find_one({"_id": item_id})
         res = checks.run(item, repo=repo, base=base, branch=item["branch"], capabilities=caps or capabilities(),
-                         log_dir=log_dir)
+                         log_dir=log_dir, on_stage=watching(db, item))
+        watched(db, item, res)
         summary = _first_lines(res)
         ok = res["verdict"] == "pass" or (res["verdict"] == "fault" and res["unavailable"])
         db.work_items.update_one({"_id": item_id}, {"$set": {"lastCheck": {
