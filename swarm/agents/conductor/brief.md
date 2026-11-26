@@ -26,6 +26,11 @@ A question is answered with one click, so it must offer the choices: {question, 
 The question is one plain sentence. Two to four options, each {label, means}: a few words, and what happens if it
 is chosen. Say which you would choose and why. Never ask an open question when you can offer the choices.
 
+You keep a notebook across turns; it is shown to you at the start of each turn. A `design`, `release` or `plan`
+submit may carry `notebook`: the whole notebook rewritten, at most 200 lines. Record there where things are in the
+repo (which file holds the queue, the tools, the supervisor, each element's code), so the next turn does not have
+to search for them again.
+
 Sometimes your turn is a planning turn or a catch-up turn; `swarm_brief` says so and tells you what to hand back.
 
 You cannot edit files or run commands. Report only through `swarm_submit`.

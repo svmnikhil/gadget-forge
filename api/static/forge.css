@@ -101,13 +101,6 @@ details.gate>summary{list-style:none;display:flex;align-items:center;gap:9px;pad
 .askhint{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:16px 18px;font-size:15.5px;line-height:1.5;max-width:720px}
 .askhint b{font-family:var(--display)}.askhint q,.composer.hint q{font-family:var(--mono);font-size:.92em;background:var(--sunk);border-radius:6px;padding:1px 6px;quotes:none}
 .composer.hint{display:block;font-size:13.5px;color:var(--pencil);padding:12px 14px;line-height:1.5}
-.pane.cov{display:grid;grid-template-columns:1fr minmax(260px,340px);overflow:hidden}
-#cov3d{position:relative;min-width:0}#cov3d canvas{display:block}
-#covinfo{overflow:auto;padding:70px 18px 24px;border-left:1px solid var(--rule);background:var(--surface);font-size:13.5px}
-#covinfo h3{font-size:16px}#covinfo ul{margin:10px 0;padding-left:18px}#covinfo li{margin:3px 0}
-#covinfo .acts{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
-#covinfo .printnotes{font:11.5px/1.5 var(--mono);color:var(--pencil);white-space:pre-wrap;border-top:1px solid var(--rule);padding-top:10px;margin-top:6px}
-@media(max-width:860px){.pane.cov{grid-template-columns:1fr}#covinfo{border-left:0;border-top:1px solid var(--rule)}}
 .shrev{margin:6px 0 10px 26px;border:1px dashed var(--rule);border-radius:10px;font-size:13px;background:var(--surface)}
 .shrev>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:8px 12px}
 .shrev>summary::-webkit-details-marker{display:none}
