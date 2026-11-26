@@ -194,6 +194,13 @@ def default_specs(clearance):
     return specs
 
 
+def _plugs_into_breadboard(board):
+    """The board's `seat` decides; an entry without one falls back to the old mount string."""
+    if "seat" in board:
+        return board["seat"] == "breadboard"
+    return board.get("mount") == "breadboard"
+
+
 def suggest(board_id, breadboard_id):
     """Onboarding: the pieces to print for what the user owns."""
     parts = bench_parts()
@@ -201,7 +208,7 @@ def suggest(board_id, breadboard_id):
     out, notes = [], []
     if breadboard_id in parts:
         out.append(f"tray-{breadboard_id}")
-    if board and board.get("mount") == "breadboard":
+    if board and _plugs_into_breadboard(board):
         notes.append(f"The {board['name']} has its pins underneath, so it plugs into the breadboard; it needs no tray piece of its own.")
     elif board:
         out.append(f"tray-{board_id}")
