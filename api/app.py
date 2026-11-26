@@ -612,6 +612,7 @@ def vendors_save(body: VendorList):
 
 
 # ---- the live Space test: scripts/m2a_space_test.py run in the background, one run at a time ---------
+import datetime  # noqa: E402
 import importlib.util  # noqa: E402
 import threading  # noqa: E402
 
@@ -653,6 +654,13 @@ def _space_test_run():
         done = {"state": "finished", "error": None, "rows": rows}
     except BaseException as e:      # SystemExit too: the script exits when it has no token
         done = {"state": "failed", "error": type(e).__name__, "rows": []}
+    try:                            # the record a restarted viewer reads; looked up now, folder made if missing
+        out = Path(SPACE_TEST_OUT)
+        out.mkdir(parents=True, exist_ok=True)
+        at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        (out / "last_run.json").write_text(json.dumps({"state": done["state"], "error": done["error"], "at": at}))
+    except Exception:
+        pass
     with _space_test_lock:
         _space_test.update(done)
 
@@ -679,6 +687,25 @@ def _space_test_spaces(rows):
     return spaces
 
 
+def _space_test_last_run():
+    """The last run's record on disk, for a viewer that has had no run of its own. Unreadable is never_run."""
+    never = {"state": "never_run", "error": None, "rows": []}
+    out = Path(SPACE_TEST_OUT)
+    try:
+        last = json.loads((out / "last_run.json").read_text())
+        if not isinstance(last, dict):
+            return never
+        if last.get("state") == "failed" and isinstance(last.get("error"), str):
+            return {"state": "failed", "error": last["error"], "rows": []}
+        if last.get("state") == "finished":
+            rows = json.loads((out / "results.json").read_text())["rows"]
+            if isinstance(rows, list) and all(isinstance(r, dict) for r in rows):
+                return {"state": "finished", "error": None, "rows": rows}
+    except Exception:
+        pass
+    return never
+
+
 @app.post("/space-test/run")
 def space_test_run():
     if not _space_test_token():
@@ -695,6 +722,8 @@ def space_test_run():
 def space_test_state():
     with _space_test_lock:
         now = dict(_space_test)
+    if now["state"] == "never_run":
+        now = _space_test_last_run()
     return {"state": now["state"], "error": now["error"], "rows": now["rows"],
             "spaces": _space_test_spaces(now["rows"])}
 
