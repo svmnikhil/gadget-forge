@@ -34,30 +34,39 @@ def _number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
 
 
+def _checked_one(n, part):
+    """One part as {partId, d, l, zone, mount, access} (and ref, when it has one), or LayoutRefused naming it."""
+    pid = part.get("partId") if isinstance(part, dict) else None
+    ref = part.get("ref") if isinstance(part, dict) else None
+    if not isinstance(pid, str) or not pid.strip():
+        raise LayoutRefused(f"{ref or f'part {n}'} has no partId")
+    name = f"{ref} ({pid})" if ref else pid
+    dims = part.get("dims")
+    if not isinstance(dims, dict) or not dims:
+        raise LayoutRefused(f"{name}: no dims in its catalogue entry; a size is not guessed")
+    for key in ("d", "l"):
+        if not _number(dims.get(key)):
+            raise LayoutRefused(f"{name}: dims has no usable {key} (d and l are needed, in mm, above zero); "
+                                "a size is not guessed")
+    for field in ("mount", "access"):
+        value = part.get(field)
+        if not isinstance(value, (list, tuple)) or not value or not all(isinstance(v, str) and v for v in value):
+            raise LayoutRefused(f"{name}: no {field} in its catalogue entry; it is not guessed")
+    out = {"partId": pid, "d": float(dims["d"]), "l": float(dims["l"]), "zone": dims.get("zone"),
+           "mount": list(part["mount"]), "access": list(part["access"])}
+    if ref:
+        out = {"ref": ref, **out}
+    return out
+
+
 def _checked(parts):
-    """The parts as (partId, d, l, zone, mount, access), or LayoutRefused naming the first bad one."""
-    out = []
-    for n, part in enumerate(parts):
-        pid = part.get("partId") if isinstance(part, dict) else None
-        if not isinstance(pid, str) or not pid.strip():
-            raise LayoutRefused(f"part {n} has no partId")
-        dims = part.get("dims")
-        if not isinstance(dims, dict) or not dims:
-            raise LayoutRefused(f"{pid}: no dims in its catalogue entry; a size is not guessed")
-        for key in ("d", "l"):
-            if not _number(dims.get(key)):
-                raise LayoutRefused(f"{pid}: dims has no usable {key} (d and l are needed, in mm, above zero); "
-                                    "a size is not guessed")
-        for field in ("mount", "access"):
-            value = part.get(field)
-            if not isinstance(value, (list, tuple)) or not value or not all(isinstance(v, str) and v for v in value):
-                raise LayoutRefused(f"{pid}: no {field} in its catalogue entry; it is not guessed")
-        out.append({"partId": pid, "d": float(dims["d"]), "l": float(dims["l"]), "zone": dims.get("zone"),
-                    "mount": list(part["mount"]), "access": list(part["access"])})
-    ids = [p["partId"] for p in out]
+    """The parts checked by _checked_one, in zone order, or LayoutRefused naming the first bad one."""
+    out = [_checked_one(n, part) for n, part in enumerate(parts)]
+    ids = [p.get("ref") or p["partId"] for p in out]
     for pid in ids:
         if ids.count(pid) > 1:
-            raise LayoutRefused(f"{pid}: given {ids.count(pid)} times; each placed part needs its own partId")
+            raise LayoutRefused(f"{pid}: given {ids.count(pid)} times; each placed part needs its own "
+                                f"{'ref' if any('ref' in p for p in out) else 'partId'}")
     # parts of one zone stay next to each other, zones in the order they first appear
     zones = []
     for p in out:
@@ -145,12 +154,14 @@ def _packing(name, placement, c):
     for p, lo, axis in placement:
         size = _size(p, axis)
         kind = next((a for a in p["access"] if a in OPENING_KINDS), None)
-        placed.append({"partId": p["partId"], "min": [round(v, 4) for v in lo],
+        tag = {"ref": p["ref"]} if "ref" in p else {}
+        placed.append({**tag, "partId": p["partId"], "min": [round(v, 4) for v in lo],
                        "max": [round(lo[k] + size[k], 4) for k in range(3)], "axis": axis,
                        "mount": _mount(p, kind is not None), "_kind": kind, "_service": "service" in p["access"]})
     env = [round(max(q["max"][k] for q in placed) + c, 4) for k in range(3)]
     openings, service = [], []
     for q in placed:
+        tag = {"ref": q["ref"]} if "ref" in q else {}
         if q["_kind"]:
             face = _clear_face(q, q["_kind"], env, placed)
             if face is None:
@@ -159,14 +170,14 @@ def _packing(name, placement, c):
             u, v = [k for k in range(3) if k != i]
             centre = [round((q["min"][k] + q["max"][k]) / 2.0, 4) for k in range(3)]
             centre[i] = env[i] if face[0] == "+" else 0.0
-            openings.append({"partId": q["partId"], "access": q["_kind"], "face": face,
+            openings.append({**tag, "partId": q["partId"], "access": q["_kind"], "face": face,
                              "width_mm": round(q["max"][u] - q["min"][u], 4),
                              "height_mm": round(q["max"][v] - q["min"][v], 4), "centre": centre})
         if q["_service"]:
             face = _clear_face(q, "service", env, placed)
             if face is None:
                 return None
-            service.append({"partId": q["partId"], "face": face})
+            service.append({**tag, "partId": q["partId"], "face": face})
     return {"name": name, "clearance_mm": c,
             "envelope": {"width_mm": env[0], "depth_mm": env[1], "height_mm": env[2]},
             "parts": [{k: v for k, v in q.items() if not k.startswith("_")} for q in placed],
@@ -195,6 +206,60 @@ def pack(parts, clearance_mm=2.0):
     if len(packings) < 2:
         raise LayoutRefused("these parts do not pack two different ways: every arrangement has the same outer box")
     return packings[:3]
+
+
+BOARD_REF = "U1"            # as forge.bench.BOARD_REF
+BREADBOARD_REF = "BB1"
+
+
+def _design_entries(parts, board, breadboard, catalogue, leave_out=(), refused=None):
+    """The design's parts as pack() entries, each with its ref: the board as U1, the breadboard as BB1, then
+    the design's parts in order. Refs in leave_out and parts the catalogue marks `wiring: true` are skipped.
+    A part that cannot be packed raises LayoutRefused naming its ref, or, when `refused` is a list, is
+    appended to it as {ref, partId, reason} and left out."""
+    skip = set(leave_out or ())
+    given = [(BOARD_REF, (board or {}).get("partId"), board), (BREADBOARD_REF, (breadboard or {}).get("partId"), breadboard)]
+    for n, part in enumerate(parts):
+        ref, pid = part.get("ref"), part.get("partId")
+        if not isinstance(ref, str) or not ref.strip():
+            ref = f"part {n}"
+        given.append((ref, pid, catalogue.get(pid) if isinstance(pid, str) else None))
+    out = []
+    for n, (ref, pid, entry) in enumerate(given):
+        if ref in skip or (entry or {}).get("wiring") is True:
+            continue
+        try:
+            if entry is None:
+                raise LayoutRefused(f"{ref} ({pid}): not in the catalogue")
+            item = {"ref": ref, "partId": pid, **{k: entry.get(k) for k in ("dims", "mount", "access")}}
+            if isinstance(item["mount"], str):
+                item["mount"] = [item["mount"]]      # a board states its one mount as a string
+            if isinstance(item["access"], str):
+                item["access"] = [item["access"]]
+            _checked_one(n, item)
+            out.append(item)
+        except LayoutRefused as e:
+            if refused is None:
+                raise
+            refused.append({"ref": ref, "partId": pid, "reason": str(e)})
+    return out
+
+
+def design_refusals(parts, board, breadboard, catalogue, leave_out=()):
+    """[{ref, partId, reason}] for every part of the design that pack_design would refuse."""
+    refused = []
+    _design_entries(parts, board, breadboard, catalogue, leave_out, refused)
+    return refused
+
+
+def pack_design(parts, board, breadboard, catalogue, leave_out=(), clearance_mm=2.0):
+    """pack() for a forge design: parts is phase-5/design.json's list of {ref, partId}, catalogue {partId: entry}.
+
+    The board is packed as U1 and the breadboard as BB1 unless left out. Every placed part, opening and
+    service entry carries its ref, so two of one part are both placed. Wiring is skipped by the catalogue's
+    `wiring` mark only. A part without dims, mount or access raises LayoutRefused naming its ref."""
+    entries = _design_entries(parts, board, breadboard, catalogue, leave_out)
+    return pack(entries, clearance_mm)
 
 
 class _Solid:
