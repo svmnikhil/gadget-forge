@@ -177,6 +177,7 @@ def brief(db, agent, item_id, ctx):
     if role(agent) == "conductor":
         raw = yaml.safe_load((Path(ctx.get("repo") or ROOT) / "swarm" / "elements.yaml").read_text())["elements"]
         out["elements"] = {n: (spec or {}).get("files", []) for n, spec in raw.items()}
+        out["questions"] = _questions(db)
         out["acceptance_tests_live_under"] = ACCEPTANCE_DIR
         out["earlier_designs_refused"] = refused[-3:]
         out["waits_for"] = item.get("dependsOn", [])
@@ -243,6 +244,26 @@ def _card_brief(db, item, out, ctx):
         r = subprocess.run(["git", "diff", "--no-color", item["base"], item["branch"]], capture_output=True, text=True,
                            cwd=str(ctx.get("repo") or ROOT), errors="replace")
         out["the_change"] = r.stdout[:14000] + ("\n[cut]" if len(r.stdout) > 14000 else "")
+    return out
+
+
+ANSWER_MARK = re.compile(r"The director's answer \(\d{4}-\d{2}-\d{2}\): ")
+
+
+def _questions(db):
+    """Every item that is or was a question for the director, oldest first: its state and the answer given."""
+    asked = db.work_items.find({"$or": [{"kind": "question"}, {"answeredAt": {"$exists": True, "$ne": None}}]}).sort("createdAt", 1)
+    out = []
+    for i in list(asked)[-30:]:
+        answer = None
+        if i.get("answeredAt"):
+            state, parts = "answered", ANSWER_MARK.split(i.get("request") or "")
+            answer = parts[-1] if len(parts) > 1 else None
+        elif (i.get("release") or {}).get("reason") == "director_dropped":
+            state = "dropped"
+        else:
+            state = "waiting"
+        out.append({"id": i["_id"], "question": i["title"], "state": state, "answer": answer})
     return out
 
 
