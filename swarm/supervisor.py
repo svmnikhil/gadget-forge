@@ -255,6 +255,25 @@ def restart_viewer():
 
 # -- the supervisor ---------------------------------------------------------------------------------------
 
+def touched(args, cwd):
+    """Which file a tool call names, and whose it is, for the live map on the Swarm page. A path only: never the
+    file's text, never a search pattern, and nothing outside the worktree."""
+    from . import elements
+    path = (args or {}).get("file_path") or (args or {}).get("path") if isinstance(args, dict) else None
+    if not isinstance(path, str) or not path:
+        return {}
+    try:
+        rel = Path(path).resolve().relative_to(Path(cwd).resolve()).as_posix() if Path(path).is_absolute() else path
+    except ValueError:
+        return {}
+    if rel in ("", ".") or queue.SECRET_SHAPED.search(rel):
+        return {}
+    try:
+        return {"path": rel[:200], "element": elements.owner(rel)}
+    except Exception:
+        return {"path": rel[:200], "element": None}
+
+
 class Supervisor:
     def __init__(self, db_factory, user="demo", poll_s=5.0, repo=None, worktrees=None, quiet_s=QUIET_S, cap_s=CAP_S,
                  gate=GATE, models=None, step0=None, after=None, probe=None,
@@ -497,7 +516,8 @@ class Supervisor:
                 for block in (ev.get("message") or {}).get("content", []):
                     if block.get("type") == "tool_use":
                         db.swarm_turns.update_one({"_id": turn_id}, {"$push": {"tools": {
-                            "name": block.get("name", "").replace(f"mcp__{SERVER}__", ""), "at": queue.now()}}})
+                            "name": block.get("name", "").replace(f"mcp__{SERVER}__", ""), "at": queue.now(),
+                            **touched(block.get("input"), cwd)}}})
             if ev.get("type") == "result":
                 result = ev
         err = proc.stderr.read().splitlines()[-8:]

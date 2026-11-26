@@ -25,10 +25,93 @@
 </style></head><body>
 <header class="bar"><button class="brand" onclick="location.href='/'"><i></i>Gadget Forge</button><span class="title">Swarm</span><span class="grow"></span>
 <span class="pill" id="pill"><i></i><span id="pilltext">paused</span></span><button class="btn sm" id="switch"></button><a href="/">Back to ideas</a></header>
+<section id="war" aria-label="Live map of the swarm">
+<style>
+#war{--k:#0a0a0a;--w:#f2f2ee;--d:#8c8c86;--l:#3a3a37;--r:#ff4d5a;--a:#f5a524;--g:#2fd16c;background:var(--k);color:var(--w);font:500 12px/1.45 'JetBrains Mono',ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;padding:18px 22px 20px;position:relative}
+#war .grid{display:grid;grid-template-columns:minmax(210px,1fr) minmax(230px,300px) minmax(260px,1.25fr);gap:0 110px;max-width:1380px;margin:0 auto;position:relative;align-items:start}
+#war .pan{border:1px solid var(--l);padding:14px;position:relative;z-index:2;background:var(--k)}#war .you{border-color:var(--r)}#war .hive{border:1px dotted var(--d)}
+#war .tag{display:inline-block;padding:3px 10px;font-size:17px;letter-spacing:.14em;background:var(--w);color:var(--k)}#war .you .tag{background:var(--r);color:#fff}#war .goals .tag{background:var(--a);color:var(--k)}
+#war .sub{color:var(--d);font-size:11px;margin:5px 0 10px}#war .sub b{color:var(--w);font-weight:500}
+#war .node{display:flex;gap:9px;align-items:center;border:1px solid var(--l);padding:6px 8px;margin-top:6px;min-height:34px}#war .node i{font-style:normal;width:22px;height:22px;line-height:22px;text-align:center;border:1px solid var(--l);flex:none}
+#war .node span{color:var(--d);font-size:10.5px;display:block;text-transform:none;letter-spacing:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}#war .node div{min-width:0;flex:1}
+#war .node.on{border-color:var(--w)}#war .node.on i{background:var(--w);color:var(--k)}#war .node.bad{border-color:var(--r)}#war .node.bad i{color:var(--r);border-color:var(--r);text-decoration:line-through}
+#war .node.hit{border-color:var(--g)}#war .node.wr{border-color:var(--a)}#war .node.off{opacity:.45}
+#war .log{margin-top:10px;border-top:1px dashed var(--l);padding-top:8px;text-transform:none;letter-spacing:0;font-size:11.5px}#war .log p{margin:0 0 6px}#war .log em{font-style:normal;color:var(--g);display:block;padding-left:14px}#war .log .q{color:var(--r)}
+#war .nowl{margin-top:10px;border-top:1px dashed var(--l);padding-top:8px}#war .nowl small{color:var(--d);font-size:10px;margin-right:6px}
+#war .stat{display:flex;gap:14px;flex-wrap:wrap;color:var(--d);margin-top:10px}#war .stat b{color:var(--w);font-weight:500}#war .stat .hot{color:var(--r)}#war .stat .hot b{color:var(--r)}
+#war .right{display:grid;gap:14px}#war .two{display:grid;grid-template-columns:1fr 1fr;gap:0 8px}
+#war svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;overflow:visible}
+#war .spine{max-width:1380px;margin:16px auto 0;border:1px solid var(--g);padding:10px;display:grid;grid-template-columns:auto repeat(5,1fr);gap:8px;align-items:stretch}#war .spine .tag{background:var(--g);color:var(--k);font-size:13px;align-self:center}
+#war .cell{border:1px solid var(--l);padding:6px 9px;color:var(--g)}#war .cell span{display:block;color:var(--d);font-size:10.5px;text-transform:none;letter-spacing:0}#war .cell.lit{background:var(--g);color:var(--k)}#war .cell.lit span{color:var(--k)}
+#war .key{max-width:1380px;margin:10px auto 0;color:var(--d);font-size:10.5px;text-transform:none;letter-spacing:0}#war .key b{font-weight:500}
+@media(max-width:900px){#war .grid{grid-template-columns:1fr;gap:14px}#war svg{display:none}#war .spine{grid-template-columns:1fr 1fr}}
+</style>
+<div class="grid" id="wgrid"><svg id="wsvg" aria-hidden="true"></svg>
+<div class="pan you" id="w-you"><span class="tag">You</span><div class="sub">Directing</div><div class="stat" id="w-youstat"></div><div class="log" id="w-youlog"></div><div class="nowl" id="w-younow"></div></div>
+<div class="pan hive"><span class="tag">The swarm</span><div class="sub" id="w-hivesub"></div><div id="w-agents"></div><div class="stat" id="w-hivestat"></div><div class="nowl" id="w-hivenow"></div></div>
+<div class="right"><div class="pan goals"><span class="tag">Goals</span><div class="sub" id="w-goalsub"></div><div id="w-goals"></div></div>
+<div class="pan"><span class="tag">Resources</span><div class="sub">The parts of Gadget Forge the agents read and change</div><div class="two" id="w-res"></div></div></div>
+</div>
+<div class="spine"><span class="tag">MongoDB · on this Mac</span><div class="cell" id="w-c-items">Work items<span></span></div><div class="cell" id="w-c-turns">Turns<span></span></div><div class="cell" id="w-c-epochs">Epochs<span></span></div><div class="cell" id="w-c-counters">Counters<span></span></div><div class="cell" id="w-c-grave">Graveyard<span>dead approaches</span></div></div>
+<div class="key" id="w-key"></div>
+<script>
+(()=>{const W=i=>document.getElementById(i),E=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+if(!W('wgrid').getBoundingClientRect)return;
+const T=t=>t?new Date(String(t).replace(' ','T')+(/[Z+]/.test(String(t).slice(10))?'':'Z')).getTime():0;
+const since=ms=>{const s=(Date.now()-ms)/1000;return s<90?'just now':s<5400?Math.round(s/60)+' min ago':s<129600?Math.round(s/3600)+' h ago':Math.round(s/86400)+' d ago'};
+const AG=[['conductor','C','plans the work'],['examiner','E','reads tests, writes cards'],['platform','P','server, queue, checks'],['viewer','V','every screen'],['shell','S','enclosures'],['catalogue','K','parts data']];
+const GOALS=[['roadmap','R','Roadmap','the plan and its steps'],['queue','Q','Work queue','what is asked and where it stands'],['checks','T','Checks','tests run by code']];
+const RES=[['catalogue','Catalogue'],['goal_spec_physics','Goal and physics'],['electrical_firmware','Electrical'],['shell','Shell'],['viewer','Viewer'],['platform','Platform']];
+const node=(id,l,name,sub)=>`<div class="node" id="wn-${id}"><i>${l}</i><div>${E(name)}<span>${E(sub||'')}</span></div></div>`;
+W('w-agents').innerHTML=AG.map(a=>node('a-'+a[0],a[1],a[0],a[2])).join('');W('w-goals').innerHTML=GOALS.map(g=>node('g-'+g[0],g[1],g[2],g[3])).join('');
+let extra=[];const drawRes=()=>W('w-res').innerHTML=RES.concat(extra).map(r=>node('r-'+r[0],r[1][0].toUpperCase(),r[1],'')).join('');drawRes();
+function target(t){if(t.name==='swarm_brief')return['g-queue','in'];if(t.name==='swarm_submit')return['g-queue','out'];if(t.name==='swarm_run')return['g-checks','out'];
+  const wr=t.name==='Edit'||t.name==='Write';if(t.path&&/^swarm\/plan\//.test(t.path))return['g-roadmap',wr?'out':'in'];
+  if(t.element)return['r-'+t.element,wr?'out':'in'];return null}
+function links(turn,live){const m=new Map(),now=Date.now();for(const t of turn.tools||[]){const g=target(t)||(/^(Read|Grep|Glob|Edit|Write)$/.test(t.name)&&RES.some(r=>r[0]===turn.agent)?['r-'+turn.agent,/Edit|Write/.test(t.name)?'out':'in',1]:null);if(!g)continue;
+    const k=g[0]+g[1],o=m.get(k)||{to:g[0],dir:g[1],n:0,at:0,guess:!!g[2]};o.n++;o.at=Math.max(o.at,T(t.at));if(t.path)o.path=t.path;m.set(k,o)}
+  return [...m.values()].map(o=>({...o,hot:live&&now-o.at<40000}))}
+function paint(ls,agent,asks){const svg=W('wsvg'),box=W('wgrid').getBoundingClientRect(),pt=(el,right)=>{const r=el.getBoundingClientRect();return[(right?r.right:r.left)-box.left,r.top+r.height/2-box.top]};let h='';
+  document.querySelectorAll('#war .node').forEach(n=>n.classList.remove('hit','wr'));const a=W('wn-a-'+agent);
+  if(a)for(const l of ls){const b=W('wn-'+l.to);if(!b)continue;b.classList.add(l.dir==='out'?'wr':'hit');const p=pt(a,true),q=pt(b,false),mx=(p[0]+q[0])/2,d=`M${p[0]} ${p[1]} C${mx} ${p[1]} ${mx} ${q[1]} ${q[0]} ${q[1]}`,col=l.dir==='out'?'#f5a524':'#2fd16c';
+    h+=`<path d="${d}" fill="none" stroke="${col}" stroke-width="${l.hot?1.4:1}" stroke-dasharray="4 5" opacity="${l.hot?1:.4}"/>`+(l.hot?`<circle r="4" fill="${col}"><animateMotion dur="1.6s" repeatCount="indefinite" path="${d}" keyPoints="${l.dir==='out'?'0;1':'1;0'}" keyTimes="0;1" calcMode="linear"/></circle>`:'')}
+  const you=W('w-you');for(const el of asks){const n=W('wn-a-'+el)||W('wn-a-examiner');if(!n)continue;const p=pt(you,true),q=pt(n,false),mx=(p[0]+q[0])/2,d=`M${q[0]} ${q[1]} C${mx} ${q[1]} ${mx} ${p[1]+20} ${p[0]} ${p[1]+20}`;
+    h+=`<path d="${d}" fill="none" stroke="#ff4d5a" stroke-dasharray="4 5"/><circle r="4" fill="#ff4d5a"><animateMotion dur="2.2s" repeatCount="indefinite" path="${d}"/></circle>`}
+  svg.innerHTML=h}
+let state=null;
+async function tick(){try{await draw()}catch(e){console.warn('swarm map',e)}}
+async function draw(){let d;try{d=await (await fetch('/swarm')).json()}catch(e){return}
+  const s=d.status||{},turns=d.turns||[],cur=s.current,q=d.queue||{},all=[].concat(q.working||[],q.waiting||[],q.landed||[],q.closed||[]),by=Object.fromEntries(all.map(i=>[i.id,i]));
+  const liveTurn=cur?turns.find(t=>!t.endedAt&&t.agent===cur.agent)||turns[0]:null,shown=liveTurn||turns[0];
+  const seen=new Set(RES.concat(extra).map(r=>r[0]));let grew=false;for(const t of turns)for(const x of t.tools||[])if(x.element&&!seen.has(x.element)&&!/^swarm\/plan\//.test(x.path||'')){seen.add(x.element);extra.push([x.element,x.element.replace(/_/g,' ')]);grew=true}
+  if(grew)drawRes();
+  const cnt=Object.fromEntries((d.counters||[]).map(c=>[c._id,c]));
+  for(const a of AG){const n=W('wn-a-'+a[0]),lastT=turns.find(t=>t.agent===a[0]),on=cur&&cur.agent===a[0],bad=!on&&lastT&&/fail|stall|error/i.test(lastT.status||'');n.className='node'+(on?' on':bad?' bad':'');
+    const it=on&&shown?by[shown.item]:null;n.querySelector('span').textContent=on?(it?(it.plain||it.title):'working'):bad?'last turn '+lastT.status:(cnt[a[0]]?cnt[a[0]].applied+' landed · ':'')+a[2]}
+  const landed=(d.counters||[]).reduce((n,c)=>n+(c.applied||0),0),undone=(d.counters||[]).reduce((n,c)=>n+(c.reverted||0),0);
+  W('w-hivesub').innerHTML=`${AG.length} agents · one works at a time`;
+  W('w-hivestat').innerHTML=`<span>Landed <b>${landed}</b></span><span class="${undone?'hot':''}">Undone <b>${undone}</b></span><span>Turns <b>${s.turnsToday??0}/${s.maxTurnsPerDay??0}</b></span>`;
+  const item=shown&&by[shown.item];
+  W('w-hivenow').innerHTML=cur?`<small>Now</small>${E(cur.agent)} · ${E(item?(item.plain||item.title).slice(0,90):shown?shown.item:'')}`:`<small>Now</small>${s.enabled?'Between turns':'Switched off'}${shown?` · last: ${E(shown.agent)}, ${since(T(shown.startedAt))}`:''}`;
+  const dec=d.decisions||[],stuck=d.stuck||[],b=d.brief||{};
+  W('w-youstat').innerHTML=`<span class="${dec.length?'hot':''}">Decisions <b>${dec.length}</b></span><span class="${stuck.length?'hot':''}">Stuck <b>${stuck.length}</b></span>`;
+  W('w-youlog').innerHTML=(dec.slice(0,4).map(x=>`<p><span class="q">${x.kind==='question'?'Asks':'Wants your OK'}:</span> ${E((x.headline||'').slice(0,80))}</p>`).join('')+((b.youWouldNotice||[]).slice(0,3).map(x=>`<p>${E(String(x.text).slice(0,80))}<em>↳ landed${x.appliedBy==='you'?', you approved':''}</em></p>`).join('')))||'<p style="color:#8c8c86">Nothing between you and the swarm yet.</p>';
+  W('w-younow').innerHTML=`<small>Now</small>${dec.length?'<a href="#decisions-h" style="color:#ff4d5a">Your OK is needed ↓</a>':stuck.length?'Something is stuck ↓':'Nothing waits for you'}`;
+  const road=(b.roadmap||[])[0];W('w-goalsub').innerHTML=road?`<b>${E(road.title)}</b> · ${road.steps.filter(x=>x.state==='landed').length} of ${road.steps.length} steps landed`:'No roadmap read yet';
+  W('wn-g-queue').querySelector('span').textContent=`${(q.waiting||[]).length} waiting · ${(q.working||[]).length} in work · ${(q.landed||[]).length} landed`;
+  W('wn-g-roadmap').querySelector('span').textContent=road?road.steps.filter(x=>x.state==='in progress').map(x=>x.n+'. '+x.title).slice(0,2).join(' · ')||'the plan and its steps':'the plan and its steps';
+  const ls=shown?links(shown,!!liveTurn):[];for(const r of RES.concat(extra)){const n=W('wn-r-'+r[0]),l=ls.filter(x=>x.to==='r-'+r[0]).sort((x,y)=>y.at-x.at)[0];if(n)n.querySelector('span').textContent=l?(l.path||(l.guess?'file not recorded':''))+(l.n>1?` · ${l.n} calls`:''):(cnt[r[0]]?cnt[r[0]].applied+' landed':'')}
+  const now=Date.now(),fresh=all.some(i=>now-T(i.updatedAt)<30000);W('w-c-items').className='cell'+(fresh?' lit':'');W('w-c-items').querySelector('span').textContent=all.length+' items';
+  W('w-c-turns').className='cell'+(cur?' lit':'');W('w-c-turns').querySelector('span').textContent=(s.turnsToday??0)+' in 24 h';W('w-c-epochs').querySelector('span').textContent=d.epoch?String(d.epoch.target||'open'):'none open';W('w-c-counters').querySelector('span').textContent=landed+' landed · '+undone+' undone';
+  W('w-key').innerHTML=`<b style="color:#2fd16c">Green</b> line: an agent reads. <b style="color:#f5a524">Amber</b>: it writes or submits. <b style="color:#ff4d5a">Red</b>: it asks you. A moving dot means it happened in the last 40 seconds${liveTurn?'':'; faint lines are the last turn'}.`;
+  state={ls,agent:shown?shown.agent:null,asks:[...new Set(dec.map(x=>x.element||'examiner'))]};paint(state.ls,state.agent,state.asks)}
+window.addEventListener('resize',()=>state&&paint(state.ls,state.agent,state.asks));tick();setInterval(tick,2000);window.warTick=tick})();
+</script>
+</section>
 <main><section class="sw">
 <p class="now" id="now"></p>
 <div class="box brief" id="brief"></div>
-<h2>Decisions for you <small id="dcount"></small></h2><div id="decisions"></div>
+<h2 id="decisions-h">Decisions for you <small id="dcount"></small></h2><div id="decisions"></div>
 <div id="stuckwrap" hidden><h2>Stuck <small>not decisions; each needs one click</small></h2><div id="stuck"></div></div>
 <h2>Ask for something</h2>
 <div class="newreq"><textarea id="req" placeholder="Say what should change, in plain words. The swarm turns it into work with its own test. Never paste a token here: tokens go in the field on the bench page."></textarea><button class="btn" id="send">Add</button></div>

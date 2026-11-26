@@ -350,3 +350,12 @@ def test_an_approval_is_carried_out_even_while_the_swarm_is_paused(world, monkey
     apply.approve(w.db, it["_id"])
     assert not w.sup.enabled(w.db) and w.sup.tick(w.db) is None
     assert done == [["repo", "worktrees"]] and w.sup.current is None and w.sup.gate.state()["running"] is None
+
+
+def test_a_tool_call_records_the_file_it_touched(tmp_path):
+    from swarm import supervisor
+    assert supervisor.touched({"file_path": str(tmp_path / "api" / "static" / "swarm.html")}, tmp_path) == {
+        "path": "api/static/swarm.html", "element": "viewer"}
+    assert supervisor.touched({"path": "catalogue/boards"}, tmp_path)["path"] == "catalogue/boards"
+    assert supervisor.touched({"file_path": "/etc/passwd"}, tmp_path) == {}, "nothing outside the worktree"
+    assert supervisor.touched({"pattern": "token"}, tmp_path) == {} and supervisor.touched(None, tmp_path) == {}
