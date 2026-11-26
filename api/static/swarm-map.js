@@ -244,8 +244,20 @@ window.onSwarm = d => {
     if (shown) say(`Last turn: ${shown.agent}, ${since(T(shown.startedAt))}, ${shown.status}`, '', T(shown.startedAt));
   }
   renderNow();
+  renderProduct(d);
   redraw();
 };
+function renderProduct(d) {
+  const b = d.brief || {}, sec = (b.roadmap || [])[0], ev = b.landedEver || {};
+  if (!sec) { W('w-product').hidden = true; return; }
+  const done = sec.steps.filter(x => x.state === 'landed').length;
+  W('w-goal').textContent = `${sec.title.replace(/^Epoch \d+:\s*/i, '')}: ${done} of ${sec.steps.length} steps done` + (ev.all ? ` · ${ev.user || 0} of ${ev.all} landed changes are ones a user would notice` : '');
+  const mark = {landed: ['✓', 'landed'], 'in progress': ['●', 'progress'], 'waiting on you': ['!', 'you'], 'not started': ['○', 'todo']};
+  W('w-steps').innerHTML = sec.steps.map(x => { const m = mark[x.state] || mark['not started']; return `<div class="srow ${m[1]}"><i>${m[0]}</i><span>${E(x.title)}${x.state === 'waiting on you' ? ' (waiting on you)' : x.state === 'in progress' ? ' (in progress)' : ''}</span></div>`; }).join('');
+  const left = sec.steps.filter(x => x.state !== 'landed');
+  W('w-gap').innerHTML = (sec.goal ? `<div style="margin-bottom:6px">Goal: ${E(sec.goal)}</div>` : '') + (left.length ? '<ul>' + left.slice(0, 4).map(x => `<li>${E(x.title)}</li>`).join('') + (left.length > 4 ? `<li style="color:#8c8c86">and ${left.length - 4} more</li>` : '') + '</ul>' : 'Every step has landed.');
+  W('w-cannow').innerHTML = (b.canNow || []).length ? '<ul class="cn">' + b.canNow.slice(0, 5).map(x => `<li>${E(x)}</li>`).join('') + '</ul>' : '<span style="color:#8c8c86">Nothing a user would notice has landed yet.</span>';
+}
 function epochHtml(ep) {
   const r = ep.recommend || {}, held = ep.heldDecided ? [] : ep.held;
   return `<div class="card"><div class="kind">The epoch has ended · ${E(ep.endReason || '')}</div><h3>${E(ep.target)}</h3>

@@ -44,12 +44,12 @@ needs it. Step numbers are not an order; the order is the one written here.
 
 The goal: a person sees concept images for the desk light, drawn around its real parts, and picks one.
 
-12. **Ask the three open questions.** Each as a question with choices, never as an ordinary request: (a) which
+12. **Ask the three open questions.** [done] Each as a question with choices, never as an ordinary request: (a) which
     rows the scorecard has, proposing suite pass rate, share of landed items a user would notice, items landed per
     turn, share of landed items undone, and share of viewer items seen in a browser; (b) what a forge builds until
     shells exist: keep the hinged cover and say so on screen, or build no body; (c) whether to add a catalogue
     agent now, since step 16 needs catalogue data and no agent owns it. Do this before anything else.
-13. **Measure the scorecard once.** With the rows the director chose. Code produces every number and stores it
+13. **Measure the scorecard once.** [done] With the rows the director chose. Code produces every number and stores it
     with the log it came from. No agent writes, rounds or recalls a scorecard number.
 14. **A token ask points to the bench page.** When something waits on a token, the Swarm page sends the director to
     the field on the bench page and offers no text box of its own.
@@ -68,20 +68,22 @@ The goal: a person sees concept images for the desk light, drawn around its real
     and checks what a person would see. Use it for every viewer item once it exists.
 22. **Measure the scorecard again** and say, from the numbers, whether the epoch made things better.
 
+## 9. The epoch boundary (built by hand, done)
+
 Steps 23 to 27 were built by hand on 2026-11-26 (see the top of this file). They are listed here for the record.
 
-23. **Mark an epoch's start.** Opening an epoch records, by code, a marker on the repo and the scorecard measured
+23. **Mark an epoch's start.** [done] Opening an epoch records, by code, a marker on the repo and the scorecard measured
     at that moment, stored on the epoch. Exit: an epoch has a start commit and a start scorecard, each with its log.
-24. **Know when an epoch ends.** An epoch carries its target steps and a budget of turns and of cost. It ends when
+24. **Know when an epoch ends.** [done] An epoch carries its target steps and a budget of turns and of cost. It ends when
     the target steps have landed or either budget is spent. Code then measures the scorecard again and stores it
     as the end scorecard. Exit: a test where each of the three conditions ends an epoch and the end scorecard exists.
-25. **Keep or undo an epoch.** One action returns the branch to the epoch's start marker by reverts, history kept,
+25. **Keep or undo an epoch.** [done] One action returns the branch to the epoch's start marker by reverts, history kept,
     and reopens the epoch's items with the evidence. Code recommends from the two scorecards; only the director's
     answer carries it out. Exit: a test that undoes a two-item epoch and leaves the suite passing.
-26. **The end-of-epoch screen** (viewer, after 24 and 25). One screen on the Swarm page with three decisions: keep
+26. **The end-of-epoch screen** [done] (viewer, after 24 and 25). One screen on the Swarm page with three decisions: keep
     or undo the epoch, showing the scorecard before and after in plain words; the batch of held changes, each
     named in a line, one yes or no; the next target as a choice. Nothing else on the page waits for him then.
-27. **Tripwires.** The swarm pauses itself and says why in the brief when: the suite fails on the branch the main
+27. **Tripwires.** [done] The swarm pauses itself and says why in the brief when: the suite fails on the branch the main
     checkout is on; two changes are undone in one epoch; an epoch's cost passes its budget; a scorecard row
     falls in a quick measure taken mid-epoch. Exit: a test for each of the four.
 

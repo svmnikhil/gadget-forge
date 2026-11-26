@@ -171,6 +171,8 @@ def roadmap(path=None):
     if not f.exists():
         return out
     for line in f.read_text().splitlines():
+        if line.startswith("The goal:") and out and not out[-1].get("goal"):
+            out[-1]["goal"] = line[len("The goal:"):].strip()
         section = re.match(r"##\s+\d+\.\s+(.*)", line)
         step = re.match(r"(\d+)\.\s+(.*)", line)
         if section:
@@ -179,7 +181,8 @@ def roadmap(path=None):
             bold = re.match(r"\*\*(.+?)\*\*", step.group(2))
             title = bold.group(1) if bold else re.split(r"[.:(;]| so | are | hold | become ", step.group(2))[0]
             title = re.sub(r"`[^`]*`\s*(and\s*)?", "", title).strip(" .,:*`")
-            out[-1]["steps"].append({"n": int(step.group(1)), "title": (title[:1].upper() + title[1:])[:44]})
+            out[-1]["steps"].append({"n": int(step.group(1)), "title": (title[:1].upper() + title[1:])[:44],
+                                     "done": "[done" in line})      # `[done ...]` on the line: finished outside the queue
     return out
 
 
@@ -220,8 +223,11 @@ def brief(db, since=None, at=None):
     for i in items:
         if i.get("step"):
             by_step.setdefault(i["step"], []).append(i)
-    sections = [{"title": s["title"], "steps": [{**st, "state": _step_state(by_step.get(st["n"], []))} for st in s["steps"]]}
-                for s in roadmap()]
+    sections = [{"title": s["title"], "goal": s.get("goal"),
+                 "steps": [{**st, "state": "landed" if st.get("done") else _step_state(by_step.get(st["n"], []))}
+                           for st in s["steps"]]} for s in roadmap()]
+    ever = sorted((i for i in items if i["status"] in LANDED and i.get("notice") == "user" and i.get("plain")),
+                  key=lambda i: i["updatedAt"], reverse=True)
     return {"since": since, "at": at,
             "counts": {"landed": len(landed), "undone": len(undone), "turns": len(turns),
                        "decisions": sum(1 for i in items if i["status"] == "awaiting_director"
@@ -231,7 +237,9 @@ def brief(db, since=None, at=None):
             "costEstimateUsd": round(sum(t.get("costEstimateUsd") or 0 for t in turns), 2),
             "youWouldNotice": [line(i) for i in landed if i.get("notice") == "user"],
             "behindTheScenes": [line(i) for i in landed if i.get("notice") != "user"],
-            "undone": [line(i) for i in undone], "roadmap": sections}
+            "undone": [line(i) for i in undone], "roadmap": sections,
+            "canNow": [i["plain"] for i in ever][:8],
+            "landedEver": {"user": len(ever), "all": sum(1 for i in items if i["status"] in LANDED)}}
 
 
 def mark_seen(db, at=None):

@@ -308,3 +308,28 @@ def test_a_request_that_holds_a_token_is_refused_and_one_already_there_is_scrubb
 def test_roadmap_chips_are_short_and_plain():
     titles = [st["title"] for s in director.roadmap() for st in s["steps"]]
     assert len(titles) >= 11 and all(len(t) <= 44 and "`" not in t and "/" not in t for t in titles), titles
+
+
+def test_the_brief_says_where_the_product_is(db, tmp_path):
+    road = tmp_path / "roadmap.md"
+    road.write_text("## 1. Epoch 1: the first concept image\n\nThe goal: a person sees concept images and picks one.\n\n"
+                    "12. **Ask the questions.** [done]\n19. **The Concept tab.** The page.\n")
+    parsed = director.roadmap(road)
+    assert parsed[0]["goal"] == "a person sees concept images and picks one."
+    assert [(s["n"], s["done"]) for s in parsed[0]["steps"]] == [(12, True), (19, False)]
+    b = director.brief(db)
+    assert "canNow" in b and set(b["landedEver"]) == {"user", "all"} and all("goal" in s for s in b["roadmap"])
+
+
+def test_a_stuck_item_that_keeps_coming_back_says_which_dropped_step_it_needs(db):
+    from swarm import views
+    dep = queue.request(db, "loosen the kept test")
+    it = queue.request(db, "change the Nano entry", depends_on=[dep["_id"]])
+    db.work_items.update_one({"_id": dep["_id"]}, {"$set": {"status": "released", "plain": "The kept check accepts the new wording."}})
+    db.work_items.update_one({"_id": it["_id"]}, {"$set": {"status": "blocked", "blockedOn": "dependency", "blockedFrom": "queued"}})
+    assert views.needs_dropped_step(db, db.work_items.find_one({"_id": it["_id"]})) is None, "the first time, continuing is a fair offer"
+    db.work_items.update_one({"_id": it["_id"]}, {"$push": {"decisions": {"$each": [
+        {"who": "director", "what": "unblocked: continue", "at": queue.now()},
+        {"who": "agent", "what": f"waits for {dep['_id']}: the kept test still pins it", "at": queue.now()}]}}})
+    card = views._stuck(db, db.work_items.find_one({"_id": it["_id"]}))
+    assert card["needs"] == dep["_id"] and card["go"] == "Bring that step back" and "The kept check accepts" in card["why"]

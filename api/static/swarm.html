@@ -39,6 +39,12 @@ body.war{background:#0a0a0a;margin:0;min-height:100vh}
 #w-nowbar .st.now{border-color:var(--w);background:#1a1a18;color:var(--w)}#w-nowbar .st.now b{color:var(--w)}#w-nowbar .st.now b::before{content:"● ";color:var(--a)}
 #w-nowbar .st.bad{border-color:var(--r)}#w-nowbar .st.bad b{color:var(--r)}#w-nowbar .st.skip{opacity:.4}
 #w-nowbar .next{display:grid;grid-template-columns:1.4fr 1fr 1.2fr;gap:6px 18px;margin-top:12px;font-size:14px;color:var(--w)}#w-nowbar .next b{color:var(--d);font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.08em;margin-right:6px}#w-nowbar .next a{color:var(--r)}
+#w-product{max-width:1380px;margin:0 auto 16px;border:1px solid var(--a);padding:14px 18px;text-transform:none;letter-spacing:0;font:400 14px/1.45 'Instrument Sans',system-ui,sans-serif;color:var(--w)}
+#w-product .ph{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}#w-product .ph b{font:600 18px 'Bricolage Grotesque','Instrument Sans',sans-serif;color:var(--a)}#w-product .ph span{color:var(--d)}
+#w-product .pcols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px 28px}#w-product .pt{font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--d);margin-bottom:5px}
+#w-product .srow{display:flex;gap:8px;padding:2px 0}#w-product .srow i{font-style:normal;width:16px;flex:none;text-align:center}#w-product .landed{color:var(--d)}#w-product .landed i{color:var(--g)}#w-product .progress i{color:var(--a)}#w-product .you i,#w-product .you{color:var(--r)}#w-product .todo i{color:#55554f}
+#w-product ul{margin:0;padding-left:18px}#w-product li{margin:2px 0}#w-product .cn li{color:var(--d)}
+@media(max-width:900px){#w-product .pcols{grid-template-columns:1fr}}
 #war .maphead{max-width:1380px;margin:0 auto 8px;color:var(--d);font-size:11px}
 @media(max-width:900px){#w-nowbar .rail,#w-nowbar .next{grid-template-columns:1fr}}
 #war .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,1.6fr);gap:0 clamp(44px,7vw,110px);max-width:1380px;margin:0 auto;position:relative;align-items:start}
@@ -76,6 +82,9 @@ body.war{background:#0a0a0a;margin:0;min-height:100vh}
 <div id="w-nowbar"><div class="say" id="w-say">Loading.</div>
 <div class="rail" id="w-rail"></div>
 <div class="next"><span><b>Next</b> <span id="w-next"></span></span><span><b>You</b> <span id="w-youdo"></span></span><span><b>Epoch</b> <span id="w-epochline"></span></span></div></div>
+<div id="w-product"><div class="ph"><b>Where Gadget Forge is</b><span id="w-goal"></span></div>
+<div class="pcols"><div><div class="pt">This epoch's steps</div><div id="w-steps"></div></div>
+<div><div class="pt">Between now and the goal</div><div id="w-gap"></div><div class="pt" style="margin-top:12px">What a person can do now that they could not before</div><div id="w-cannow"></div></div></div></div>
 <div class="maphead">The map: who is touching what, as it happens</div>
 <div class="grid" id="wgrid"><svg id="wsvg" aria-hidden="true"><g id="wlines"></g><g id="wpings"></g></svg>
 <div class="pan you" id="w-you"><span class="tag">You</span><div class="sub">Directing</div><div class="stat" id="w-youstat"></div><div class="log" id="w-youlog"></div><div class="nowl" id="w-younow"></div></div>
@@ -115,7 +124,8 @@ window.decide=(id,what)=>{const note=val(id);
   if(what==='reject'&&!note)return toast('Say why in the box, so the next attempt knows.');
   call('POST',`/swarm/items/${id}/${what}`,what==='approve'?undefined:{text:note})};
 window.answer=(id,choice)=>{const text=val(id);if(choice===null&&!text)return toast('Pick an option or write your answer.');call('POST',`/swarm/items/${id}/answer`,{choice,text})};
-window.unstick=(id,go)=>call('POST',`/swarm/items/${id}/${go?'unblock':'drop'}`,{text:val(id)||(go?'continue':'dropped')});
+window.unstick=async(id,go,needs)=>{if(go&&needs&&!await call('POST',`/swarm/items/${needs}/requeue`,{text:'brought back: another item cannot be done without it'}))return;
+  call('POST',`/swarm/items/${id}/${go?'unblock':'drop'}`,{text:val(id)||(go?(needs?'the step it needs is back in the queue':'continue'):'dropped')})};
 window.undo=id=>{if(confirm('Take this change back out? It is one revert, and can itself be undone.'))call('POST',`/swarm/items/${id}/undo`)};
 window.again=id=>call('POST',`/swarm/items/${id}/requeue`,{text:prompt('Anything the swarm should know this time? (optional)')||''});
 window.pick=id=>{open=open===id?null:id;detail()};
@@ -163,7 +173,7 @@ async function load(){if(typing())return;const d=await (await fetch('/swarm')).j
   $('dcount').textContent=d.decisions.length?`${d.decisions.length}, oldest first`:'';
   $('decisions').innerHTML=d.decisions.map(decisionHtml).join('')||'<p class="none">Nothing is waiting on you.</p>';
   $('stuckwrap').hidden=!d.stuck.length;
-  $('stuck').innerHTML=d.stuck.map(x=>`<div class="card stuck"><b>${esc(x.headline)}</b><div class="then">${esc(x.why)}</div><div class="row"><button class="btn sm" onclick="unstick('${x.id}',true)">${esc(x.go)}</button><button class="btn sm ghost" onclick="unstick('${x.id}',false)">${esc(x.stop)}</button>${x.blockedOn==='secret'?'<a class="btn sm ghost" href="/bench.html#hf-token">Open the bench page</a>':`<input id="note-${x.id}" placeholder="A note (optional)">`}</div><details><summary>The technical detail</summary><pre>${esc(x.id+'\n'+x.detail)}</pre></details></div>`).join('');
+  $('stuck').innerHTML=d.stuck.map(x=>`<div class="card stuck"><b>${esc(x.headline)}</b><div class="then">${esc(x.why)}</div><div class="row"><button class="btn sm" onclick="unstick('${x.id}',true,${x.needs?`'${x.needs}'`:'null'})">${esc(x.go)}</button><button class="btn sm ghost" onclick="unstick('${x.id}',false)">${esc(x.stop)}</button>${x.blockedOn==='secret'?'<a class="btn sm ghost" href="/bench.html#hf-token">Open the bench page</a>':`<input id="note-${x.id}" placeholder="A note (optional)">`}</div><details><summary>The technical detail</summary><pre>${esc(x.id+'\n'+x.detail)}</pre></details></div>`).join('');
   let h='<tr><th>Item</th><th>Part</th><th>Status</th><th>Model</th><th>Updated</th><th></th></tr>';
   for(const [name,label] of [['working','Being worked on'],['waiting','Waiting for a turn'],['landed','In the code'],['closed','Closed without landing']]){
     if(!q[name].length)continue;h+=`<tr class="gh"><td colspan="6">${label} (${q[name].length})</td></tr>`;

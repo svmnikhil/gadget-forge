@@ -68,6 +68,20 @@ STUCK = {
 }
 
 
+def needs_dropped_step(db, item):
+    """A stuck item that was told to continue and came straight back asking for the same dropped step. Returns
+    {id, text, times} for that step, or None. Continuing again would only spend another turn."""
+    if item.get("blockedOn") != "dependency":
+        return None
+    said = [d["what"] for d in item.get("decisions", [])]
+    times = sum(1 for n, w in enumerate(said) if w.startswith("unblocked") and any(x.startswith("waits for") for x in said[n:]))
+    dead = [d for d in item.get("dependsOn", []) if (db.work_items.find_one({"_id": d}) or {}).get("status") in queue.DEAD]
+    if not times or not dead:
+        return None
+    dep = db.work_items.find_one({"_id": dead[0]})
+    return {"id": dep["_id"], "text": dep.get("plain") or dep["title"], "times": times}
+
+
 def _approved(item):
     from . import apply
     return apply.approved(item)
@@ -114,12 +128,23 @@ def overview(db, status=None):
                    or (i["status"] == "blocked" and i.get("kind") == "question")), key=lambda i: i["updatedAt"])
     return {"status": status or {}, "needsYou": needs, "brief": director.brief(db),
             "decisions": [decision(i) for i in asks],
-            "stuck": [stuck(i) for i in items if i["status"] == "blocked" and i.get("kind") != "question"],
+            "stuck": [_stuck(db, i) for i in items if i["status"] == "blocked" and i.get("kind") != "question"],
             "queue": {name: [row(i) for i in items if i["status"] in sts] for name, sts in groups.items()},
             "epoch": _epoch.view(db),
             "turns": list(db.swarm_turns.find().sort("startedAt", -1).limit(12)),
             "brakes": urgency.braked(db),
             "counters": list(db.swarm_counters.find())}
+
+
+def _stuck(db, item):
+    out = stuck(item)
+    needs = needs_dropped_step(db, item)
+    if needs:
+        out.update({"needs": needs["id"], "go": "Bring that step back", "stop": "Drop this too",
+                    "why": f"It cannot be done unless this is done first, and you dropped it: {needs['text'][:160]} "
+                           f"Continuing without it was tried {needs['times']} time{'s' if needs['times'] != 1 else ''}; "
+                           "each time it asked for that step again."})
+    return out
 
 
 def detail(db, item_id):
