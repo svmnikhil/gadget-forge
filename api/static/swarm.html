@@ -37,9 +37,12 @@
 </section></main><div id="toast"></div>
 <script>
 const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),5200)};
-const call=async(method,url,body)=>{const r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
-  const d=await r.json().catch(()=>({}));if(!r.ok)toast(d.detail||d.error||`request failed (${r.status})`);else{last='';load()}return r.ok};
+const toast=(m,bad)=>{const t=$('toast');t.textContent=m;t.style.background=bad?'var(--red)':'';t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),bad?12000:5200)};
+const call=async(method,url,body)=>{const btn=document.activeElement&&document.activeElement.tagName==='BUTTON'?document.activeElement:null,was=btn&&btn.textContent;
+  if(btn){btn.disabled=true;btn.textContent='Working…'}
+  let r,d={};try{r=await fetch(url,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});d=await r.json().catch(()=>({}))}catch(e){r={ok:false,status:'no answer from Gadget Forge'}}
+  if(btn&&document.contains(btn)){btn.disabled=false;btn.textContent=was}
+  if(!r.ok)toast(d.detail||d.error||`That did not work (${r.status}).`,true);else{last='';load()}return r.ok};
 const when=t=>t?new Date(String(t).replace(' ','T')+(/[Z+]/.test(String(t).slice(10))?'':'Z')):null;
 const ago=t=>{const d=when(t);if(!d)return '';const s=(Date.now()-d)/1000;return s<90?'just now':s<5400?Math.round(s/60)+' minutes ago':s<129600?Math.round(s/3600)+' hours ago':Math.round(s/86400)+' days ago'};
 const ul=(a,cls)=>a&&a.length?`<ul>${a.map(x=>`<li class="${cls||''}">${esc(x)}</li>`).join('')}</ul>`:'';
@@ -77,7 +80,8 @@ function decisionHtml(x){const c=x.card,f=x.facts;
     <div class="cols"><div><h4>Checked by code</h4>${ul(f.checked)||'<p class="none">Nothing yet.</p>'}</div><div><h4>Not checked</h4>${ul(f.notChecked)||'<p class="none">Nothing known.</p>'}</div></div>
     ${c&&c.unasked.length?`<h4>Done without being asked</h4>${ul(c.unasked)}`:''}
     ${c?`<div class="look"><b>Worth a look first:</b> ${esc(c.look_at)}</div><div class="rec"><b>${rec}</b> ${esc(c.because)} <span class="none">(From the Examiner, which did not build it.)</span></div>`:''}
-    <div class="yn"><div><button class="btn go2" onclick="decide('${x.id}','approve')">Approve</button>${esc(c?c.if_yes:'It is merged and its test is run once more.')} ${esc(f.undo)}</div><div><button class="btn danger" onclick="decide('${x.id}','reject')">Reject</button>${esc(c?c.if_no:'Nothing changes.')}<input id="note-${x.id}" placeholder="Why not (needed to reject)"></div></div>${tech(x)}</div>`}
+    ${x.cameBack?`<div class="pending">${esc(x.cameBack)}</div>`:''}
+    ${x.approved?`<div class="look"><b>Approved by you.</b> It is being checked against what has landed since, then merged. This can take a few minutes; the card goes when it is done.</div>${tech(x)}</div>`:`<div class="yn"><div><button class="btn go2" onclick="decide('${x.id}','approve')">Approve</button>${esc(c?c.if_yes:'It is merged and its test is run once more.')} ${esc(f.undo)}</div><div><button class="btn danger" onclick="decide('${x.id}','reject')">Reject</button>${esc(c?c.if_no:'Nothing changes.')}<input id="note-${x.id}" placeholder="Why not (needed to reject)"></div></div>${tech(x)}</div>`}`}
 async function detail(){if(!open){$('detail').innerHTML='';return}
   const d=await (await fetch('/swarm/items/'+open)).json(),i=d.item;
   $('detail').innerHTML=`<h2>${esc(i.plain||i.title)} <small>${esc(i._id)}</small></h2><p class="none">${esc(i.request||i.title)}</p>

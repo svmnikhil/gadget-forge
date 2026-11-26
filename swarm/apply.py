@@ -123,7 +123,8 @@ def apply(db, item, repo=None, worktrees=None, who="code", caps=None, log_dir=No
                                   capture_output=True, text=True)
     if r.returncode != 0:
         _git(repo, "merge", "--abort", check=False)
-        why = f"the merge into {target} did not go through: {r.stderr.strip()[:200]}"
+        said = (r.stderr.strip() or r.stdout.strip()).splitlines()
+        why = f"the merge into {target} did not go through: {' '.join(said[-2:])[:200] or 'git gave no reason'}"
         if item["status"] == "checking":
             queue.block(db, item_id, "director", why)
         else:
@@ -191,13 +192,67 @@ def undo(db, item, repo=None, who="director", why="undone by the director"):
     return db.work_items.find_one({"_id": item_id})
 
 
-def approve(db, item_id, repo=None, worktrees=None, caps=None, log_dir=None):
-    """The director says yes to a high-urgency change: it is applied exactly as a low-urgency one would be."""
+def approve(db, item_id, **_):
+    """The director says yes. This only records the yes and returns at once: the page must not hang while code
+    brings the change up to date, checks it again and merges it. The supervisor does that on its next tick
+    (finish_approvals), whether or not the swarm is switched on."""
     item = db.work_items.find_one({"_id": item_id})
     if not item or item["status"] != "awaiting_director":
         raise queue.QueueError(f"{item_id} is not waiting for the director")
+    if approved(item):
+        raise queue.QueueError("You have already approved this. It is being checked against what has landed since, then merged.")
     _note(db, item_id, "director", "approved")
-    return apply(db, item, repo, worktrees, who="director", caps=caps, log_dir=log_dir)
+    return db.work_items.find_one({"_id": item_id})
+
+
+def approved(item):
+    """True when the director has said yes to the change as it now stands: an approval recorded after the last
+    time code put it to them."""
+    asked = said = -1
+    for n, d in enumerate(item.get("decisions", [])):
+        if d["who"] == "code" and d["what"].startswith("high urgency"):
+            asked = n
+        if d["who"] == "director" and d["what"] == "approved":
+            said = n
+    return item["status"] == "awaiting_director" and said > asked
+
+
+def finish_approved(db, item, repo=None, worktrees=None, caps=None, log_dir=None):
+    """Carry out an approval. Other work may have landed since the checks ran, so the change is first brought up
+    to date; if that moved anything the full checks run again; only then is it merged. A change that no longer
+    fits goes back to its builder and will be put to the director again: what they approved is not what would land."""
+    repo, item_id = Path(repo or ROOT), item["_id"]
+    base, why = bring_up_to_date(item, repo, worktrees)
+    if why:
+        queue.transition(db, item_id, "examined", card=None, cardTries=0, urgency=None, urgencyReasons=[],
+                         what=f"approved, but not merged: {why}. It goes back to be rebuilt on top of that, and will "
+                              "be put to the director again.")
+        return db.work_items.find_one({"_id": item_id})
+    if base != item["base"]:
+        db.work_items.update_one({"_id": item_id}, {"$set": {"base": base}})
+        item = db.work_items.find_one({"_id": item_id})
+        res = checks.run(item, repo=repo, base=base, branch=item["branch"], capabilities=caps or capabilities(),
+                         log_dir=log_dir)
+        summary = _first_lines(res)
+        ok = res["verdict"] == "pass" or (res["verdict"] == "fault" and res["unavailable"])
+        db.work_items.update_one({"_id": item_id}, {"$set": {"lastCheck": {
+            "verdict": res["verdict"], "stage": res["stage"], "summary": summary, "log": res["log"],
+            "unavailable": res["unavailable"], "at": queue.now()}},
+            "$push": {"evidence": {"kind": "cascade_after_approval", "ref": res["log"], "at": queue.now()}}})
+        if not ok:
+            queue.transition(db, item_id, "examined", card=None, cardTries=0, urgency=None, urgencyReasons=[],
+                             what=f"approved, but not merged: with what has landed since, the checks no longer pass "
+                                  f"({summary[:160]}). It goes back to be rebuilt.")
+            return db.work_items.find_one({"_id": item_id})
+    out = apply(db, db.work_items.find_one({"_id": item_id}), repo, worktrees, who="director", caps=caps, log_dir=log_dir)
+    if out["status"] == "awaiting_director":         # the merge itself refused: do not try again every tick
+        _note(db, item_id, "code", "high urgency: the approved merge did not go through; it needs a look")
+    return out
+
+
+def finish_approvals(db, **kw):
+    return [finish_approved(db, i, **kw) for i in db.work_items.find({"status": "awaiting_director", "lease": None})
+            if approved(i)]
 
 
 def reject(db, item_id, note, repo=None, worktrees=None):

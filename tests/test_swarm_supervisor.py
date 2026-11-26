@@ -336,3 +336,17 @@ def test_when_its_own_code_has_changed_on_disk_the_viewer_restarts_before_the_ne
     assert w.sup.tick(w.db) is None and calls == ["restart"]
     assert not w.sup.enabled(w.db) and "could not restart" in w.sup.status(w.db)["pausedWhy"]
     assert not w.db.swarm_turns.find_one(), "no turn runs on stale code"
+
+
+def test_an_approval_is_carried_out_even_while_the_swarm_is_paused(world, monkeypatch):
+    from swarm import apply
+    w, done = world, []
+    monkeypatch.setattr(apply, "finish_approvals", lambda db, **kw: done.append(sorted(kw)))
+    it = item(w.db, "examined")
+    for s_ in ("preflight", "building", "checking"):
+        queue.transition(w.db, it["_id"], s_)
+    queue.transition(w.db, it["_id"], "awaiting_director", what="high urgency: touches a check")
+    assert w.sup.tick(w.db) is None and done == [], "not approved: nothing to do"
+    apply.approve(w.db, it["_id"])
+    assert not w.sup.enabled(w.db) and w.sup.tick(w.db) is None
+    assert done == [["repo", "worktrees"]] and w.sup.current is None and w.sup.gate.state()["running"] is None
