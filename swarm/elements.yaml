@@ -102,6 +102,8 @@ elements:
       - swarm/secrets.py
       - tests/test_swarm_secrets.py
       - swarm/events.py
+      - swarm/epoch.py
+      - tests/test_swarm_epoch.py
       - tests/test_swarm_events.py
       - scripts/sw1_profile_probe.py
       - scripts/sw1_profile_probe.command

@@ -108,8 +108,17 @@ def judge(db, item, repo=None, worktrees=None, caps=None, log_dir=None):
     verdict = urgency.classify(urgency.facts(repo, item["base"], item["branch"]), item["element"], res,
                                failures=queue.failures(item), braked=urgency.braked(db))
     db.work_items.update_one({"_id": item_id}, {"$set": {"urgency": verdict["urgency"],
-                                                        "urgencyReasons": verdict["reasons"]}})
-    if verdict["urgency"] == "high":
+                                                        "urgencyReasons": verdict["reasons"],
+                                                        "flags": verdict.get("flags", [])}})
+    if verdict["urgency"] == "hold":
+        from . import epoch as _epoch
+        open_epoch = _epoch.current(db)
+        if open_epoch and not open_epoch.get("endedAt"):
+            # Built and checked, not merged: one yes or no for the whole batch when the epoch ends.
+            queue.transition(db, item_id, "awaiting_director", held=open_epoch["_id"],
+                             what="high urgency (held to the end of the epoch): " + "; ".join(verdict["reasons"])[:380])
+            return db.work_items.find_one({"_id": item_id})
+    if verdict["urgency"] in ("high", "hold"):                 # no epoch is open, so a held change is asked now
         queue.transition(db, item_id, "awaiting_director", what="high urgency: " + "; ".join(verdict["reasons"])[:400])
         return db.work_items.find_one({"_id": item_id})
     return apply(db, db.work_items.find_one({"_id": item_id}), repo, worktrees, who="code", caps=caps, log_dir=log_dir)

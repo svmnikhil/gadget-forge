@@ -438,7 +438,7 @@ def needs_card(db):
     out = []
     for i in db.work_items.find({"status": {"$in": ["awaiting_director", "blocked"]}, "lease": None}).sort("updatedAt", 1):
         ask = i["status"] == "awaiting_director" or (i.get("kind") == "question" and i.get("blockedOn") == "director")
-        if ask and not i.get("card") and i.get("cardTries", 0) < 2:
+        if ask and not i.get("card") and i.get("cardTries", 0) < 2 and not i.get("held"):   # a held change gets no card
             out.append(i)
     return out
 

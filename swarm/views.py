@@ -109,13 +109,14 @@ def overview(db, status=None):
     hidden = ("needs_split", "planned", "caught_up")   # a split or a plan lives on in its children; not dead work
     items = [i for i in items if (i.get("release") or {}).get("reason") not in hidden]
     epoch = db.epochs.find_one({"verdict": None}, sort=[("openedAt", -1)])
-    asks = sorted((i for i in items if i["status"] == "awaiting_director"
+    from . import epoch as _epoch
+    asks = sorted((i for i in items if (i["status"] == "awaiting_director" and not i.get("held"))
                    or (i["status"] == "blocked" and i.get("kind") == "question")), key=lambda i: i["updatedAt"])
     return {"status": status or {}, "needsYou": needs, "brief": director.brief(db),
             "decisions": [decision(i) for i in asks],
             "stuck": [stuck(i) for i in items if i["status"] == "blocked" and i.get("kind") != "question"],
             "queue": {name: [row(i) for i in items if i["status"] in sts] for name, sts in groups.items()},
-            "epoch": epoch and {"id": epoch["_id"], "hypothesis": epoch["hypothesis"], "target": epoch["target"]},
+            "epoch": _epoch.view(db),
             "turns": list(db.swarm_turns.find().sort("startedAt", -1).limit(12)),
             "brakes": urgency.braked(db),
             "counters": list(db.swarm_counters.find())}

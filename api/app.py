@@ -414,6 +414,52 @@ def swarm_drop(item_id: str, body: SwarmNote):
     return _j(_swarm(swarm_queue.drop, db(), item_id, "director", body.text))
 
 
+class EpochOpen(BaseModel):
+    target: str
+    steps: list[int] = []
+    turns: int = 120
+    cost: float = 60.0
+
+
+class EpochDecision(BaseModel):
+    keep: bool
+
+
+class HeldDecision(BaseModel):
+    yes: bool
+    text: str = ""
+
+
+@app.post("/swarm/epoch")
+def swarm_epoch_open(body: EpochOpen):
+    """The director names a target; code marks the start and measures the scorecard."""
+    from swarm import epoch as swarm_epoch
+    e = _swarm(swarm_epoch.open, db(), body.target, body.steps, body.turns, body.cost)
+    return _j({"id": e["_id"]})
+
+
+@app.post("/swarm/epoch/decide")
+def swarm_epoch_decide(body: EpochDecision):
+    from swarm import apply as swarm_apply, epoch as swarm_epoch
+    e = swarm_epoch.current(db())
+    if not e:
+        raise HTTPException(409, "no epoch is waiting for a decision")
+    out = _swarm(swarm_epoch.decide, db(), e["_id"], body.keep,
+                 lambda item: swarm_apply.undo(db(), item, who="director", why="the epoch was undone"))
+    return _j({"verdict": out["verdict"], "undoFailed": out.get("undoFailed", [])})
+
+
+@app.post("/swarm/epoch/held")
+def swarm_epoch_held(body: HeldDecision):
+    from swarm import apply as swarm_apply, epoch as swarm_epoch
+    e = swarm_epoch.current(db())
+    if not e:
+        raise HTTPException(409, "no epoch is waiting for a decision")
+    n = _swarm(swarm_epoch.decide_held, db(), e["_id"], body.yes, lambda i: swarm_apply.approve(db(), i),
+               lambda i, note: swarm_apply.reject(db(), i, note), body.text)
+    return _j({"decided": n})
+
+
 @app.post("/swarm/seen")
 def swarm_seen():
     """The director has caught up: the brief starts again from now."""

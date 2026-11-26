@@ -151,6 +151,9 @@ function handle(ev) {
       link('a-conductor', 'g-queue', 'a'); return say(`New work in the queue (from ${ev.who})`, 'a', at);
     case 'decided': link('you', res || 'g-queue', 'w'); return say(`You ${ev.what}: ${title(ev.item)}`, '', at);
     case 'paused': link('c-supervisor', 'you', 'r'); flash('c-supervisor', 'bad', 120000); sub('c-supervisor', 'paused: ' + (ev.why || '')); return say('The swarm paused itself: ' + (ev.why || ''), 'r', at);
+    case 'epoch_started': link('c-supervisor', 'g-roadmap', 'a'); return say('An epoch began: the commit is marked and the scorecard measured', 'a', at);
+    case 'epoch_ended': link('c-supervisor', 'you', 'r'); return say('The epoch has ended: ' + (ev.why || '') + '. Your decisions are waiting', 'r', at);
+    case 'epoch_decided': link('you', 'g-roadmap', 'w'); return say(`You ${ev.what} the epoch`, '', at);
     case 'switched': link('you', 'c-supervisor', 'w'); return say(`You switched the swarm ${ev.on ? 'on' : 'off'}`, '', at);
   }
 }
@@ -176,14 +179,18 @@ window.onSwarm = d => {
   W('w-youlog').innerHTML = (dec.slice(0, 4).map(x => `<p><span class="q">${x.kind === 'question' ? 'Asks' : 'Wants your OK'}:</span> ${E((x.headline || '').slice(0, 80))}</p>`).join('') + (b.youWouldNotice || []).slice(0, 3).map(x => `<p>${E(String(x.text).slice(0, 80))}<em>↳ landed${x.appliedBy === 'you' ? ', you approved' : ''}</em></p>`).join('')) || '<p style="color:#8c8c86">Nothing between you and the swarm yet.</p>';
   W('w-younow').innerHTML = `<small>Now</small>${dec.length ? '<a href="#" id="w-openok">Your OK is needed</a>' : stuck.length ? '<a href="#" id="w-openstuck">Something is stuck</a>' : 'Nothing waits for you'}`;
   const road = (b.roadmap || [])[0];
-  W('w-goalsub').innerHTML = road ? `<b>${E(road.title)}</b> · ${road.steps.filter(x => x.state === 'landed').length} of ${road.steps.length} steps landed` : 'No roadmap read yet';
+  const ep = d.epoch, over = !!(ep && ep.ended);
+  W('w-goalsub').innerHTML = ep ? `<b>${E(ep.target)}</b> · ${ep.steps.length ? ep.steps.filter(x => x.state === 'landed').length + ' of ' + ep.steps.length + ' target steps · ' : ''}${ep.used.turns}/${ep.turnBudget} turns · about $${Number(ep.used.cost).toFixed(2)} of $${ep.costBudget}${ep.held.length ? ' · ' + ep.held.length + ' held for you' : ''}${over ? ' · <b style="color:#ff4d5a">ended</b>' : ''}`
+    : (road ? `<b>${E(road.title)}</b> · ${road.steps.filter(x => x.state === 'landed').length} of ${road.steps.length} steps landed` : 'No roadmap read yet') + ' · <a href="#" id="w-openepoch" style="color:#f5a524">no epoch is open: start one</a>';
+  W('epochcard').innerHTML = over ? epochHtml(ep) : '';
   const qs = W('wn-g-queue').querySelector('span'), qrest = `${(q.waiting || []).length} waiting · ${(q.working || []).length} in work · ${(q.landed || []).length} landed`; qs.textContent = qs.dataset.rest = qrest;
   const rs = W('wn-g-roadmap').querySelector('span'), rrest = road ? road.steps.filter(x => x.state === 'in progress').map(x => x.n + '. ' + x.title).slice(0, 2).join(' · ') || 'the plan and its steps' : 'the plan and its steps'; if (rs.textContent === (rs.dataset.rest || '')) rs.textContent = rrest; rs.dataset.rest = rrest;
   const ss = W('wn-c-supervisor').querySelector('span'), srest = !s.canStart ? 'cannot start: ' + (s.whyNot || '') : s.pausedWhy ? 'paused: ' + s.pausedWhy : s.enabled ? 'running' : 'switched off'; if (ss.textContent === (ss.dataset.rest || '')) ss.textContent = srest; ss.dataset.rest = srest;
   W('wn-c-supervisor').classList.toggle('bad', !!s.pausedWhy || !s.canStart);
-  W('b-ok').hidden = !dec.length; W('b-ok').textContent = `Your OK is needed (${dec.length})`;
-  if (!dec.length) okLater = false;
-  W('okwrap').hidden = !dec.length || okLater;
+  const need = dec.length || over;
+  W('b-ok').hidden = !need; W('b-ok').textContent = over ? 'The epoch has ended: decide' : `Your OK is needed (${dec.length})`;
+  if (!need) okLater = false;
+  W('okwrap').hidden = !need || okLater;
   W('w-key').innerHTML = `<b style="color:#2fd16c">Green</b>: reads, and checks that pass. <b style="color:#f5a524">Amber</b>: writes, submissions and merges. <b style="color:#ff4d5a">Red</b>: asks you, fails or is undone. White: code starting and ending turns, and you. Lines fade after 45 seconds.`;
   if (!seeded) {                                   // nothing live yet: show the last turn, faint
     seeded = true;
@@ -192,13 +199,31 @@ window.onSwarm = d => {
   }
   redraw();
 };
+function epochHtml(ep) {
+  const r = ep.recommend || {}, held = ep.heldDecided ? [] : ep.held;
+  return `<div class="card"><div class="kind">The epoch has ended · ${E(ep.endReason || '')}</div><h3>${E(ep.target)}</h3>
+  <table><tr><th>Measured by code</th><th>At the start</th><th>Now</th><th></th></tr>${ep.rows.map(x => `<tr><td>${E(x.label)}</td><td>${E(x.beforeText)}</td><td>${E(x.afterText)}</td><td class="${x.verdict}">${E(x.verdict)}</td></tr>`).join('')}</table>
+  <div class="rec"><b>The numbers suggest: ${r.keep === false ? 'undo' : 'keep'}.</b> ${E(r.because || '')} <span class="none">(${ep.used.turns} turns, about $${Number(ep.used.cost).toFixed(2)}.)</span></div>
+  <h4>What landed (${ep.landed.length})</h4>${ep.landed.length ? '<ul>' + ep.landed.slice(0, 10).map(x => `<li>${E(x.text)}</li>`).join('') + (ep.landed.length > 10 ? `<li class="raw">and ${ep.landed.length - 10} more, in the drawer</li>` : '') + '</ul>' : '<p class="none">Nothing landed.</p>'}
+  ${held.length ? `<h4>Held for you: ${held.length} change${held.length === 1 ? '' : 's'} to the swarm's own rules</h4><ul>${held.map(x => `<li>${E(x.text)}<span class="none"> · ${E((x.why || []).join('; '))}</span></li>`).join('')}</ul>
+  <div class="yn"><div><button class="btn go2" onclick="epochHeld(true)">Yes to all ${held.length}</button>Each is checked again, then merged.</div><div><button class="btn danger" onclick="epochHeld(false)">No to all</button>They go back with your reason.<input id="held-note" placeholder="Why not (needed to say no)"></div></div>` : ''}
+  <h4>The epoch itself</h4><div class="yn"><div><button class="btn go2" onclick="epochDecide(true)">Keep the epoch</button>Everything it landed stays. Then you name the next target.</div><div><button class="btn danger" onclick="epochDecide(false)">Undo the epoch</button>Every change it landed is reverted, newest first. Each revert can itself be undone.</div></div></div>`;
+}
+window.epochDecide = keep => { if (!keep && !confirm('Undo every change this epoch landed? Each is one revert and can itself be undone.')) return; call('POST', '/swarm/epoch/decide', {keep}); };
+window.epochHeld = yes => call('POST', '/swarm/epoch/held', {yes, text: (W('held-note') || {}).value || ''});
+window.startEpoch = () => {
+  const road = (((lastD || {}).brief || {}).roadmap || [])[0], target = prompt('What should this epoch deliver, in a sentence?', road ? road.title : '');
+  if (!target) return;
+  const turns = Number(prompt('How many turns may it use before it stops and asks you?', '120')) || 120;
+  call('POST', '/swarm/epoch', {target, steps: road ? road.steps.filter(x => x.state !== 'landed').map(x => x.n) : [], turns, cost: Math.round(turns * 0.6)});
+};
 window.openDrawer = focus => { W('drawer').hidden = false; if (focus) setTimeout(() => W('req').focus(), 50); };
 W('b-all').onclick = () => { W('drawer').hidden = !W('drawer').hidden; };
 W('b-ask').onclick = () => window.openDrawer(true);
 W('drawer-x').onclick = () => { W('drawer').hidden = true; };
 W('b-ok').onclick = () => { okLater = false; W('okwrap').hidden = false; };
 W('ok-hide').onclick = () => { okLater = true; W('okwrap').hidden = true; };
-document.addEventListener('click', e => { if (e.target.id === 'w-openok') { e.preventDefault(); W('b-ok').onclick(); } if (e.target.id === 'w-openstuck') { e.preventDefault(); window.openDrawer(); } });
+document.addEventListener('click', e => { if (e.target.id === 'w-openok') { e.preventDefault(); W('b-ok').onclick(); } if (e.target.id === 'w-openstuck') { e.preventDefault(); window.openDrawer(); } if (e.target.id === 'w-openepoch') { e.preventDefault(); window.startEpoch(); } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { W('drawer').hidden = true; if (!W('okwrap').hidden) W('ok-hide').onclick(); } });
 
 // ---- the connection, and replay ---------------------------------------------------------------------------------

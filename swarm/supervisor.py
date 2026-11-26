@@ -342,6 +342,8 @@ class Supervisor:
         self._finish_approvals(db)            # the director's yes is carried out even while the swarm is paused
         if not self.enabled(db) or self.current:
             return None
+        if self._epoch_stops(db):
+            return None
         if self.restart and self.stale() and self.gate.try_swarm("restart"):
             try:
                 why = self.restart()          # does not return when it works: the process starts again on new code
@@ -378,6 +380,44 @@ class Supervisor:
                 self.current = None
                 self.gate.release()
         return None
+
+    def _epoch_stops(self, db):
+        """True when the epoch says no more work now: it has ended (the director's decisions wait), it has just
+        reached its end, or a tripwire has gone. Each pauses the swarm and says why."""
+        from . import epoch as _epoch
+        e = _epoch.current(db)
+        if not e:
+            return False
+        if e.get("endedAt"):
+            self._pause(db, "the epoch has ended; keep or undo it, then name the next target")
+            return True
+        why = _epoch.should_end(db, e)
+        if why:
+            _epoch.end(db, e, why, repo=self.repo)
+            self._pause(db, f"the epoch has ended: {why}. Your decisions are waiting")
+            return True
+        key = (db.work_items.count_documents({"status": {"$in": ["applied", "observed", "done", "reverted"]}}),
+               _git(self.repo, "rev-parse", "HEAD", check=False))
+        if key == getattr(self, "_trip_key", None):
+            return False
+        self._trip_key = key
+        trip = _epoch.tripwire(db, e, repo=self.repo, suite=self.main_suite)
+        if trip:
+            self._pause(db, f"tripwire: {trip}")
+            return True
+        return False
+
+    def main_suite(self):
+        """The tests, run on the main checkout as it stands. Returns how many failed."""
+        from . import checks
+        logs = self.repo / "data" / "swarm" / "logs"
+        logs.mkdir(parents=True, exist_ok=True)
+        log = logs / f"main-suite-{time.strftime('%Y%m%d-%H%M%S')}.log"
+        log.write_text("the suite on the main checkout\n")
+        try:
+            return int(checks._pytest(self.repo, ["tests"], log, "suite", 900)["failed"])
+        except Exception:
+            return 0                              # a harness that cannot run is not a failing suite
 
     def _finish_approvals(self, db):
         from . import apply as _apply

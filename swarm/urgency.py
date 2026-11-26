@@ -1,13 +1,19 @@
-"""Urgency: how much rides on a change if it is wrong. Code assigns it from facts about the change.
+"""Land, hold or ask: what happens to a change that passed its checks. Code decides from facts about the change.
 
-    low  -> the swarm applies it without asking
-    high -> it is put to the director (Nikhil), with the reasons below
+    low  -> it lands, and is listed in the brief with one-click undo
+    hold -> it changes the swarm's own judge (its checks, these rules, the scorecard, frozen tests, the model map,
+            the agents' briefs, the roadmap): built and checked, then one yes or no from the director for the
+            whole batch when the epoch ends
+    high -> the director (Nikhil) is asked now: undo cannot reverse it (installs, outside services, users' data,
+            publishing, the secrets store), or it removes a safety check or changes a safety limit, or it could
+            not be verified
 
-classify() takes the files touched, each file's diff, the cascade's result and the item's history. It
-never takes an agent's opinion: there is no argument through which an agent can say "this is safe".
-When the classifier cannot inspect something (a binary file, a diff it cannot read), that is high.
+Decided by the director on 2026-11-26 after 26 of 27 one-at-a-time asks were approved (agent-swarm.md, section 7).
+classify() takes the files touched, each file's diff, the cascade's result and the item's history. It never takes
+an agent's opinion: there is no argument through which an agent can say "this is safe". When the classifier
+cannot inspect something (a binary file, a diff it cannot read), the director is asked.
 
-Changing this file is itself high urgency, as is changing anything else in POWERS.
+This file is changed by the director's hand and by no agent: a change to it by the swarm is held.
 """
 import re
 import subprocess
@@ -29,6 +35,8 @@ INSTALLS = ("requirements.txt", "requirements-*.txt", "pyproject.toml", "setup.p
             "sim/package-lock.json", "**/package.json", "**/package-lock.json", "start.command")
 RULER = ("evaluation/**", "tests/acceptance/**", "scorecard/**", "**/scorecard*", "**/noise_bands*")
 MIGRATIONS = ("forge/migrations.py",)
+SECRET_FILES = ("swarm/secrets.py",)                          # the one place a token is held
+SAFETY_FILES = ("forge/gates.py", "forge/gates_*.py", "method/**")   # a check removed here is a design check removed
 TEXT_ONLY = (".md", ".txt", ".rst")
 # Page markup, styles and page scripts hold no check: `max-width: 40rem` is not a limit and a "Power & pins"
 # tab label is not power logic. The limit and safety rules skip these files; every other rule still applies.
@@ -86,12 +94,25 @@ def _threshold_changes(added, removed):
 
 def classify(files, element, check, failures=0, braked=(), emap=None):
     """files: [{"path", "status": A|M|D, "diff": unified diff text or None when it could not be read}].
-    check: the cascade's result (swarm/checks.run). Returns {"urgency": "low"|"high", "reasons": [...]}."""
-    reasons = []
+    check: the cascade's result (swarm/checks.run).
+    Returns {"urgency": "low"|"hold"|"high", "reasons": [...], "held": [...], "flags": [...]}.
+
+      low   it lands. `flags` are things the brief points out (an edited test, a changed limit).
+      hold  it changes the swarm's own judge: built and checked, then put to the director at the end of the
+            epoch as one batch. `reasons` is why it is held.
+      high  the director is asked now: undo cannot reverse it, or it loosens a safety check, or it could not be
+            verified. `reasons` is why."""
+    asks, holds, flags = [], [], []
+
+    def add(to, why):
+        if why not in to:
+            to.append(why)
 
     def high(why):
-        if why not in reasons:
-            reasons.append(why)
+        add(asks, why)
+
+    def hold(why):
+        add(holds, why)
 
     if not check or check.get("verdict") != "pass":
         high(f"the check cascade did not pass ({(check or {}).get('verdict', 'not run')})")
@@ -110,40 +131,46 @@ def classify(files, element, check, failures=0, braked=(), emap=None):
         path, status, diff = f["path"], f.get("status", "M"), f.get("diff")
         added, removed = _lines(diff)
         doc = path.endswith(TEXT_ONLY) and not _match(path, POWERS)
-        if _match(path, POWERS):
-            high(f"{path}: changes what the swarm may do without asking")
+        if _match(path, SECRET_FILES):
+            high(f"{path}: the secrets store, which holds your token")
+        elif _match(path, POWERS):
+            hold(f"{path}: changes what the swarm may do without asking")
         if _match(path, RULER) or (emap and "evaluation" in elements.owners(path, emap)) or \
                 (emap is None and elements.owner(path) == "evaluation"):
-            high(f"{path}: touches the ruler (scorecard, evaluation sets, noise bands or a frozen test)")
+            hold(f"{path}: touches the ruler (scorecard, evaluation sets, noise bands or a frozen test)")
         if _match(path, USER_DATA):
             high(f"{path}: touches users' ideas, local data or secrets")
         if _match(path, INSTALLS):
             high(f"{path}: changes what gets installed or run on the user's computer")
         if _match(path, KEEP) and status == "D":
             high(f"{path}: removes tray code the director said to keep")
-        if status == "D" and not TEST_FILE.search(path) and not _match(path, KEEP):
-            pass                              # deleting ordinary code is undone by a revert
         if diff is None:
             high(f"{path}: the change could not be read (binary or too large), so it cannot be judged")
             continue
         if TEST_FILE.search(path):
             if status == "D":
-                high(f"{path}: deletes a test")
-            elif status == "M" and (removed or any(SKIP.search(ln) for ln in added)):
-                high(f"{path}: edits an existing test")
+                hold(f"{path}: deletes a test")
             elif any(SKIP.search(ln) for ln in added):
-                high(f"{path}: adds a skipped or expected-to-fail test")
+                hold(f"{path}: adds a skipped or expected-to-fail test")
+            elif status == "M" and removed and path.endswith("conftest.py"):
+                hold(f"{path}: edits what every test runs under")
+            elif status == "M" and removed:
+                add(flags, f"{path}: edits an existing test")
         elif not doc:
-            if any(ASSERTION.match(ln) for ln in removed):
-                high(f"{path}: removes a check (an assert or raise)")
-            if any(SKIP.search(ln) for ln in added):
-                high(f"{path}: skips or deselects tests")
             page = _match(path, PRESENTATION)
+            gate = _match(path, SAFETY_FILES)
+            gone = [ln for ln in removed if ASSERTION.match(ln)]
+            if any(gate or SAFETY.search(ln) for ln in gone):
+                high(f"{path}: removes a safety check")
+            elif gone:
+                add(flags, f"{path}: removes a check (an assert or raise)")
+            if any(SKIP.search(ln) for ln in added):
+                hold(f"{path}: skips or deselects tests")
             changed_limits = [] if page else _threshold_changes(added, removed)
-            if changed_limits:
-                high(f"{path}: changes a limit or threshold ({changed_limits[0][:60]})")
-            if not page and any(SAFETY.search(ln) for ln in added + removed):
-                high(f"{path}: touches power, current, thermal or protection logic")
+            if any(SAFETY.search(ln) for ln in changed_limits):
+                high(f"{path}: changes a safety limit ({next(ln for ln in changed_limits if SAFETY.search(ln))[:60]})")
+            elif changed_limits:
+                add(flags, f"{path}: changes a limit or threshold ({changed_limits[0][:60]})")
             if any(OUTSIDE.search(ln) for ln in added):
                 high(f"{path}: reaches outside the repo (install, publish, push, download)")
             hosts = {h.lower() for ln in added for h in URL.findall(ln)} - \
@@ -152,11 +179,10 @@ def classify(files, element, check, failures=0, braked=(), emap=None):
                 high(f"{path}: adds an outside service ({sorted(hosts)[0]})")
             if any(IDEAS.search(ln) for ln in added):
                 high(f"{path}: adds code that merges, edits or deletes users' ideas")
-            if any(SECRETS.search(ln) for ln in added + removed):
-                high(f"{path}: touches how secrets are handled")
         if _match(path, MIGRATIONS) and any(DESTRUCTIVE.search(ln) for ln in added):
             high(f"{path}: a migration that drops or rewrites data cannot be undone by a git revert")
-    return {"urgency": "high" if reasons else "low", "reasons": reasons}
+    level = "high" if asks else "hold" if holds else "low"
+    return {"urgency": level, "reasons": asks if asks else holds, "held": holds, "flags": flags}
 
 
 def facts(repo, base, branch):

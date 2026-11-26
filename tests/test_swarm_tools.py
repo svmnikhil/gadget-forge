@@ -32,7 +32,7 @@ class World:
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")
         files = {"swarm/elements.yaml": ELEMENTS, ".gitignore": ".loop/\ndata/\n", "web/page.html": "<p>hi</p>\n",
-                 "pkg/__init__.py": "def double(x):\n    if x is None:\n        raise ValueError('no value')\n    return x * 2\n",
+                 "pkg/__init__.py": "def double(x):\n    if x is None:\n        raise ValueError('no value: over the current limit')\n    return x * 2\n",
                  "tests/test_pkg.py": "from pkg import double\n\n\ndef test_double():\n    assert double(2) == 4\n"}
         for path, text in files.items():
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
@@ -251,7 +251,7 @@ def test_a_high_urgency_change_waits_for_the_director_and_is_not_applied(w):
     i = w.handed_off({"pkg/triple.py": GOOD, "pkg/__init__.py": weaker}, files=("pkg/triple.py", "pkg/__init__.py"))
     waiting = w.judge(i)
     assert waiting["status"] == "awaiting_director" and waiting["urgency"] == "high"
-    assert any("removes a check" in r for r in waiting["urgencyReasons"])
+    assert any("removes a safety check" in r for r in waiting["urgencyReasons"])
     assert "raise ValueError" in (w.repo / "pkg/__init__.py").read_text(), "not applied"
     with pytest.raises(queue.QueueError):
         apply.reject(w.db, i, "  ", repo=w.repo, worktrees=w.wts)

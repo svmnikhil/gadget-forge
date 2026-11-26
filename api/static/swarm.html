@@ -53,6 +53,7 @@ body.war{background:#0a0a0a;margin:0;min-height:100vh}
 #replaybar{max-width:1380px;margin:0 auto 12px;border:1px solid var(--a);color:var(--a);padding:7px 12px;display:flex;gap:12px;align-items:center;text-transform:none;letter-spacing:0}
 #okwrap{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:40;display:flex;align-items:flex-start;justify-content:center;padding:70px 16px 24px;overflow:auto}#okwrap[hidden],#drawer[hidden]{display:none}
 #okwrap .okbox{background:var(--paper,#f4f1ea);max-width:760px;width:100%;padding:16px 18px 6px;box-shadow:8px 8px 0 #f5a524;margin:0}
+#epochcard table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}#epochcard td,#epochcard th{padding:5px 8px;border-bottom:1px solid var(--rule);text-align:left}#epochcard .worse{color:var(--red);font-weight:600}#epochcard .better{color:var(--add);font-weight:600}
 #okwrap .okhead{display:flex;align-items:center;gap:10px;margin-bottom:12px;font:600 12px 'JetBrains Mono',monospace;letter-spacing:.14em;text-transform:uppercase}#okwrap .okhead b{background:#f6e3a1;color:#6b4e00;padding:3px 10px}#okwrap .okhead .grow{flex:1}
 #drawer{position:fixed;top:0;right:0;bottom:0;width:min(760px,96vw);background:var(--paper,#f4f1ea);z-index:30;overflow:auto;padding:16px 22px 60px;margin:0;max-width:none;box-shadow:-8px 0 0 #3a3a37}#drawer .x{float:right}
 @media(max-width:900px){#war .grid{grid-template-columns:1fr;gap:14px}#war svg{display:none}#war .spine{grid-template-columns:1fr 1fr}}
@@ -73,7 +74,7 @@ body.war{background:#0a0a0a;margin:0;min-height:100vh}
 <div class="spine" id="w-spine"><span class="tag">MongoDB · on this Mac</span></div>
 <div class="key" id="w-key"></div></div>
 </section>
-<div id="okwrap" hidden><div class="sw okbox"><div class="okhead"><b>Your OK is needed</b><small id="dcount"></small><span class="grow"></span><button class="btn sm ghost" id="ok-hide">Later</button></div><div id="decisions"></div></div></div>
+<div id="okwrap" hidden><div class="sw okbox"><div class="okhead"><b>Your OK is needed</b><small id="dcount"></small><span class="grow"></span><button class="btn sm ghost" id="ok-hide">Later</button></div><div id="epochcard"></div><div id="decisions"></div></div></div>
 <aside id="drawer" class="sw" hidden><button class="btn sm ghost x" id="drawer-x">Close</button>
 <h2>Ask for something</h2>
 <div class="newreq"><textarea id="req" placeholder="Say what should change, in plain words. The swarm turns it into work with its own test. Never paste a token here: tokens go in the field on the bench page."></textarea><button class="btn" id="send">Add</button></div>
