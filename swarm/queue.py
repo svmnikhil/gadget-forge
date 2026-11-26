@@ -30,7 +30,7 @@ TRANSITIONS = {
     "preflight": {"building", "examined", "released", "blocked"},     # examined: the approach was refused
     "building": {"checking", "examined", "released", "blocked"},      # examined: the turn stalled or gave up
     "checking": {"applied", "awaiting_director", "examined", "released", "blocked"},
-    "awaiting_director": {"applied", "released"},
+    "awaiting_director": {"applied", "released", "examined"},   # examined: approved, but it no longer fits what landed
     "applied": {"observed", "reverted"},
     "observed": {"done", "reverted"},
     "done": {"reverted"},

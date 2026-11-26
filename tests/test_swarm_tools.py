@@ -255,7 +255,11 @@ def test_a_high_urgency_change_waits_for_the_director_and_is_not_applied(w):
     assert "raise ValueError" in (w.repo / "pkg/__init__.py").read_text(), "not applied"
     with pytest.raises(queue.QueueError):
         apply.reject(w.db, i, "  ", repo=w.repo, worktrees=w.wts)
-    done = apply.approve(w.db, i, repo=w.repo, worktrees=w.wts, caps=("unit",), log_dir=w.logs)
+    said = apply.approve(w.db, i)
+    assert said["status"] == "awaiting_director" and apply.approved(said), "the yes is recorded; nothing is merged yet"
+    with pytest.raises(queue.QueueError, match="already approved"):
+        apply.approve(w.db, i)
+    done = apply.finish_approvals(w.db, repo=w.repo, worktrees=w.wts, caps=("unit",), log_dir=w.logs)[0]
     assert done["status"] == "done" and (w.repo / "pkg/__init__.py").read_text() == weaker
     assert [d["who"] for d in done["decisions"] if "merged into" in d["what"]] == ["director"]
     with pytest.raises(queue.QueueError):
@@ -423,3 +427,54 @@ def test_the_swarm_plans_again_only_after_something_landed(w):
     i = w.handed_off({"pkg/triple.py": GOOD})
     assert queue.may_plan(w.db) == (False, "work is still in the queue")
     assert w.judge(i)["status"] == "done" and queue.may_plan(w.db) == (True, "")
+
+
+# -- an approval given after other work has landed (the Approve button that did nothing, 2026-11-25) -----------
+
+def high(w):
+    weaker = "def double(x):\n    return x * 2\n"
+    i = w.handed_off({"pkg/triple.py": GOOD, "pkg/__init__.py": weaker}, files=("pkg/triple.py", "pkg/__init__.py"))
+    assert w.judge(i)["status"] == "awaiting_director"
+    return i
+
+
+def finish(w):
+    return apply.finish_approvals(w.db, repo=w.repo, worktrees=w.wts, caps=("unit",), log_dir=w.logs)
+
+
+def test_an_approved_change_is_brought_up_to_date_checked_again_and_merged(w):
+    i = high(w)
+    (w.repo / "web/page.html").write_text("<p>landed while it waited</p>\n")
+    git(w.repo, "commit", "-qam", "something else landed while it waited for the director")
+    assert finish(w) == [], "nothing happens until the director says yes"
+    apply.approve(w.db, i)
+    done = finish(w)[0]
+    assert done["status"] == "done" and "raise ValueError" not in (w.repo / "pkg/__init__.py").read_text()
+    assert "landed while it waited" in (w.repo / "web/page.html").read_text() and git(w.repo, "status", "--short") == ""
+    assert "cascade_after_approval" in [e["kind"] for e in done["evidence"]], "checked again against what landed"
+    assert finish(w) == []
+
+
+def test_an_approved_change_that_conflicts_goes_back_to_be_rebuilt_and_says_so(w):
+    i = high(w)
+    (w.repo / "pkg/triple.py").write_text("def triple(x):\n    return x + x + x\n")
+    git(w.repo, "add", "-A")
+    git(w.repo, "commit", "-qm", "the same file landed another way while it waited")
+    apply.approve(w.db, i)
+    back = finish(w)[0]
+    assert back["status"] == "examined" and back["card"] is None and not apply.approved(back)
+    assert "approved, but not merged" in back["decisions"][-1]["what"] and "conflicts" in back["decisions"][-1]["what"]
+    assert "x + x + x" in (w.repo / "pkg/triple.py").read_text() and git(w.repo, "status", "--short") == ""
+    assert finish(w) == [], "it is not tried again every tick"
+    from swarm import views
+    assert views.came_back(back).startswith("You approved an earlier version")
+    assert [x["_id"] for x in queue.next_ready(w.db)] == [i], "the builder picks it up again"
+
+
+def test_the_page_is_told_a_change_is_approved_and_on_its_way(w):
+    from swarm import views
+    i = high(w)
+    assert views.overview(w.db)["decisions"][0]["approved"] is False
+    apply.approve(w.db, i)
+    d = views.overview(w.db)["decisions"][0]
+    assert d["approved"] is True and d["cameBack"] is None
