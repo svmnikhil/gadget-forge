@@ -14,7 +14,8 @@ Nothing above touches the network or needs a token.
 Live part, only with --live: send the render and the prompt to every candidate
 Space for every seed, save the pictures that come back in the output folder,
 then write the same report, each row also holding what was sent, the seconds
-the call took and whether it worked.
+the call took and whether it worked. A Space with a failed call also gets, under
+`published` in results.json, the named endpoints and parameters it publishes.
 
     .venv/bin/python scripts/m2a_space_test.py [render.png] [out folder] --live
 
@@ -27,6 +28,7 @@ import base64
 import io
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -121,11 +123,13 @@ def _tile(img, label):
     return t
 
 
-def write_report(render=RENDER, out=OUT, calls=None):
+def write_report(render=RENDER, out=OUT, calls=None, published=None):
     """Measure every Space and seed's picture in `out` against `render`; write results.json and contact_sheet.png.
 
     `calls`, after a live run, maps (space, seed) to that call's record (sent, seconds, call_ok, call_error);
     each is added to its row, and a call that did not work is not measured.
+    `published`, after a live run, maps each Space with a failed call to the API it publishes; it is
+    written beside the rows, and is empty without a live run.
     """
     render, out = Path(render), Path(out)
     calls = calls or {}
@@ -174,7 +178,8 @@ def write_report(render=RENDER, out=OUT, calls=None):
         sheet_rows.append(tiles)
 
     (out / "results.json").write_text(json.dumps(
-        {"render": str(render), "reference_h_over_w": h_over_w(ref_mask), "rows": rows},
+        {"render": str(render), "reference_h_over_w": h_over_w(ref_mask), "rows": rows,
+         "published": dict(published or {})},
         indent=1, default=float))
 
     w, h = TILE, TILE + 20
@@ -232,6 +237,44 @@ def _seconds(since):
     return round(time.monotonic() - since, 2)
 
 
+def _token_like(value, token):
+    """Whether `value`, written as JSON, would hold the token or something that looks like one."""
+    text = json.dumps(value)
+    return bool(token and token in text) or "bearer " in text.lower() or bool(re.search(r"hf_[A-Za-z0-9]{8,}", text))
+
+
+def _published(client, token):
+    """What a connected Space publishes: every named endpoint and its parameters, in order.
+
+    Each parameter is {name, type, required: True}, or {name, type, default} when it has a default.
+    A default that looks like a token, or that JSON cannot hold, is left out, so that parameter has
+    name and type alone. If the description cannot be fetched or read, {error: <type name>}.
+    """
+    try:
+        description = client.view_api(return_format="dict")
+        endpoints = {}
+        for endpoint, info in description["named_endpoints"].items():
+            parameters = []
+            for p in info.get("parameters") or []:
+                kept = {"name": p.get("parameter_name"), "type": (p.get("python_type") or {}).get("type")}
+                if not p.get("parameter_has_default"):
+                    kept["required"] = True
+                else:
+                    default = p.get("parameter_default")
+                    try:
+                        if not _token_like(default, token):
+                            kept["default"] = default
+                    except (TypeError, ValueError):
+                        pass
+                parameters.append(kept)
+            endpoints[str(endpoint)] = parameters
+        if _token_like(endpoints, token):
+            return {"error": "TokenLikeText"}
+        return {"endpoints": endpoints}
+    except Exception as e:
+        return {"error": type(e).__name__}
+
+
 def run_live(render=RENDER, out=OUT):
     """Send `render` and PROMPT to every Space in CANDIDATES for every seed, save the pictures in `out`, write the report.
 
@@ -253,7 +296,7 @@ def run_live(render=RENDER, out=OUT):
     token_keyword = "hf_token" if "hf_token" in inspect.signature(Client.__init__).parameters else "token"
     render, out = Path(render), Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    calls = {}
+    calls, published = {}, {}
 
     for space, cand in CANDIDATES.items():
         def record(seed, seconds, error=None):
@@ -285,8 +328,15 @@ def run_live(render=RENDER, out=OUT):
                 continue
             record(seed, took)
             print(f"{space} seed {seed}: picture back in {took:.1f} s")
+        if not all(calls[(space, seed)]["call_ok"] for seed in SEEDS):
+            # what the Space really takes, so CANDIDATES can be corrected without the network
+            published[space] = _published(client, token)
+            if "error" in published[space]:
+                print(f"{space}: could not get its published API ({published[space]['error']})")
+            else:
+                print(f"{space}: kept its published API ({len(published[space]['endpoints'])} named endpoints)")
 
-    write_report(render=render, out=out, calls=calls)
+    write_report(render=render, out=out, calls=calls, published=published)
 
 
 def main():
