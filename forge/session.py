@@ -45,7 +45,7 @@ class Requirement(BaseModel):
 class Interface(BaseModel):
     id: str
     kind: str = Field(description="press, light, knob, sense_light, sound or usb")
-    need: str = Field(description="what the user must be able to do or perceive, e.g. 'press without opening the cover'")
+    need: str = Field(description="what the user must be able to do or perceive, e.g. 'press the button with one finger'")
 
 
 class GoalSpec(BaseModel):
@@ -53,7 +53,7 @@ class GoalSpec(BaseModel):
     use_context: str = Field(description="where it lives and how it is used: bench, wall, desk; who touches it and when")
     functional: list[Requirement] = Field(description="2 to 5 functional requirements, each testable")
     constraints: list[Requirement] = Field(description="0 to 4 constraints (cost, size, power), each testable")
-    interfaces: list[Interface] = Field(description="every point where a person meets the gadget; the cover is judged against these")
+    interfaces: list[Interface] = Field(description="every point where a person meets the gadget")
     acceptance: list[Scenario] = Field(description="2 to 4 scenarios; at least one light-on and one light-off")
 
 
@@ -295,7 +295,7 @@ def brief(db, job_id):
         b["task"] = ("Write the goal spec: the ideal this gadget is judged against, before anything is designed. "
                      "State only what follows from the user's idea and ordinary expectations; every line must be "
                      "testable. Acceptance scenarios drive the firmware and the simulator later, and interfaces "
-                     "drive the cover's openings.")
+                     "say where a person meets the gadget.")
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
     elif gate["check"] == "gate_physics":
         b["task"] = ("Work out the numbers this gadget depends on. Write the calculation as a script whose output "
@@ -463,8 +463,8 @@ def status(db, job_id):
 class Finding(BaseModel):
     severity: str = Field(description="blocking or advisory (shadow mode records both; neither stops the job yet)")
     category: str = Field(description="function, usability, assembly, manufacture, spec_gap or other")
-    claim: str = Field(description="a measurable statement, e.g. 'no opening within 3 mm of SW1', never a feeling")
-    evidence: str = Field(description="which artefact or render shows it, e.g. 'renders/closed-front.png' or 'cover.json apertures'")
+    claim: str = Field(description="a measurable statement, e.g. 'D1 draws 31 mA through R1', never a feeling")
+    evidence: str = Field(description="which artefact or render shows it, e.g. 'phase-5/wiring.md' or 'checks.json LED current'")
     proposed_check: Optional[str] = Field(None, description="the deterministic check that would catch this in code next time")
 
 

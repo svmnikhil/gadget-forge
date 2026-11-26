@@ -27,8 +27,8 @@ existing idea, read `forge_thread` for what was said in the viewer. Post what th
 2. **Start.** Call `forge_start` with the idea in the user's own words. To change an existing idea, call
    `forge_ideas`, find its slug and pass it as `slug`. The first gate is always the goal spec: the ideal the
    whole job is judged against. Write it from the user's idea and ordinary expectations only — every line
-   testable, every user-facing interface listed — because the firmware, the simulator and the cover's
-   openings are all derived from it.
+   testable, every user-facing interface listed — because the firmware and the simulator are
+   derived from it.
 3. **For each gate, in order:**
    1. Call `forge_brief`. Read all of it: the role instructions, the task, the board's pins and limits, the parts
       you may use, the rules the code checks, the behaviour to implement, the previous failure and the lessons.

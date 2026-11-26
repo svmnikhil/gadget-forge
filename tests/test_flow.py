@@ -5,7 +5,7 @@ from pathlib import Path
 
 import mongomock
 import pytest
-from forge import gitops, ledger, plan, session
+from forge import gitops, ledger, plan, session, views
 
 PROMPT = "A simple flashlight with a toggle button to click ON/OFF. 500 lumens."
 NETLIST = '''Components (5):
@@ -27,10 +27,10 @@ CALCS = 'import json\nprint(json.dumps({"led_current_a":1.4,"power_w":4.3,"runti
 
 
 SPEC = {"intent": "A desk indicator light toggled by its push button",
-        "use_context": "sits on the bench tray on a desk; one person presses the button",
+        "use_context": "sits on a desk; one person presses the button",
         "functional": [{"id": "F1", "text": "pressing the button toggles the LED"}],
         "constraints": [{"id": "C1", "text": "parts cost under 25 dollars"}],
-        "interfaces": [{"id": "I1", "kind": "press", "need": "press the button through the cover"},
+        "interfaces": [{"id": "I1", "kind": "press", "need": "press the button"},
                        {"id": "I2", "kind": "light", "need": "see the LED"}],
         "acceptance": [{"name": "pressed", "switch": "on", "expect_led": "on"},
                        {"name": "released", "switch": "off", "expect_led": "off"}]}
@@ -73,6 +73,19 @@ def bench_submission(resistor="220"):
     return {**d, "firmware": BENCH_FW, "rationale": "a button on a pull-up input toggles an LED through a series resistor"}
 
 
+def cover_gate(db, jid, design):
+    """No job plans the mechanical stage now: write the cover and run its gate directly. -> (passed, output, design dir)"""
+    from forge import gates
+    job = session._job(db, jid)
+    ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+    try:
+        session._write_cover(session.CoverDesign.model_validate(design), ddir, lambda *a, **k: None, job, db)
+    except Exception as e:
+        return False, f"could not build the artefacts: {type(e).__name__}: {e}", ddir
+    passed, output, _ = gates.gate_mechanical_bench(ddir)
+    return passed, output, ddir
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("IDEAS_REPO", str(tmp_path / "ideas-repo"))
@@ -98,9 +111,9 @@ def test_plan_validator_enforces_v1_rule():
 def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     db = env
     job = session.start(db, PROMPT, "nikhil")
-    assert job["kind"] == "new" and job["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "mechanical_bench"]
+    assert job["kind"] == "new" and job["gates"] == ["goal_spec", "physics_calcs", "electrical_bench"]
     jid = job["jobId"]
-    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 20   # planned up front
+    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 15   # planned up front
 
     b = session.brief(db, jid)
     assert b["state"] == "design" and b["gate"] == "goal_spec" and "acceptance" in b["submit_schema"]["properties"]
@@ -125,24 +138,15 @@ def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     b = session.brief(db, jid)
     assert b["attempt"] == 2 and "series resistor" in b["previous_failure"]
     r = session.submit(db, jid, "electrical_bench", bench_submission(), lesson="Size the LED resistor from (5 V - Vf) / I.")
-    assert r["passed"] and r["state"] == "design" and r["next_gate"] == "mechanical_bench"
-
-    b = session.brief(db, jid)
-    assert b["gate"] == "mechanical_bench" and {a["ref"] for a in b["proposal"]["apertures"]} == {"SW1", "D1"}
-    assert b["proposal"]["apertures"][0]["must_expose"] in (True, False) and "tallest" in b["proposal"]
-    bad_cover = {**COVER, "apertures": [{"ref": "SW1", "treatment": "none", "diameter_mm": None},
-                                        {"ref": "D1", "treatment": "window", "diameter_mm": None}]}
-    r = session.submit(db, jid, "mechanical_bench", bad_cover)                     # the button sealed under the cover
-    assert r["accepted"] and not r["passed"] and "usable" in r["output"]
-    r = session.submit(db, jid, "mechanical_bench", COVER, lesson="A pressable control always keeps its opening.")
-    assert r["passed"] and r["state"] == "done" and r["commit"]
-    cov = json.loads((gitops.repo() / "ideas" / "nikhil" / db.jobs.find_one()["ideaSlug"] / "phase-6" / "cover.json").read_text())
-    assert cov["route"] == "custom" and (gitops.repo() / "ideas" / "nikhil" / db.jobs.find_one()["ideaSlug"] / "phase-6" / "cover.stl").stat().st_size > 10000
+    assert r["passed"] and r["state"] == "done" and r["commit"]                        # no body is built: the job ends here
+    assert "cover" not in json.dumps(views.summary(db, session._job(db, jid))["notProven"])
 
     j = db.jobs.find_one()
-    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 4
+    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 3
     assert db.ideas.find_one({"slug": j["ideaSlug"]})["mainSha"] == r["commit"]
     assert (gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-5" / "connections.json").exists()
+    assert not (gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-6").exists()
+    assert not session.submit(db, jid, "mechanical_bench", COVER)["accepted"]
     dead = list(db.actions.find({"jobId": j["_id"], "superseded": True}))
     assert dead and all(d["status"] == "sent" for d in dead)                            # the failed try's rows never turn verified
     assert db.learnings.find_one({"kind": "lesson"})["text"].startswith("Size the LED resistor")
@@ -166,13 +170,12 @@ def test_change_to_an_existing_idea_ends_in_a_merge_review(env):
     first = session.start(db, PROMPT, "nikhil")
     run_to_electrical(db, first["jobId"])
     session.submit(db, first["jobId"], "electrical_bench", bench_submission())
-    session.submit(db, first["jobId"], "mechanical_bench", COVER)
     change = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])
-    assert change["kind"] == "evolve" and change["gates"][-1] == "merge_review"
+    assert change["kind"] == "evolve" and change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "merge_review"]
     jid = change["jobId"]
+    assert db.actions.count_documents({"jobId": ledger_id(jid), "status": "pending"}) == 16      # the merge review adds one
     run_to_electrical(db, jid)
-    session.submit(db, jid, "electrical_bench", bench_submission("330"))
-    r = session.submit(db, jid, "mechanical_bench", COVER)
+    r = session.submit(db, jid, "electrical_bench", bench_submission("330"))
     assert r["passed"] and r["state"] == "awaiting_merge"
     assert session.status(db, jid)["status"] == "awaiting_merge"
     main_before = db.ideas.find_one({"slug": first["slug"]})["mainSha"]
@@ -217,7 +220,6 @@ def test_a_catalogue_change_reopens_only_the_gates_that_depend_on_it(env, monkey
     jid = session.start(db, PROMPT, "nikhil")["jobId"]
     run_to_electrical(db, jid)
     session.submit(db, jid, "electrical_bench", bench_submission())
-    session.submit(db, jid, "mechanical_bench", COVER)
     from forge import hashes
     monkeypatch.setattr(hashes, "catalogue_hash", lambda: "a-part-changed")
     db.jobs.update_one({}, {"$set": {"status": "running"}})                              # re-opened for verification
@@ -342,13 +344,17 @@ def test_cover_gate_rejects_an_unknown_part_and_a_tampered_record(env):
     jid = session.start(db, PROMPT, "nikhil")["jobId"]
     run_to_electrical(db, jid)
     session.submit(db, jid, "electrical_bench", bench_submission())
-    r = session.submit(db, jid, "mechanical_bench",
-                       {**COVER, "apertures": COVER["apertures"] + [{"ref": "R9", "treatment": "hole", "diameter_mm": None}]})
-    assert r["accepted"] and not r["passed"] and "R9" in r["output"]
-    r = session.submit(db, jid, "mechanical_bench", COVER)
-    assert r["passed"], r["output"]
-    f = gitops.repo() / "ideas" / "nikhil" / db.jobs.find_one({"_id": ledger_id(jid)})["ideaSlug"] / "phase-6" / "cover.json"
+    ok, out, _ = cover_gate(db, jid, {**COVER, "apertures": COVER["apertures"] + [{"ref": "R9", "treatment": "hole", "diameter_mm": None}]})
+    assert not ok and "R9" in out
+    bad_cover = {**COVER, "apertures": [{"ref": "SW1", "treatment": "none", "diameter_mm": None},
+                                        {"ref": "D1", "treatment": "window", "diameter_mm": None}]}
+    ok, out, _ = cover_gate(db, jid, bad_cover)                    # the button sealed under the cover
+    assert not ok and "usable" in out
+    ok, out, ddir = cover_gate(db, jid, COVER)
+    assert ok, out
+    f = ddir / "phase-6" / "cover.json"
     meta = json.loads(f.read_text())
+    assert meta["route"] == "custom" and (ddir / "phase-6" / "cover.stl").stat().st_size > 10000
     meta["volume_cm3"] = 1.0                                       # the record no longer matches the solid
     f.write_text(json.dumps(meta))
     from forge import gates
@@ -416,7 +422,7 @@ def test_cover_write_produces_reviewer_renders(env):
     jid = session.start(db, PROMPT, "nikhil")["jobId"]
     run_to_electrical(db, jid)
     session.submit(db, jid, "electrical_bench", bench_submission())
-    r = session.submit(db, jid, "mechanical_bench", COVER)
-    assert r["passed"]
+    ok, out, _ = cover_gate(db, jid, COVER)
+    assert ok, out
     ev = session.evidence(db, jid, "mechanical_bench")
     assert len(ev["renders"]) == 4 and all(Path(f).stat().st_size > 5000 for f in ev["renders"])
