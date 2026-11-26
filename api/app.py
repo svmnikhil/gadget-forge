@@ -686,7 +686,7 @@ REPO = Path(__file__).resolve().parent.parent
 SPACE_TEST_RENDER = REPO / "swarm" / "plan" / "reference" / "massing.png"
 SPACE_TEST_OUT = REPO / "data" / "m2a"
 _space_test_lock = threading.Lock()
-_space_test = {"state": "never_run", "error": None, "rows": []}
+_space_test = {"state": "never_run", "error": None, "rows": [], "module": None}
 _space_test_module = None
 
 
@@ -717,14 +717,17 @@ def _space_test_run():
         out = Path(SPACE_TEST_OUT)
         space_test_script().run_live(render=SPACE_TEST_RENDER, out=out)
         rows = json.loads((out / "results.json").read_text())["rows"]
-        done = {"state": "finished", "error": None, "rows": rows}
+        done = {"state": "finished", "error": None, "rows": rows, "module": None}
     except BaseException as e:      # SystemExit too: the script exits when it has no token
-        done = {"state": "failed", "error": type(e).__name__, "rows": []}
+        name = getattr(e, "name", None) if isinstance(e, ImportError) else None   # the name alone, never the text
+        done = {"state": "failed", "error": type(e).__name__, "rows": [],
+                "module": name if isinstance(name, str) and name else None}
     try:                            # the record a restarted viewer reads; looked up now, folder made if missing
         out = Path(SPACE_TEST_OUT)
         out.mkdir(parents=True, exist_ok=True)
         at = datetime.datetime.now(datetime.timezone.utc).isoformat()
-        (out / "last_run.json").write_text(json.dumps({"state": done["state"], "error": done["error"], "at": at}))
+        (out / "last_run.json").write_text(json.dumps({"state": done["state"], "error": done["error"], "at": at,
+                                                       "module": done["module"]}))
     except Exception:
         pass
     with _space_test_lock:
@@ -755,18 +758,20 @@ def _space_test_spaces(rows):
 
 def _space_test_last_run():
     """The last run's record on disk, for a viewer that has had no run of its own. Unreadable is never_run."""
-    never = {"state": "never_run", "error": None, "rows": []}
+    never = {"state": "never_run", "error": None, "rows": [], "module": None}
     out = Path(SPACE_TEST_OUT)
     try:
         last = json.loads((out / "last_run.json").read_text())
         if not isinstance(last, dict):
             return never
         if last.get("state") == "failed" and isinstance(last.get("error"), str):
-            return {"state": "failed", "error": last["error"], "rows": []}
+            module = last.get("module")      # absent in records written before it was kept
+            return {"state": "failed", "error": last["error"], "rows": [],
+                    "module": module if isinstance(module, str) and module else None}
         if last.get("state") == "finished":
             rows = json.loads((out / "results.json").read_text())["rows"]
             if isinstance(rows, list) and all(isinstance(r, dict) for r in rows):
-                return {"state": "finished", "error": None, "rows": rows}
+                return {"state": "finished", "error": None, "rows": rows, "module": None}
     except Exception:
         pass
     return never
@@ -779,7 +784,7 @@ def space_test_run():
     with _space_test_lock:
         if _space_test["state"] == "running":
             raise HTTPException(409, "A Space test is already running. Wait for it to finish.")
-        _space_test.update(state="running", error=None, rows=[])
+        _space_test.update(state="running", error=None, rows=[], module=None)
     threading.Thread(target=_space_test_run, name="space-test", daemon=True).start()
     return {"state": "running"}
 
@@ -791,7 +796,7 @@ def space_test_state():
     if now["state"] == "never_run":
         now = _space_test_last_run()
     return {"state": now["state"], "error": now["error"], "rows": now["rows"],
-            "spaces": _space_test_spaces(now["rows"])}
+            "spaces": _space_test_spaces(now["rows"]), "module": now.get("module")}
 
 
 @app.get("/space-test/contact_sheet.png")
