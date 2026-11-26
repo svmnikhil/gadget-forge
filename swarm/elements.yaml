@@ -101,6 +101,8 @@ elements:
       - swarm/supervisor.py
       - swarm/secrets.py
       - tests/test_swarm_secrets.py
+      - swarm/events.py
+      - tests/test_swarm_events.py
       - scripts/sw1_profile_probe.py
       - scripts/sw1_profile_probe.command
       - swarm/urgency.py
@@ -113,7 +115,7 @@ elements:
       - docs/sw1-report.md
       - swarm/scorecard.py
       - tests/test_swarm_scorecard.py
-    tests: [tests/test_flow.py, tests/test_swarm_elements.py, tests/test_swarm_queue.py, tests/test_swarm_urgency.py, tests/test_swarm_supervisor.py, tests/test_swarm_tools.py, tests/test_swarm_page.py, tests/test_swarm_director.py]
+    tests: [tests/test_flow.py, tests/test_swarm_elements.py, tests/test_swarm_queue.py, tests/test_swarm_urgency.py, tests/test_swarm_supervisor.py, tests/test_swarm_tools.py, tests/test_swarm_page.py, tests/test_swarm_director.py, tests/test_swarm_events.py]
   corpus:
     files:
       - corpus/**

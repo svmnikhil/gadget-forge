@@ -1,0 +1,234 @@
+// The live map on the Swarm page. It draws what the server's feed says happened (swarm/events.py): one dotted
+// line and one moving dot per interaction. The page's own script (in swarm.html) keeps the cards, the queue and
+// the buttons; this file only shows.
+(() => {
+const W = i => document.getElementById(i);
+if (!W('wgrid') || !W('wgrid').getBoundingClientRect) return;
+const E = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const T = t => t ? new Date(String(t).replace(' ', 'T') + (/[Z+]/.test(String(t).slice(10)) ? '' : 'Z')).getTime() : 0;
+const since = ms => { const s = (Date.now() - ms) / 1000; return s < 90 ? 'just now' : s < 5400 ? Math.round(s / 60) + ' min ago' : s < 129600 ? Math.round(s / 3600) + ' h ago' : Math.round(s / 86400) + ' d ago'; };
+const COL = {g: '#2fd16c', a: '#f5a524', r: '#ff4d5a', w: '#f2f2ee'};
+const AG = [['conductor', 'C', 'plans the work'], ['examiner', 'E', 'reads tests, writes cards'], ['platform', 'P', 'server, queue, checks'], ['viewer', 'V', 'every screen'], ['shell', 'S', 'enclosures'], ['catalogue', 'K', 'parts data']];
+const CODE = [['supervisor', 'S', 'Supervisor', 'starts and ends each turn'], ['checks', 'T', 'Checks', 'tests run by code'], ['repo', 'R', 'Repo', 'merges and undoes']];
+const GOALS = [['roadmap', 'R', 'Roadmap', 'the plan and its steps'], ['queue', 'Q', 'Work queue', 'what is asked and where it stands']];
+const RES = [['catalogue', 'Catalogue'], ['goal_spec_physics', 'Goal and physics'], ['electrical_firmware', 'Electrical'], ['shell', 'Shell'], ['viewer', 'Viewer'], ['platform', 'Platform']];
+const CELLS = [['work_items', 'Work items'], ['swarm_turns', 'Turns'], ['epochs', 'Epochs'], ['swarm_counters', 'Counters'], ['graveyard', 'Graveyard'], ['settings', 'Settings'], ['other', 'Everything else']];
+const node = (id, l, name, sub) => `<div class="node" id="wn-${id}"><i>${l}</i><div>${E(name)}<span data-rest="${E(sub || '')}">${E(sub || '')}</span></div></div>`;
+W('w-agents').innerHTML = AG.map(a => node('a-' + a[0], a[1], a[0], a[2])).join('');
+W('w-code').innerHTML = CODE.map(c => node('c-' + c[0], c[1], c[2], c[3])).join('');
+W('w-goals').innerHTML = GOALS.map(g => node('g-' + g[0], g[1], g[2], g[3])).join('');
+let extra = [];
+const drawRes = () => { W('w-res').innerHTML = RES.concat(extra).map(r => node('r-' + r[0], r[1][0].toUpperCase(), r[1], '')).join(''); };
+drawRes();
+W('w-spine').insertAdjacentHTML('beforeend', CELLS.map(c => `<div class="cell" id="wc-${c[0]}">${c[1]}<span>quiet</span></div>`).join(''));
+const dbn = {};
+
+// ---- where things are on the map --------------------------------------------------------------------------
+const el = id => id === 'you' ? W('w-you') : W('wn-' + id);
+const whoNode = w => !w ? null : AG.some(a => a[0] === w) ? 'a-' + w : CODE.some(c => c[0] === w) ? 'c-' + w : (w === 'you' || w === 'director') ? 'you' : w === 'code' ? 'c-supervisor' : 'a-conductor';
+function resNode(element) {
+  if (!element) return null;
+  if (!RES.concat(extra).some(r => r[0] === element)) { extra.push([element, element.replace(/_/g, ' ')]); drawRes(); }
+  return 'r-' + element;
+}
+function sub(id, text, ms) {
+  const n = el(id), s = n && n.querySelector('span'); if (!s) return;
+  s.textContent = text; clearTimeout(s._h);
+  if (ms) s._h = setTimeout(() => { s.textContent = s.dataset.rest || ''; }, ms);
+}
+function flash(id, cls, ms) { const n = el(id); if (!n || id === 'you') return; n.classList.add(cls); clearTimeout(n['_' + cls]); n['_' + cls] = setTimeout(() => n.classList.remove(cls), ms || 6000); }
+
+// ---- lines and dots ------------------------------------------------------------------------------------------
+const lines = new Map();
+function path(a, b) {
+  const A = el(a), B = el(b); if (!A || !B) return null;
+  const box = W('wgrid').getBoundingClientRect(), ra = A.getBoundingClientRect(), rb = B.getBoundingClientRect();
+  const ya = ra.top + Math.min(ra.height / 2, 60) - box.top, yb = rb.top + Math.min(rb.height / 2, 60) - box.top;
+  if (Math.abs(ra.left - rb.left) < 8) {           // same column: bow out to the left
+    const x = ra.left - box.left, o = 26 + Math.min(40, Math.abs(ya - yb) / 6);
+    return `M${x} ${ya} C${x - o} ${ya} ${x - o} ${yb} ${x} ${yb}`;
+  }
+  const ltr = ra.left < rb.left, x1 = (ltr ? ra.right : ra.left) - box.left, x2 = (ltr ? rb.left : rb.right) - box.left, mx = (x1 + x2) / 2;
+  return `M${x1} ${ya} C${mx} ${ya} ${mx} ${yb} ${x2} ${yb}`;
+}
+function redraw() {
+  const now = Date.now(); let h = '';
+  for (const [k, l] of lines) {
+    const age = now - l.at; if (!l.still && age > 45000) { lines.delete(k); continue; }
+    const d = path(l.from, l.to); if (!d) continue;
+    h += `<path d="${d}" fill="none" stroke="${COL[l.col]}" stroke-width="${age < 3000 ? 1.6 : 1}" stroke-dasharray="4 5" opacity="${l.still ? .3 : Math.max(.18, 1 - age / 45000)}"/>`;
+  }
+  W('wlines').innerHTML = h;
+}
+function link(from, to, col, still) {
+  if (!from || !to || from === to || !el(from) || !el(to)) return;
+  if (!still) for (const [k, l] of lines) if (l.still) lines.delete(k);     // the first live line clears the faint last turn
+  lines.set(from + '>' + to + col, {from, to, col, at: Date.now(), still: !!still});
+  redraw();
+  if (still) return;
+  const d = path(from, to); if (!d) return;
+  const ns = 'http://www.w3.org/2000/svg', c = document.createElementNS(ns, 'circle'), m = document.createElementNS(ns, 'animateMotion');
+  c.setAttribute('r', '4.5'); c.setAttribute('fill', COL[col]);
+  m.setAttribute('dur', '1.1s'); m.setAttribute('path', d); m.setAttribute('begin', 'indefinite'); m.setAttribute('fill', 'freeze');
+  c.appendChild(m); W('wpings').appendChild(c);
+  try { m.beginElement(); } catch (e) {}
+  setTimeout(() => c.remove(), 1250);
+}
+setInterval(redraw, 1500); window.addEventListener('resize', redraw);
+
+// ---- the ticker ---------------------------------------------------------------------------------------------
+const said = [];
+function say(text, col, at) {
+  const t = new Date(at || Date.now());
+  said.unshift(`<p><time>${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}:${String(t.getSeconds()).padStart(2, '0')}</time><span class="${col || ''}">${E(text)}</span></p>`);
+  if (said.length > 60) said.length = 60;
+  W('w-tick').innerHTML = said.join('');
+}
+
+// ---- one event ------------------------------------------------------------------------------------------------
+let items = {}, live = {agent: null}, replaying = false;
+const title = id => { const i = items[id]; return i ? String(i.plain || i.title || id).slice(0, 70) : (id || ''); };
+function toolTarget(ev) {
+  const wr = ev.name === 'Edit' || ev.name === 'Write';
+  if (ev.name === 'swarm_brief') return ['g-queue', 'in', 'took its brief'];
+  if (ev.name === 'swarm_submit') return ['g-queue', 'out', 'submitted'];
+  if (ev.name === 'swarm_run') return ['c-checks', 'out', 'asked for a check'];
+  if (ev.path && /^swarm\/plan\//.test(ev.path)) return ['g-roadmap', wr ? 'out' : 'in', (wr ? 'wrote ' : 'read ') + ev.path];
+  const r = resNode(ev.to) || (/^(Read|Grep|Glob|Edit|Write)$/.test(ev.name || '') && RES.some(x => x[0] === ev.who) ? 'r-' + ev.who : null);
+  return r ? [r, wr ? 'out' : 'in', (wr ? 'wrote ' : ev.name === 'Read' ? 'read ' : 'searched ') + (ev.path || 'a file')] : null;
+}
+function setAgents() { for (const a of AG) W('wn-a-' + a[0]).classList.toggle('on', live.agent === a[0]); }
+function handle(ev) {
+  const at = T(ev.at) || Date.now(), who = whoNode(ev.who), res = /^(check_started|check|verdict|moved|decided)$/.test(ev.kind) ? resNode(ev.to) : null;
+  switch (ev.kind) {
+    case 'db':
+      for (const [coll, n] of Object.entries(ev.colls || {})) {
+        const id = CELLS.some(c => c[0] === coll) ? coll : 'other', c = W('wc-' + id), t = dbn[id] = dbn[id] || {r: 0, w: 0};
+        t.r += n.r || 0; t.w += n.w || 0; c.querySelector('span').textContent = `${t.r} reads · ${t.w} writes`;
+        c.classList.add(n.w ? 'lit' : 'rd'); clearTimeout(c._h); c._h = setTimeout(() => c.classList.remove('lit', 'rd'), n.w ? 500 : 900);
+      }
+      return;
+    case 'turn_started':
+      live.agent = ev.to; setAgents(); link('c-supervisor', 'a-' + ev.to, 'w'); sub('a-' + ev.to, title(ev.item));
+      sub('c-supervisor', `started ${ev.to} on ${String(ev.model || '').replace('claude-', '')}`, 20000);
+      return say(`Supervisor started the ${ev.to} agent: ${title(ev.item)}`, '', at);
+    case 'turn_ended': {
+      const bad = ev.status && ev.status !== 'done';
+      link(who, 'c-supervisor', bad ? 'r' : 'w'); if (live.agent === ev.who) live.agent = null; setAgents();
+      if (bad) flash(who, 'bad', 60000);
+      sub('c-supervisor', `${ev.who} turn ${ev.status}${ev.cost ? ', about $' + Number(ev.cost).toFixed(2) : ''}`, 30000);
+      return say(`The ${ev.who} agent's turn ended: ${ev.status}${ev.cost ? ', about $' + Number(ev.cost).toFixed(2) : ''}`, bad ? 'r' : '', at);
+    }
+    case 'tool': {
+      const t = toolTarget(ev); if (!t || !who) return;
+      if (t[1] === 'in') { link(t[0], who, 'g'); flash(t[0], 'hit'); } else { link(who, t[0], 'a'); flash(t[0], 'wr'); }
+      if (t[0].startsWith('r-') && ev.path) sub(t[0], ev.path, 40000);
+      return say(`${ev.who} ${t[2]}`, t[1] === 'in' ? 'g' : 'a', at);
+    }
+    case 'check_started':
+      link('c-checks', res, 'w'); sub('c-checks', 'checking ' + title(ev.item));
+      return say(`Checks started on ${title(ev.item)}`, '', at);
+    case 'check': {
+      const bad = ev.failed > 0, what = ev.unavailable ? `${ev.stage}: cannot run here` : ev.stage === 'scope' ? `scope: ${ev.files ?? 0} files, ${ev.failed || 0} out of bounds` : ev.tests != null ? `${ev.stage}: ${ev.tests} tests, ${ev.failed || 0} failed` : ev.stage;
+      link('c-checks', res, bad ? 'r' : 'g'); sub('c-checks', what); if (bad) flash('c-checks', 'bad', 30000);
+      return say('Checks, ' + what, bad ? 'r' : 'g', at);
+    }
+    case 'verdict': {
+      const bad = ev.verdict !== 'pass';
+      sub('c-checks', bad ? `${ev.verdict} at ${ev.stage || 'the harness'}` : 'passed', 60000); flash('c-checks', bad ? 'bad' : 'hit', 20000);
+      return say(`Checks verdict on ${title(ev.item)}: ${ev.verdict}`, bad ? 'r' : 'g', at);
+    }
+    case 'moved':
+      if (ev.status === 'applied') { link('c-repo', res, 'a'); flash(res, 'wr'); sub('c-repo', `merged ${ev.commit || ''}`.trim(), 60000); return say(`Landed: ${title(ev.item)} ${ev.commit ? '(' + ev.commit + ')' : ''}`, 'a', at); }
+      if (ev.status === 'reverted') { link('c-repo', res, 'r'); flash('c-repo', 'bad', 60000); sub('c-repo', `undone ${ev.commit || ''}`.trim(), 60000); return say(`Undone: ${title(ev.item)}`, 'r', at); }
+      if (ev.status === 'awaiting_director') { link('c-checks', 'you', 'r'); return say(`Your OK is needed: ${title(ev.item)}`, 'r', at); }
+      if (ev.status === 'blocked') { if (ev.on === 'director' || ev.on === 'secret') link('g-queue', 'you', 'r'); else link(who, 'g-queue', 'r'); return say(`Stuck${ev.on ? ' on ' + ev.on : ''}: ${title(ev.item)}`, 'r', at); }
+      link(who, 'g-queue', 'w'); flash('g-queue', 'hit', 3000);
+      return say(`${title(ev.item)}: ${String(ev.was || '').replace(/_/g, ' ')} → ${String(ev.status).replace(/_/g, ' ')}`, '', at);
+    case 'asked':
+      if (ev.question) { link('g-queue', 'you', 'r'); return say('A question for you joined the queue', 'r', at); }
+      if (ev.who === 'director') { link('you', 'g-queue', 'w'); return say('You asked for something', '', at); }
+      link('a-conductor', 'g-queue', 'a'); return say(`New work in the queue (from ${ev.who})`, 'a', at);
+    case 'decided': link('you', res || 'g-queue', 'w'); return say(`You ${ev.what}: ${title(ev.item)}`, '', at);
+    case 'paused': link('c-supervisor', 'you', 'r'); flash('c-supervisor', 'bad', 120000); sub('c-supervisor', 'paused: ' + (ev.why || '')); return say('The swarm paused itself: ' + (ev.why || ''), 'r', at);
+    case 'switched': link('you', 'c-supervisor', 'w'); return say(`You switched the swarm ${ev.on ? 'on' : 'off'}`, '', at);
+  }
+}
+
+// ---- the panels, from the page's own four-second read of /swarm ------------------------------------------------
+let lastD = null, okLater = false, seeded = false;
+window.onSwarm = d => {
+  lastD = d; const s = d.status || {}, turns = d.turns || [], cur = s.current, q = d.queue || {};
+  const all = [].concat(q.working || [], q.waiting || [], q.landed || [], q.closed || []); items = Object.fromEntries(all.map(i => [i.id, i]));
+  if (!replaying) { live.agent = cur ? cur.agent : null; setAgents(); }
+  const cnt = Object.fromEntries((d.counters || []).map(c => [c._id, c])), shown = turns[0];
+  for (const a of AG) {
+    const sp = W('wn-a-' + a[0]).querySelector('span'), rest = (cnt[a[0]] ? cnt[a[0]].applied + ' landed · ' : '') + a[2]; sp.dataset.rest = rest;
+    if (!(cur && cur.agent === a[0])) sp.textContent = rest; else if (shown) sp.textContent = title(shown.item);
+  }
+  for (const r of RES.concat(extra)) { const n = W('wn-r-' + r[0]), sp = n && n.querySelector('span'); if (!sp) continue; const rest = cnt[r[0]] ? cnt[r[0]].applied + ' landed' : ''; if (sp.textContent === (sp.dataset.rest || '')) sp.textContent = rest; sp.dataset.rest = rest; }
+  const landed = (d.counters || []).reduce((n, c) => n + (c.applied || 0), 0), undone = (d.counters || []).reduce((n, c) => n + (c.reverted || 0), 0);
+  W('w-hivesub').textContent = `${AG.length} agents · one works at a time`;
+  W('w-hivestat').innerHTML = `<span>Landed <b>${landed}</b></span><span class="${undone ? 'hot' : ''}">Undone <b>${undone}</b></span><span>Turns <b>${s.turnsToday ?? 0}/${s.maxTurnsPerDay ?? 0}</b></span>`;
+  W('w-hivenow').innerHTML = cur ? `<small>Now</small>${E(cur.agent)} · ${E(shown ? title(shown.item) : '')}` : `<small>Now</small>${!s.canStart ? 'Cannot start' : s.enabled ? 'Between turns' : s.pausedWhy ? 'Paused itself' : 'Switched off'}${shown ? ` · last: ${E(shown.agent)}, ${since(T(shown.startedAt))}` : ''}`;
+  const dec = d.decisions || [], stuck = d.stuck || [], b = d.brief || {};
+  W('w-youstat').innerHTML = `<span class="${dec.length ? 'hot' : ''}">Decisions <b>${dec.length}</b></span><span class="${stuck.length ? 'hot' : ''}">Stuck <b>${stuck.length}</b></span>`;
+  W('w-youlog').innerHTML = (dec.slice(0, 4).map(x => `<p><span class="q">${x.kind === 'question' ? 'Asks' : 'Wants your OK'}:</span> ${E((x.headline || '').slice(0, 80))}</p>`).join('') + (b.youWouldNotice || []).slice(0, 3).map(x => `<p>${E(String(x.text).slice(0, 80))}<em>↳ landed${x.appliedBy === 'you' ? ', you approved' : ''}</em></p>`).join('')) || '<p style="color:#8c8c86">Nothing between you and the swarm yet.</p>';
+  W('w-younow').innerHTML = `<small>Now</small>${dec.length ? '<a href="#" id="w-openok">Your OK is needed</a>' : stuck.length ? '<a href="#" id="w-openstuck">Something is stuck</a>' : 'Nothing waits for you'}`;
+  const road = (b.roadmap || [])[0];
+  W('w-goalsub').innerHTML = road ? `<b>${E(road.title)}</b> · ${road.steps.filter(x => x.state === 'landed').length} of ${road.steps.length} steps landed` : 'No roadmap read yet';
+  const qs = W('wn-g-queue').querySelector('span'), qrest = `${(q.waiting || []).length} waiting · ${(q.working || []).length} in work · ${(q.landed || []).length} landed`; qs.textContent = qs.dataset.rest = qrest;
+  const rs = W('wn-g-roadmap').querySelector('span'), rrest = road ? road.steps.filter(x => x.state === 'in progress').map(x => x.n + '. ' + x.title).slice(0, 2).join(' · ') || 'the plan and its steps' : 'the plan and its steps'; if (rs.textContent === (rs.dataset.rest || '')) rs.textContent = rrest; rs.dataset.rest = rrest;
+  const ss = W('wn-c-supervisor').querySelector('span'), srest = !s.canStart ? 'cannot start: ' + (s.whyNot || '') : s.pausedWhy ? 'paused: ' + s.pausedWhy : s.enabled ? 'running' : 'switched off'; if (ss.textContent === (ss.dataset.rest || '')) ss.textContent = srest; ss.dataset.rest = srest;
+  W('wn-c-supervisor').classList.toggle('bad', !!s.pausedWhy || !s.canStart);
+  W('b-ok').hidden = !dec.length; W('b-ok').textContent = `Your OK is needed (${dec.length})`;
+  if (!dec.length) okLater = false;
+  W('okwrap').hidden = !dec.length || okLater;
+  W('w-key').innerHTML = `<b style="color:#2fd16c">Green</b>: reads, and checks that pass. <b style="color:#f5a524">Amber</b>: writes, submissions and merges. <b style="color:#ff4d5a">Red</b>: asks you, fails or is undone. White: code starting and ending turns, and you. Lines fade after 45 seconds.`;
+  if (!seeded) {                                   // nothing live yet: show the last turn, faint
+    seeded = true;
+    if (shown) for (const t of shown.tools || []) { const g = toolTarget({name: t.name, path: t.path, to: t.element, who: shown.agent}); if (g) link(g[1] === 'in' ? g[0] : 'a-' + shown.agent, g[1] === 'in' ? 'a-' + shown.agent : g[0], g[1] === 'in' ? 'g' : 'a', true); }
+    if (shown) say(`Last turn: ${shown.agent}, ${since(T(shown.startedAt))}, ${shown.status}`, '', T(shown.startedAt));
+  }
+  redraw();
+};
+window.openDrawer = focus => { W('drawer').hidden = false; if (focus) setTimeout(() => W('req').focus(), 50); };
+W('b-all').onclick = () => { W('drawer').hidden = !W('drawer').hidden; };
+W('b-ask').onclick = () => window.openDrawer(true);
+W('drawer-x').onclick = () => { W('drawer').hidden = true; };
+W('b-ok').onclick = () => { okLater = false; W('okwrap').hidden = false; };
+W('ok-hide').onclick = () => { okLater = true; W('okwrap').hidden = true; };
+document.addEventListener('click', e => { if (e.target.id === 'w-openok') { e.preventDefault(); W('b-ok').onclick(); } if (e.target.id === 'w-openstuck') { e.preventDefault(); window.openDrawer(); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { W('drawer').hidden = true; if (!W('okwrap').hidden) W('ok-hide').onclick(); } });
+
+// ---- the connection, and replay ---------------------------------------------------------------------------------
+let held = [], stopReplay = false;
+function connect() {
+  if (!window.EventSource) { W('w-conn').textContent = 'no live feed in this browser'; return; }
+  const es = new EventSource('/swarm/events');
+  es.onopen = () => { W('w-conn').textContent = 'live'; W('w-conn').className = 'pill alive'; };
+  es.onerror = () => { W('w-conn').textContent = 'reconnecting'; W('w-conn').className = 'pill'; };
+  es.onmessage = m => { let ev; try { ev = JSON.parse(m.data); } catch (e) { return; } if (replaying && ev.kind !== 'db') held.push(ev); else handle(ev); };
+}
+W('w-conn').textContent = 'connecting';
+connect();
+const wait = ms => new Promise(r => setTimeout(r, ms));
+W('b-replay').onclick = async () => {
+  if (replaying) return;
+  const b = (lastD && lastD.brief) || {}, hours = b.since ? Math.min(168, Math.max(1, (Date.now() - T(b.since)) / 3600000)) : 24;
+  let evs = [];
+  try { evs = (await (await fetch('/swarm/events/history?hours=' + hours.toFixed(2))).json()).events || []; } catch (e) {}
+  if (!evs.length) return say('Nothing recorded to replay yet. The feed keeps seven days from when it was switched on.', 'a');
+  replaying = true; stopReplay = false; held = []; lines.clear(); W('replaybar').hidden = false;
+  for (let i = 0; i < evs.length && !stopReplay; i++) {
+    W('replaytext').textContent = `Replaying ${i + 1} of ${evs.length} · ${new Date(T(evs[i].at)).toLocaleString()}`;
+    handle(evs[i]);
+    const gap = i + 1 < evs.length ? T(evs[i + 1].at) - T(evs[i].at) : 0;
+    await wait(Math.max(60, Math.min(450, gap / 60)));
+  }
+  replaying = false; W('replaybar').hidden = true; say(stopReplay ? 'Replay stopped. Back to live.' : 'Replay finished. Back to live.', 'a');
+  held.splice(0).forEach(handle); if (lastD) window.onSwarm(lastD);
+};
+W('replaystop').onclick = () => { stopReplay = true; };
+window.warEvent = handle;
+})();

@@ -95,5 +95,31 @@ def test_the_api_starts_paused_takes_a_request_and_refuses_what_the_queue_refuse
     queue.release(db, made["_id"], "missing_dependency", "needs the store first")
     again = c.post(f"/swarm/items/{made['_id']}/requeue", json={"text": "the store has landed"}).json()
     assert again["status"] == "queued" and again["request"].endswith("From the director: the store has landed")
-    assert c.get("/swarm.html").status_code == 200 and "Decisions for you" in c.get("/swarm.html").text
+    assert c.get("/swarm.html").status_code == 200 and "Your OK is needed" in c.get("/swarm.html").text
     assert 'href="/swarm.html"' in c.get("/").text or 'href="/swarm.html"' in c.get("/index.html").text
+
+
+def test_the_swarm_page_is_the_live_map_and_every_control_still_has_a_home():
+    """The old list page is gone; the map, the overlay for decisions and the drawer hold everything it did."""
+    from pathlib import Path
+    static = Path(__file__).resolve().parents[1] / "api" / "static"
+    page, script = (static / "swarm.html").read_text(), (static / "swarm-map.js").read_text()
+    for part in ('id="war"', 'id="wgrid"', 'id="w-you"', 'id="w-agents"', 'id="w-code"', 'id="w-goals"', 'id="w-res"',
+                 'id="w-spine"', 'id="w-tick"', 'id="okwrap"', 'id="drawer"', 'src="/swarm-map.js"'):
+        assert part in page, part
+    for home in ('id="decisions"', 'id="stuck"', 'id="req"', 'id="send"', 'id="brief"', 'id="queue"', 'id="turns"',
+                 'id="detail"', 'id="switch"', 'id="b-replay"'):
+        assert home in page, f"{home} has no home on the new page"
+    for action in ("decide(", "answer(", "unstick(", "undo(", "again(", "/swarm/turn/stop", "/swarm/requests", "/swarm/seen"):
+        assert action in page, f"{action} is no longer on the page"
+    assert "<h2>Decisions for you" not in page, "the old list page's sections are gone"
+    assert "EventSource('/swarm/events')" in script and "/swarm/events/history" in script
+    for kind in ("turn_started", "turn_ended", "tool", "check_started", "check", "verdict", "moved", "asked", "decided",
+                 "paused", "switched", "db"):
+        assert f"case '{kind}'" in script, f"the map does not draw {kind}"
+
+
+def test_the_feed_routes_exist():
+    from api.app import app
+    paths = {r.path for r in app.routes}
+    assert "/swarm/events" in paths and "/swarm/events/history" in paths
