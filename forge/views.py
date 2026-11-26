@@ -134,7 +134,7 @@ def summary(db, job):
             not_proven = [f"failing: {t}" for t in failed] + not_proven
     spec = _branch_file(job, "phase-1/goalspec.json")
     intent = json.loads(spec).get("intent") if spec else None
-    not_proven += ["the cover's print fit on your printer", "the real circuit on your bench (Bring-up measurements)"]
+    not_proven += ["the real circuit on your bench (Bring-up measurements)"]
     findings = []
     for r in db.reviews.find({"jobId": job["_id"]}).sort("ts", 1):
         for f in r.get("findings", []):

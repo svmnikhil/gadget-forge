@@ -32,6 +32,17 @@ gates:
       - {kind: write, label: "phase-5/firmware/firmware.ino"}
       - {kind: write, label: "phase-5/wiring.md"}
       - {kind: write, label: "phase-5/bom.json"}
+  - gateId: merge_review
+    role: null
+    check: human
+    dependsOn: []
+    steps: []
+
+# Not planned for new jobs. electrical_drc (KiCad) returns with the V2 PCB; mechanical_fit is the old
+# enclosure designer, parked until the tray-based designer replaces it. A job builds no body: the
+# mechanical stage waits for real shells.
+dormant:
+  # mechanical_bench waits for real shells. Its check can still be called directly.
   - gateId: mechanical_bench
     role: Mechanical
     check: gate_mechanical_bench
@@ -43,15 +54,6 @@ gates:
       - {kind: write, label: "phase-6/cover.json"}
       - {kind: write, label: "phase-6/cover.stl"}
       - {kind: write, label: "phase-6/print.md"}
-  - gateId: merge_review
-    role: null
-    check: human
-    dependsOn: []
-    steps: []
-
-# Not planned for new jobs. electrical_drc (KiCad) returns with the V2 PCB; mechanical_fit is the old
-# enclosure designer, parked until the tray-based designer replaces it.
-dormant:
   - gateId: electrical_drc
     role: Electrical
     check: gate_electrical
