@@ -108,7 +108,7 @@ window.pick=id=>{open=open===id?null:id;detail()};
 function briefHtml(b,d){const c=b.counts,since=b.since?`Since you last caught up, ${ago(b.since)}`:'Since the swarm started';
   const lede=c.decisions?`${plural(c.decisions,'decision')} waiting for you.`:c.stuck?`Nothing to decide. ${plural(c.stuck,'thing')} stuck.`:c.landed?'Nothing needs you. Work is landing.':'Nothing needs you.';
   const num=(n,l,hot)=>`<div class="${hot&&n?'hot':''}"><b>${n}</b>${l}</div>`;
-  const lines=(a)=>`<ul>${a.map(x=>`<li class="${x.isPlain?'':'raw'}">${esc(x.text)}${x.appliedBy==='you'?' <span class="chip">you approved</span>':''}</li>`).join('')}</ul>`;
+  const lines=(a)=>`<ul>${a.map(x=>`<li class="${x.isPlain?'':'raw'}">${esc(x.text)}${x.appliedBy==='you'?' <span class="chip">you approved</span>':''}${(x.flags||[]).map(f=>` <span class="chip you">${esc(f)}</span>`).join('')}</li>`).join('')}</ul>`;
   const chip=s=>`<span class="chip ${s.state==='landed'?'landed':s.state==='in progress'?'progress':s.state==='waiting on you'?'you':''}" title="${esc(s.state)}">${s.n}. ${esc(s.title)}</span>`;
   return `<div class="lede">${lede}</div><div class="when">${since} · <a href="#" onclick="call('POST','/swarm/seen');return false">I have caught up</a></div>
   <div class="nums">${num(c.decisions,'need your decision',1)}${num(c.stuck,'stuck',1)}${num(c.landed,'changes landed')}${num(c.undone,'undone')}${num(c.waiting,'in the queue')}${num(c.turns,'turns, about $'+b.costEstimateUsd.toFixed(2))}</div>

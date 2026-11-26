@@ -21,6 +21,9 @@ CODEY = re.compile(r"`|[\w.-]+/[\w./-]+|\b\w+\.(py|js|html|css|md|json|yaml|yml|
 
 # Why code put a change to the director, said without jargon. Matched against swarm/urgency.py's reasons.
 WHY = [("secrets", "It handles a secret, such as your token."),
+       ("removes a safety check", "It takes out a safety check on a design."),
+       ("safety limit", "It changes a safety limit on power, current or heat."),
+       ("every test runs under", "It changes what every test runs under."),
        ("may do without asking", "It changes what the swarm is allowed to do without asking you."),
        ("removes a check", "It takes out something that checks a design."),
        ("limit or threshold", "It changes a limit that designs are checked against."),
@@ -210,6 +213,7 @@ def brief(db, since=None, at=None):
 
     def line(i):
         return {"id": i["_id"], "text": i.get("plain") or i["title"], "isPlain": bool(i.get("plain")),
+                "flags": [next((p for k, p in WHY if k in f), f.split(": ", 1)[-1]) for f in i.get("flags") or []],
                 "appliedBy": "you" if any(d["who"] == "director" and d["what"] == "approved" for d in i.get("decisions", []))
                 else "code"}
     by_step = {}

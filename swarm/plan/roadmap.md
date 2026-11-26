@@ -19,10 +19,15 @@ A change has one of three outcomes, set by code from facts about the change:
   widening a safety limit. Also direction: what a user sees disappear, the scorecard's rows, the next target,
   anything about users' ideas, prints, the bench, parts. Direction is asked as a question with choices.
 
-Until `swarm/urgency.py` is changed, the code still asks for everything on its old high-urgency list. **That
-file is changed by the director's hand and by no agent.** Do not design, request or build a change to
-`swarm/urgency.py`, and do not plan one. Steps 23 to 27 below build what the new rule rests on; they do not
-touch the rule.
+**Changed by hand on 2026-11-26, and now what the code does:** `swarm/urgency.py` gives these three outcomes.
+That file is changed by the director's hand and by no agent. Do not design, request or build a change to it.
+
+**Built by hand on 2026-11-26. Do not build these again, and release any queued item that asks for them as
+already done:** the scorecard (step 13: `swarm/scorecard.py`, five rows), the epoch boundary and its end (steps 23
+to 27: `swarm/epoch.py`), the live feed (`swarm/events.py`) and the Swarm page as a live map
+(`api/static/swarm.html`, `api/static/swarm-map.js`). The Swarm page is not to be redesigned by the swarm; a
+viewer item may add to it only when a step here says so. Row five of the scorecard reads "not measured" until
+step 21 gives a check that opens a page in a browser.
 
 ## 1. Epoch 1: the first concept image
 
@@ -57,8 +62,7 @@ The goal: a person sees concept images for the desk light, drawn around its real
     and checks what a person would see. Use it for every viewer item once it exists.
 22. **Measure the scorecard again** and say, from the numbers, whether the epoch made things better.
 
-After step 13, and ahead of anything in the sections below, build the epoch boundary. One element and one
-turn each; platform unless the step says otherwise.
+Steps 23 to 27 were built by hand on 2026-11-26 (see the top of this file). They are listed here for the record.
 
 23. **Mark an epoch's start.** Opening an epoch records, by code, a marker on the repo and the scorecard measured
     at that moment, stored on the epoch. Exit: an epoch has a start commit and a start scorecard, each with its log.
