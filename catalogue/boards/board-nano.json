@@ -23,6 +23,15 @@
   ]
  },
  "mount": "breadboard",
+ "dims": {
+  "d": 17.78,
+  "l": 43.18,
+  "zone": "body"
+ },
+ "access": [
+  "cable"
+ ],
+ "mountSource": "judged",
  "mech": {
   "bbox": [
    17.78,

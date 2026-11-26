@@ -192,19 +192,6 @@ def bringup_save(job_id: str, body: Measured):
     return {"ok": True}
 
 
-@app.get("/jobs/{job_id}/cover.stl")
-def cover_stl(job_id: str):
-    return Response(_design_file(job_id, "phase-6/cover.stl"), media_type="model/stl",
-                    headers={"Content-Disposition": 'inline; filename="cover.stl"'})
-
-
-@app.get("/jobs/{job_id}/cover")
-def cover_info(job_id: str):
-    meta = json.loads(_design_file(job_id, "phase-6/cover.json"))
-    return {"meta": meta, "print_md": _design_file(job_id, "phase-6/print.md").decode(),
-            "tray_stl": f"/library/trays/{meta['trayPieceId']}.stl"}
-
-
 @app.get("/ideas")
 def ideas(user: str = "demo"):
     """One entry per idea, newest first: what is on main and the change waiting for the user."""
@@ -566,6 +553,35 @@ def hf_token_remove():
     from swarm import secrets
     _hf(secrets.clear)
     return {"set": False}
+
+
+# ---- concept images: api/concepts.py asks the chosen Space and keeps the pictures beside the job ----
+def _concept_job(job_id):
+    try:
+        job = db().jobs.find_one({"_id": ObjectId(job_id)})
+    except Exception:
+        job = None
+    if not job:
+        raise HTTPException(404)
+    return job
+
+
+class ConceptAsk(BaseModel):
+    prompt: str = ""
+
+
+@app.post("/jobs/{job_id}/concepts")
+def concepts_make(job_id: str, body: ConceptAsk):
+    """Three concept images from the job's packing render. Answers when the work is done; with no Space, no
+    token, no render or no answer it says which in one plain sentence."""
+    from api import concepts
+    return concepts.make(_concept_job(job_id), body.prompt)
+
+
+@app.get("/jobs/{job_id}/concepts")
+def concepts_stored(job_id: str):
+    from api import concepts
+    return {"images": concepts.stored(_concept_job(job_id))}
 
 
 DEFAULT_VENDORS = [

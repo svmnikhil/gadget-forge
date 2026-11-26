@@ -68,6 +68,21 @@ STUCK = {
 }
 
 
+def _approved(item):
+    from . import apply
+    return apply.approved(item)
+
+
+def came_back(item):
+    """Why a change the director approved is not in the code, when that is so, in plain words."""
+    for d in reversed(item.get("decisions", [])):
+        if d["what"].startswith("approved, but not merged"):
+            return "You approved an earlier version. It no longer fitted what had landed, so it was rebuilt."
+        if d["who"] == "director":
+            return None
+    return None
+
+
 def decision(item):
     """A decision for the director: the Examiner's plain-words card when there is one, and beside it what code
     knows. With no card yet, the item's own words stand in and the page says so."""
@@ -77,7 +92,7 @@ def decision(item):
             "headline": (card or {}).get("headline") or item.get("plain") or item["title"], "card": card,
             "cardPending": not card and item.get("cardTries", 0) < 2, "then": then,
             "facts": None if is_question else director.facts(item), "since": item.get("updatedAt"),
-            "detail": ask(item)}
+            "approved": (not is_question) and _approved(item), "cameBack": came_back(item), "detail": ask(item)}
 
 
 def stuck(item):
