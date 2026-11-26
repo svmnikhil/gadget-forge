@@ -471,6 +471,36 @@ def test_an_approved_change_that_conflicts_goes_back_to_be_rebuilt_and_says_so(w
     assert [x["_id"] for x in queue.next_ready(w.db)] == [i], "the builder picks it up again"
 
 
+def test_the_conductor_sees_the_live_space_test_and_nothing_secret(w, monkeypatch):
+    import json
+    monkeypatch.setattr(tools, "ROOT", w.repo)
+    i = queue.request(w.db, "look at the Space test")["_id"]
+    assert tools.brief(w.db, "conductor", i, w.turn("conductor", i))["space_test"] == {"state": "never_run"}
+    results = w.repo / "data" / "m2a" / "results.json"
+    results.parent.mkdir(parents=True)
+    results.write_text("[not json")
+    assert tools.brief(w.db, "conductor", i, w.turn("conductor", i))["space_test"] == {"state": "never_run"}
+    sent = {"api_name": "/infer", "prompt": "a secret prompt", "params": {"steps": 20, "api_key": "x", "auth": "hf_abc"}}
+    results.write_text(json.dumps({"rows": [
+        {"space": "a/s", "seed": 1, "ok": True, "proportion_error_pct": 2.0, "outline_overlap": 0.5, "seconds": 4.0,
+         "call_ok": True, "call_error": None, "sent": sent, "file": "/tmp/p.png"},
+        {"space": "a/s", "seed": 2, "ok": False, "seconds": 9.0, "call_ok": False, "call_error": "boom", "sent": sent},
+        {"space": "b/s", "seed": 1, "ok": False, "error": "picture missing"}]}))
+    st = tools.brief(w.db, "conductor", i, w.turn("conductor", i))["space_test"]
+    assert st["state"] == "finished" and "+00:00" in st["modified"]
+    assert st["rows"][0]["sent"] == {"api_name": "/infer", "params": {"steps": 20}}
+    assert st["rows"][2]["sent"] is None and st["rows"][2]["outline_overlap"] is None
+    assert st["spaces"] == [
+        {"space": "a/s", "mean_proportion_error_pct": 2.0, "mean_outline_overlap": 0.5, "mean_seconds": 4.0,
+         "calls_ok": 1, "calls": 2},
+        {"space": "b/s", "mean_proportion_error_pct": None, "mean_outline_overlap": None, "mean_seconds": None,
+         "calls_ok": 0, "calls": 1}]
+    text = json.dumps(st)
+    assert "secret prompt" not in text and "hf_abc" not in text and "/tmp/p.png" not in text
+    e = queue.request(w.db, "another")["_id"]
+    assert "space_test" not in tools.brief(w.db, "examiner", e, w.turn("examiner", e))
+
+
 def test_the_page_is_told_a_change_is_approved_and_on_its_way(w):
     from swarm import views
     i = high(w)

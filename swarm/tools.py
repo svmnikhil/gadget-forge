@@ -6,7 +6,9 @@ worktree (set by the supervisor in the server's environment, not by the agent), 
 other item, or by any other agent, is refused. Code validates each submission and moves the item; an
 agent never sets a status and never marks its own work done.
 """
+import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -93,6 +95,58 @@ def preflight(db, item, approach, decisions=None):
     return None
 
 
+# -- the live Space test, as the conductor sees it --------------------------------------------------------
+
+SPACE_TEST = Path("data") / "m2a" / "results.json"
+ROW_KEYS = ("space", "seed", "ok", "error", "call_ok", "call_error", "seconds", "proportion_error_pct", "outline_overlap")
+SECRET_KEY = re.compile(r"token|secret|key|auth|passw|cookie|bearer|credential|session", re.I)
+SECRET_VALUE = re.compile(r"^\s*(hf_|sk-|ghp_|gho_|github_pat_|xox[abp]-|bearer\s)", re.I)
+
+
+def _safe_params(params):
+    if not isinstance(params, dict):
+        return None
+    return {k: v for k, v in params.items() if not SECRET_KEY.search(str(k))
+            and not (isinstance(v, str) and SECRET_VALUE.search(v))}
+
+
+def _mean(values):
+    values = [v for v in values if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    return sum(values) / len(values) if values else None
+
+
+def space_test(repo):
+    """The last live Space test, read from the main checkout's data/m2a/results.json: each row trimmed to what was
+    measured and what was sent (never the prompt, a picture path or anything token-like), and each Space's means.
+    No file, or one that cannot be read, is {'state': 'never_run'}. No network call."""
+    path = Path(repo) / SPACE_TEST
+    try:
+        data = json.loads(path.read_text())
+        raw = data["rows"]
+        modified = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
+        if not isinstance(raw, list) or not all(isinstance(r, dict) for r in raw):
+            raise ValueError("rows is not a list of rows")
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"state": "never_run"}
+    rows = []
+    for r in raw:
+        row = {k: r.get(k) for k in ROW_KEYS}
+        sent = r.get("sent")
+        row["sent"] = ({"api_name": sent.get("api_name"), "params": _safe_params(sent.get("params"))}
+                       if isinstance(sent, dict) else None)
+        rows.append(row)
+    spaces = []
+    for name in dict.fromkeys(r["space"] for r in rows):
+        mine = [r for r in rows if r["space"] == name]
+        measured = [r for r in mine if r["ok"] is True]
+        worked = [r for r in mine if r["call_ok"] is True]
+        spaces.append({"space": name, "mean_proportion_error_pct": _mean(r["proportion_error_pct"] for r in measured),
+                       "mean_outline_overlap": _mean(r["outline_overlap"] for r in measured),
+                       "mean_seconds": _mean(r["seconds"] for r in worked),
+                       "calls_ok": len(worked), "calls": len(mine)})
+    return {"state": "finished", "modified": modified, "rows": rows, "spaces": spaces}
+
+
 # -- swarm_brief ------------------------------------------------------------------------------------------
 
 def brief(db, agent, item_id, ctx):
@@ -128,6 +182,7 @@ def brief(db, agent, item_id, ctx):
         out["waits_for"] = item.get("dependsOn", [])
         others = list(db.work_items.find({"_id": {"$ne": item["_id"]}}).sort("createdAt", 1))
         out["landed"] = [f"{i['_id']}: {i['title']}" for i in others if i["status"] == "done"][-30:]
+        out["space_test"] = space_test(ctx.get("repo") or ROOT)
         if item.get("kind") == "plan":
             out["you_may_submit"] = ["plan"]
             out["this_is_a_planning_turn"] = (
