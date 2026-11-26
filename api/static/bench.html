@@ -91,7 +91,8 @@ $('hf-remove').onclick=async()=>{if(await hf('DELETE')){$('hf-token').value='';$
 $('hf-token').onkeydown=e=>{if(e.key==='Enter')$('hf-save').click()};
 let hfSet=false,stRunning=false,stTimer=null;
 const num=(v,n)=>typeof v==='number'&&isFinite(v)?v.toFixed(n):'–';
-function stButton(){$('space-test-run').disabled=!hfSet||stRunning;$('space-test-why').hidden=hfSet}
+function stButton(){$('space-test-run').disabled=!hfSet||stRunning;const why=$('space-test-why');
+  why.textContent=hfSet?'':'Save a Hugging Face token first: the Space test calls the Spaces with it.';why.hidden=hfSet}
 function stTable(d){const errs={};
   for(const r of d.rows||[])if(!r.call_ok&&(r.call_error||r.error))(errs[r.space]=errs[r.space]||[]).push(r.call_error||r.error);
   return `<table class="dim" style="border-collapse:collapse;font-size:13.5px"><thead><tr><th align="left">Space</th><th>Proportion error %</th><th>Outline overlap</th><th>Seconds per picture</th><th>Calls that worked</th><th align="left">Failed calls</th></tr></thead><tbody>`+
