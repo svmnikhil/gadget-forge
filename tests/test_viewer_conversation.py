@@ -8,14 +8,25 @@ from datetime import timedelta
 import pytest
 
 from forge import ledger, runner, session, thread, toolchain, views
-from test_flow import COVER, PROMPT, bench_submission, env, run_to_electrical  # noqa: F401
+import test_flow
+from test_flow import PROMPT, bench_submission, env, run_to_electrical  # noqa: F401
+
+
+def has_mechanical(db, jid):
+    return any(g["gateId"] == "mechanical_bench" for g in session._job(db, jid)["gates"])
+
+
+def finish(db, jid):
+    """Submit the mechanical stage only when the job's method still has one."""
+    if has_mechanical(db, jid):
+        session.submit(db, jid, "mechanical_bench", test_flow.COVER)
 
 
 def landed(db):
     first = session.start(db, PROMPT, "nikhil")
     run_to_electrical(db, first["jobId"])
     session.submit(db, first["jobId"], "electrical_bench", bench_submission())
-    session.submit(db, first["jobId"], "mechanical_bench", COVER)
+    finish(db, first["jobId"])
     return first
 
 
@@ -23,7 +34,7 @@ def change_waiting(db, first):
     jid = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])["jobId"]
     run_to_electrical(db, jid)
     session.submit(db, jid, "electrical_bench", bench_submission("330"))
-    session.submit(db, jid, "mechanical_bench", COVER)
+    finish(db, jid)
     return jid
 
 
@@ -36,7 +47,8 @@ def test_a_catalogue_change_marks_verified_work_stale_and_blocks_its_merge(env, 
     from forge import hashes
     monkeypatch.setattr(hashes, "catalogue_hash", lambda: "the-3w-module-was-corrected")
     st = views.job_state(db, job)
-    assert {s["gate"] for s in st["stale"]} == {"electrical_bench", "mechanical_bench"}    # goal spec and physics do not depend on it
+    want = {"electrical_bench"} | ({"mechanical_bench"} if has_mechanical(db, jid) else set())
+    assert {s["gate"] for s in st["stale"]} == want                                       # goal spec and physics do not depend on it
     assert not st["canMerge"] and st["label"].startswith("stale")
     r = session.merge(db, jid)
     assert r["merged"] is False and r["reason"].startswith("stale") and r["summary"]["stale"]
