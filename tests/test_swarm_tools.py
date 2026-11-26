@@ -614,3 +614,37 @@ def test_the_conductor_writes_the_directors_card_and_no_turn_goes_to_the_examine
     assert supervisor.turn_for({"status": "blocked"}) == ("conductor", None)
     assert supervisor.turn_for({"status": "designed", "testBy": "builder"}) == ("conductor", None)
     assert supervisor.turn_for({"status": "designed"}) == ("examiner", None), "an old item with a conductor-written test still gets its read"
+
+
+def test_the_conductor_runs_the_space_test_itself_and_never_sees_a_token(w):
+    import io
+    import json as _json
+    it = queue.request(w.db, "compare the Spaces")
+    c = w.turn("conductor", it["_id"])
+    assert "asking_the_director" in tools.brief(w.db, "conductor", it["_id"], c)
+    calls = []
+
+    class Reply(io.BytesIO):
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def opener(req, timeout):
+        calls.append((req.get_method(), req.full_url.split("7610")[-1]))
+        if req.get_method() == "POST":
+            return Reply(b'{"state": "running"}')
+        return Reply(_json.dumps({"state": "done", "error": None, "spaces": [
+            {"space": "a/kontext", "calls": 3, "calls_ok": 3}, {"space": "b/klein", "calls": 3, "calls_ok": 0}]}).encode())
+    out = tools._run_space_test(c, wait=5, opener=opener)["output"]
+    assert calls[0] == ("POST", "/space-test/run") and calls[1] == ("GET", "/space-test")
+    assert "Space test done" in out and "a/kontext: 3 of 3 calls worked" in out and "b/klein: 0 of 3" in out
+    with pytest.raises(tools.ToolError):
+        tools._run_space_test({**c, "agent": "viewer"}, opener=opener)
+
+    def down(req, timeout):
+        raise OSError("refused")
+    assert "did not answer" in tools._run_space_test(c, wait=1, opener=down)["output"]

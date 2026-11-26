@@ -217,7 +217,8 @@ def swarm_submit(item: str, kind: str, payload: dict) -> dict:
 
 @mcp.tool()
 def swarm_run(item: str, check: str) -> dict:
-    """Swarm turns only. Run a check on the work in progress: fast, full, or acceptance_on_base.
+    """Swarm turns only. Run a check on the work in progress: fast, full, or acceptance_on_base. The conductor
+    may also run `space_test`: Gadget Forge's server runs the live Space test with the saved token and reports.
     Returns at most 15 lines; the log path is the last one."""
     from swarm import tools
     return _quiet(tools.run, db(), item, check, _swarm_ctx())

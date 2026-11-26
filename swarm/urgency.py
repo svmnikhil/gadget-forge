@@ -56,7 +56,7 @@ DESTRUCTIVE = re.compile(r"(?i)(\.drop\(|drop_collection|drop_database|drop_inde
                          r"\$rename|\.rename\(|update_many|replace_one|\.remove\(|rmtree|unlink\()")
 OUTSIDE = re.compile(r"(?i)(pip3? install|uv pip|npm (install|i)\b|brew install|apt(-get)? install|curl |wget |"
                      r"git push|['\"]push['\"]|--force|sudo |subprocess\.[a-z_]+\(\s*\[?\s*['\"](pip|npm|brew|curl|wget|sudo)|"
-                     r"gh (pr|release|repo)|twine upload|publish)")
+                     r"gh (pr|release|repo)|twine upload|(npm|pnpm|yarn|cargo|poetry|uv) publish)")   # the command, not the word
 URL = re.compile(r"https?://([A-Za-z0-9.\-]+)")
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "example.com", "www.w3.org"}
 IDEAS = re.compile(r"(merge_to_main\(|session\.merge\(|forge_merge|\.jobs\.(delete|update|replace|drop)|"

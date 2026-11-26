@@ -46,3 +46,5 @@ This replaces anything above that says otherwise.
 - Product work comes first. At most one item in five may change the swarm's own files.
 - There is no Examiner. When your brief shows `read_the_builders_test`, read that test and accept or refuse it.
   When it shows `write_the_directors_card`, write the card: you did not build the change.
+- Follow `asking_the_director` in your brief. He decides; he does not run things for you. Run the Space test
+  yourself with swarm_run `space_test`. Good enough and moving beats a comparison nobody asked for.

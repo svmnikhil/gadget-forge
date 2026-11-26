@@ -191,6 +191,7 @@ def brief(db, agent, item_id, ctx):
         out["elements"] = {n: (spec or {}).get("files", []) for n, spec in raw.items()}
         out["questions"] = _questions(db)
         out["a_design_is_a_short_spec"] = SPEC_RULE
+        out["asking_the_director"] = ASK_RULE
         out["acceptance_tests_live_under"] = ACCEPTANCE_DIR
         out["earlier_designs_refused"] = refused[-3:]
         out["waits_for"] = item.get("dependsOn", [])
@@ -294,6 +295,11 @@ def _questions(db):
 
 # -- swarm_submit -----------------------------------------------------------------------------------------
 
+ASK_RULE = ("A question is only for a choice that is the director's to make. Never ask him to run, press, restart, "
+            "open or check something: code does that. To run the live Space test, call swarm_run with check "
+            "`space_test`; the server restarts itself on new code. When one option already works and the other needs "
+            "repair, take the one that works and move on; do not spend turns or his time on a comparison he did not "
+            "ask for. Write `then` in plain words too: no ids, file names or steps for yourself.")
 SPEC_RULE = ("A spec names one `element`, the `files` it may change (all owned by that element), `done_when` (one or "
              "two sentences a test could prove), `complexity` (routine, standard, or hard: hard only for gate, safety, "
              "solver or schema logic), `plain` (one sentence for the director, at most 160 characters), `notice` (user "
@@ -630,11 +636,59 @@ def submit(db, item_id, kind, payload, ctx):
 
 # -- swarm_run --------------------------------------------------------------------------------------------
 
+def _run_space_test(ctx, wait=150, opener=None):
+    """Ask Gadget Forge's own server to run the live Space test, and wait for it. The server holds the token and
+    makes the calls; nothing here reads it, and what comes back is the state and counts only. This exists so the
+    swarm never has to ask the director to press the button."""
+    import os
+    import time
+    import urllib.error
+    import urllib.request
+    if role(ctx["agent"]) != "conductor":
+        raise ToolError("only the conductor runs the Space test")
+    base = f"http://127.0.0.1:{int(os.environ.get('GF_PORT', os.environ.get('PORT', '7610')))}"
+    opener = opener or (lambda req, timeout: urllib.request.urlopen(req, timeout=timeout))
+
+    def call(path, method="GET"):
+        try:
+            with opener(urllib.request.Request(base + path, method=method, data=b"" if method == "POST" else None), 10) as r:
+                return r.status, json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            try:
+                return e.code, json.loads(e.read() or b"{}")
+            except ValueError:
+                return e.code, {}
+        except (OSError, ValueError) as e:
+            return 0, {"detail": type(e).__name__}
+
+    code, said = call("/space-test/run", "POST")
+    if code == 0:
+        return {"output": "NOT RUN: Gadget Forge's server did not answer. Nothing for the director to do; try on a later turn."}
+    if code == 409 and "token" in str(said.get("detail", "")).lower():
+        return {"output": "NOT RUN: no Hugging Face token is saved. This is the one thing to ask the director: to "
+                          "save a token in the field on the Bench page."}
+    end = time.time() + wait
+    state = {}
+    while time.time() < end:
+        _, state = call("/space-test")
+        if state.get("state") not in ("running", None):
+            break
+        time.sleep(3)
+    if state.get("state") == "running":
+        return {"output": "STILL RUNNING: the Space test is under way. Its results will be in `space_test` in your next brief."}
+    spaces = state.get("spaces") or []
+    lines = [f"{s.get('space')}: {s.get('calls_ok', s.get('worked', 0))} of {s.get('calls', 0)} calls worked" for s in spaces][:8]
+    return {"output": "\n".join([f"Space test {state.get('state')}" + (f" ({state.get('error')})" if state.get("error") else "")]
+                                + lines + ["The details are in `space_test` in your next brief."])}
+
+
 def run(db, item_id, check, ctx):
     """Run a named check. Agents have no shell; this is how they see whether their work passes."""
     try:
         item = _mine(db, ctx, None, item_id)
         repo, caps = ctx.get("repo") or ROOT, ctx.get("capabilities", ("unit",))
+        if check == "space_test":
+            return _run_space_test(ctx)
         if check == "acceptance_on_base":
             if not item["acceptance"]["source"]:
                 raise ToolError("the item has no acceptance test yet")

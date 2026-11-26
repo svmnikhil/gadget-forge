@@ -36,6 +36,7 @@ ASK = [
     ("new dependency", [f("requirements.txt", added=["gradio_client"])], "installed or run"),
     ("install command", [f("scripts/setup.sh", added=["pip install gradio_client"], status="A")], "outside the repo"),
     ("push", [f("forge/gitops.py", added=['    git("push", "origin", "main")'])], "outside the repo"),
+    ("publish command", [f("scripts/release.sh", added=["npm publish --access public"], status="A")], "outside the repo"),
     ("new outside service", [f("forge/shell_concept.py", added=['SPACE = "https://black-forest-labs-flux.hf.space/api"'], status="A")], "outside service"),
     ("cdn script", [f("api/static/index.html", added=['<script src="https://cdn.example.org/x.js"></script>'])], "outside service"),
     ("idea files", [f("ideas-repo/ideas/demo/lamp/idea.md", added=["changed"])], "users' ideas"),
@@ -67,6 +68,8 @@ FLAG = [
 ]
 # Lands with nothing to point out: a word is not a risk.
 QUIET = [
+    ("the word published", [f("swarm/tools.py", added=['    out["published"] = rows.get("published", [])'])][:0] or
+     [f("forge/views.py", added=['    out["published"] = rows.get("published", [])'])]),
     ("mentions a token", [f("forge/session.py", added=['    log("the token field is empty")'])]),
     ("mentions power", [f("api/app.py", added=["    power_ok = True"])]),
     ("a new fuse rule", [f("forge/gates.py", added=["    needs_fuse = load_ma > 500"])]),
