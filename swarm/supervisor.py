@@ -319,6 +319,7 @@ class Supervisor:
         """Reap, then run at most one turn. Returns the turn record, or None when no turn ran."""
         queue.reap(db)
         queue.tend(db)
+        self._finish_approvals(db)            # the director's yes is carried out even while the swarm is paused
         if not self.enabled(db) or self.current:
             return None
         if self.restart and self.stale() and self.gate.try_swarm("restart"):
@@ -357,6 +358,20 @@ class Supervisor:
                 self.current = None
                 self.gate.release()
         return None
+
+    def _finish_approvals(self, db):
+        from . import apply as _apply
+        if self.current or not any(_apply.approved(i) for i in db.work_items.find({"status": "awaiting_director"})):
+            return
+        if not self.gate.try_swarm("approval"):
+            return
+        try:
+            self.current = {"turn": None, "item": "approved changes", "agent": "code", "model": "none",
+                            "startedAt": queue.now()}
+            _apply.finish_approvals(db, repo=self.repo, worktrees=self.worktrees)
+        finally:
+            self.current = None
+            self.gate.release()
 
     def _pause(self, db, why):
         db.settings.update_one({"_id": "swarm"}, {"$set": {"enabled": False, "pausedWhy": why[:300]}}, upsert=True)
