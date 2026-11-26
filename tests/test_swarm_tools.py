@@ -120,6 +120,19 @@ def test_the_tools_work_only_inside_the_turn_that_holds_the_item(w):
     assert w.item(a)["status"] == "queued" and tools.brief(w.db, "conductor", a, c)["you_may_submit"] == ["design", "release"]
 
 
+def test_the_conductor_sees_the_directors_questions_and_answers_and_builders_do_not(w):
+    answered = queue.question(w.db, "Which bench?", "Lay it out.")["_id"]
+    queue.request(w.db, "an ordinary thing")
+    waiting = queue.question(w.db, "Which Space?", "Wire it in.")["_id"]
+    queue.unblock(w.db, answered, "director", "The big one.")
+    mine = queue.request(w.db, "design this")["_id"]
+    assert tools.brief(w.db, "conductor", mine, w.turn("conductor", mine))["questions"] == [
+        {"id": answered, "question": "Which bench?", "state": "answered", "answer": "The big one."},
+        {"id": waiting, "question": "Which Space?", "state": "waiting", "answer": None}]
+    built, c = w.built({})
+    assert "questions" not in tools.brief(w.db, "platform", built, c)
+
+
 # -- design and examination ---------------------------------------------------------------------------------
 
 def test_a_design_must_stay_in_one_element_and_keep_the_test_out_of_its_files(w):

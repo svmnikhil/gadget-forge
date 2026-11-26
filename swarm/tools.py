@@ -95,6 +95,26 @@ def preflight(db, item, approach, decisions=None):
 
 # -- swarm_brief ------------------------------------------------------------------------------------------
 
+ANSWER_MARK = re.compile(r"The director's answer \(\d{4}-\d{2}-\d{2}\): ")
+
+
+def _questions(db):
+    """Every item that is or was a question for the director, oldest first: its state and the answer given."""
+    asked = db.work_items.find({"$or": [{"kind": "question"}, {"answeredAt": {"$exists": True, "$ne": None}}]}).sort("createdAt", 1)
+    out = []
+    for i in list(asked)[-30:]:
+        answer = None
+        if i.get("answeredAt"):
+            state, parts = "answered", ANSWER_MARK.split(i.get("request") or "")
+            answer = parts[-1] if len(parts) > 1 else None
+        elif (i.get("release") or {}).get("reason") == "director_dropped":
+            state = "dropped"
+        else:
+            state = "waiting"
+        out.append({"id": i["_id"], "question": i["title"], "state": state, "answer": answer})
+    return out
+
+
 def brief(db, agent, item_id, ctx):
     try:
         item = _mine(db, ctx, agent, item_id)
@@ -128,6 +148,7 @@ def brief(db, agent, item_id, ctx):
         out["waits_for"] = item.get("dependsOn", [])
         others = list(db.work_items.find({"_id": {"$ne": item["_id"]}}).sort("createdAt", 1))
         out["landed"] = [f"{i['_id']}: {i['title']}" for i in others if i["status"] == "done"][-30:]
+        out["questions"] = _questions(db)
         if item.get("kind") == "plan":
             out["you_may_submit"] = ["plan"]
             out["this_is_a_planning_turn"] = (
