@@ -6,9 +6,23 @@ checkout is on, not when someone says so. Keep requests small: one element, one 
 
 ## What stays with the director
 
-Ask, do not decide: anything on the high-urgency list in `swarm/urgency.py`; which outside service to use;
-what a user sees disappear; the scorecard's rows; anything about users' ideas; prints, the bench, parts;
-typing a token. A question is cheap. A wrong guess that lands is not.
+Decided 2026-11-26: the director no longer approves changes one at a time. He decides at the end of each epoch.
+A change has one of three outcomes, set by code from facts about the change:
+
+- **Lands.** It passed its checks and one undo reverses it. This is the default, and includes edits to existing
+  tests and to pages. It is listed in the brief with Undo; an edited test is flagged there.
+- **Held to the end of the epoch.** Changes to the swarm's own judge: the checks, the urgency rules, the
+  scorecard, frozen tests, the model map, the agents' standing briefs, this roadmap. Built and checked as usual,
+  then put to the director as one batch with one yes or no.
+- **Asks now.** What undo cannot reverse: installing software, spending, publishing, deleting or rewriting
+  stored data, anything that reads or moves a token, a new outside service. Also removing a safety check or
+  widening a safety limit. Also direction: what a user sees disappear, the scorecard's rows, the next target,
+  anything about users' ideas, prints, the bench, parts. Direction is asked as a question with choices.
+
+Until `swarm/urgency.py` is changed, the code still asks for everything on its old high-urgency list. **That
+file is changed by the director's hand and by no agent.** Do not design, request or build a change to
+`swarm/urgency.py`, and do not plan one. Steps 23 to 27 below build what the new rule rests on; they do not
+touch the rule.
 
 ## 1. Epoch 1: the first concept image
 
@@ -42,6 +56,26 @@ The goal: a person sees concept images for the desk light, drawn around its real
 21. **Look at pages before they land.** An acceptance environment that opens a page in a real browser on the Mac
     and checks what a person would see. Use it for every viewer item once it exists.
 22. **Measure the scorecard again** and say, from the numbers, whether the epoch made things better.
+
+After step 13, and ahead of anything in the sections below, build the epoch boundary. One element and one
+turn each; platform unless the step says otherwise.
+
+23. **Mark an epoch's start.** Opening an epoch records, by code, a marker on the repo and the scorecard measured
+    at that moment, stored on the epoch. Exit: an epoch has a start commit and a start scorecard, each with its log.
+24. **Know when an epoch ends.** An epoch carries its target steps and a budget of turns and of cost. It ends when
+    the target steps have landed or either budget is spent. Code then measures the scorecard again and stores it
+    as the end scorecard. Exit: a test where each of the three conditions ends an epoch and the end scorecard exists.
+25. **Keep or undo an epoch.** One action returns the branch to the epoch's start marker by reverts, history kept,
+    and reopens the epoch's items with the evidence. Code recommends from the two scorecards; only the director's
+    answer carries it out. Exit: a test that undoes a two-item epoch and leaves the suite passing.
+26. **The end-of-epoch screen** (viewer, after 24 and 25). One screen on the Swarm page with three decisions: keep
+    or undo the epoch, showing the scorecard before and after in plain words; the batch of held changes, each
+    named in a line, one yes or no; the next target as a choice. Nothing else on the page waits for him then.
+27. **Tripwires.** The swarm pauses itself and says why in the brief when: the suite fails on the branch the main
+    checkout is on; two changes are undone in one epoch; an epoch's cost passes its budget; a scorecard row
+    falls in a quick measure taken mid-epoch. Exit: a test for each of the four.
+
+The Examiner writes a card only for an ask-now item and for the end-of-epoch screen.
 
 Also wanted, behind the steps above: the Conductor keeps a notebook of where things are in the repo, so it reads
 less on each turn.
