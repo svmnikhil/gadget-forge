@@ -11,7 +11,7 @@ What this fixes:
 
   The change summary does not list the cover as not proven and names no Mechanical gate. The brief of every
   gate (task, submit schema, rules), the shadow-review prompt, the finding schema and the plugin's text say
-  nothing of a cover, a tray or a hinge. (roles/Strategist.md belongs to another element and is not read here.)
+  nothing of a cover, a tray or a hinge. (roles/Steve.md belongs to another element and is not read here.)
 
 No network: an in-memory database and a temporary ideas repository; scripted designs stand in for Claude.
 """
@@ -117,7 +117,7 @@ def test_the_method_plans_no_mechanical_stage_and_parks_it_under_dormant():
     parked = {g["gateId"]: g for g in method.get("dormant", [])}
     assert {"electrical_drc", "mechanical_fit", "mechanical_bench"} <= set(parked), f"dormant holds {sorted(parked)}"
     g = parked["mechanical_bench"]
-    assert g["role"] == "Mechanical" and g["check"] == "gate_mechanical_bench"
+    assert g["role"] == "Archie" and g["check"] == "gate_mechanical_bench"
     assert g["dependsOn"] == ["method", "catalogue"] and g["thresholds"] == {"min_clearance_mm": 3.0}
     assert [s["label"] for s in g["steps"]] == ["phase-6/cover.json", "phase-6/cover.stl", "phase-6/print.md"]
     m = re.search(r"^dormant:", text, re.M)

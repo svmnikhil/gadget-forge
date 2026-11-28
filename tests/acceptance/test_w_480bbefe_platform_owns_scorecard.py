@@ -11,11 +11,11 @@ NEW = ["swarm/scorecard.py", "tests/test_swarm_scorecard.py"]
 # the map as it stood before this item: every entry must still sit under the same element
 BEFORE = {
     "catalogue": ["catalogue/**", "scripts/fetch_datasheets.py"],
-    "goal_spec_physics": ["forge/sim.py", "roles/Strategist.md", "roles/Physics.md"],
+    "goal_spec_physics": ["forge/sim.py", "roles/Steve.md"],
     "electrical_firmware": ["forge/bench.py", "forge/firmware.py", "forge/kicad_netlist.py", "sim/**",
-                            "roles/Electrical.md", "tests/test_lamp.py"],
+                            "roles/Linus.md", "roles/Tesla.md", "tests/test_lamp.py"],
     "shell": ["forge/cover.py", "forge/mech.py", "forge/tray.py", "forge/render.py", "library/**",
-              "scripts/build_trays.py", "scripts/m2a_space_test.py", "roles/Mechanical.md",
+              "scripts/build_trays.py", "scripts/m2a_space_test.py", "roles/Archie.md",
               "forge/shell_layout.py", "scripts/shell_layout.py"],
     "viewer": ["api/**", "docs/ui-audit-*.md", "tests/test_viewer_conversation.py"],
     "platform": [".env.example", ".gitignore", "README.md", "requirements.txt", "start.command", "demo/**",

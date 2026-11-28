@@ -112,6 +112,12 @@ class CoverDesign(BaseModel):
     rationale: str = Field(description="one or two sentences: why these exposures fit the idea")
 
 
+def _role_text(gate):
+    """The instructions of every crew member who works at this gate: its role, then anyone listed under `with`."""
+    files = [ROOT / "roles" / f"{name}.md" for name in [gate["role"], *gate.get("with", [])]]
+    return "\n\n".join(f.read_text() for f in files if f.exists())
+
+
 SCHEMAS = {"gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_mechanical_bench": CoverDesign}
 RUN = {"gate_goal_spec": gate_checks.gate_goal_spec, "gate_physics": gate_checks.gate_physics, "gate_electrical_bench": gate_checks.gate_electrical_bench,
        "gate_mechanical_bench": gate_checks.gate_mechanical_bench}
@@ -280,11 +286,11 @@ def brief(db, job_id):
         ledger.set_job(db, job["_id"], status="failed")
         return {**out, "state": "failed", "reason": f"{gate['gateId']} failed {MAX_ATTEMPTS} times"}
     ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
-    role_file = ROOT / "roles" / f"{gate['role']}.md"
     last_fail = db.actions.find_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "gate", "passed": False},
                                     sort=[("ts", -1)])
     b = {**out, "state": "design", "gate": gate["gateId"], "role": gate["role"], "attempt": attempt, "max_attempts": MAX_ATTEMPTS,
-         "role_instructions": role_file.read_text() if role_file.exists() else "",
+         "crew": [gate["role"], *gate.get("with", [])],
+         "role_instructions": _role_text(gate),
          "previous_failure": (last_fail or {}).get("output"),
          "lessons": ledger.recent_lessons(db, job["createdBy"], gate["gateId"]),
          "submit_schema": SCHEMAS[gate["check"]].model_json_schema()}

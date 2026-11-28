@@ -17,8 +17,7 @@ elements:
   goal_spec_physics:
     files:
       - forge/sim.py
-      - roles/Strategist.md
-      - roles/Physics.md
+      - roles/Steve.md
     tests: []
   electrical_firmware:
     files:
@@ -26,7 +25,8 @@ elements:
       - forge/firmware.py
       - forge/kicad_netlist.py
       - sim/**
-      - roles/Electrical.md
+      - roles/Linus.md
+      - roles/Tesla.md
       - tests/test_lamp.py
     tests: [tests/test_lamp.py]
   shell:
@@ -38,7 +38,7 @@ elements:
       - library/**
       - scripts/build_trays.py
       - scripts/m2a_space_test.py
-      - roles/Mechanical.md
+      - roles/Archie.md
       - forge/shell_layout.py
       - scripts/shell_layout.py
     tests: []
@@ -93,6 +93,7 @@ elements:
       - swarm/apply.py
       - swarm/views.py
       - swarm/director.py
+      - tests/test_crew.py
       - tests/test_swarm_director.py
       - tests/test_swarm_page.py
       - swarm/agents/**

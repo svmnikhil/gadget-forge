@@ -2,7 +2,7 @@
 v1_rule: "Benchtop build from off-the-shelf parts (catalogue v1Allowed): a programmable dev board on a breadboard or perfboard. No custom PCB before V2."
 gates:
   - gateId: goal_spec
-    role: Strategist
+    role: Steve
     check: gate_goal_spec
     dependsOn: [method]
     # The ideal, written before any design: what the gadget must do, for whom, and how we will know.
@@ -12,7 +12,7 @@ gates:
       - {kind: write, label: "phase-1/goalspec.json"}
       - {kind: write, label: "phase-3/behaviour.json"}
   - gateId: physics_calcs
-    role: Physics
+    role: Tesla
     check: gate_physics
     dependsOn: [method]
     thresholds: {min_runtime_h: 1.5, max_junction_c: 125, parity_tol: 0.05}
@@ -20,7 +20,9 @@ gates:
       - {kind: write, label: "phase-3/calcs.py"}
       - {kind: write, label: "phase-3/assumptions.md"}
   - gateId: electrical_bench
-    role: Electrical
+    role: Tesla
+    # Linus writes the firmware submitted at this gate, so the brief carries both members' instructions.
+    with: [Linus]
     check: gate_electrical_bench
     dependsOn: [method, catalogue]
     # V1 is a benchtop build: a dev board on a breadboard. Code checks the wiring like an engineer would
@@ -44,7 +46,7 @@ gates:
 dormant:
   # mechanical_bench waits for real shells. Its check can still be called directly.
   - gateId: mechanical_bench
-    role: Mechanical
+    role: Archie
     check: gate_mechanical_bench
     dependsOn: [method, catalogue]
     # The hinged cover for the bench tray (tray standard v1): code builds the solid, the designer only
@@ -55,7 +57,7 @@ dormant:
       - {kind: write, label: "phase-6/cover.stl"}
       - {kind: write, label: "phase-6/print.md"}
   - gateId: electrical_drc
-    role: Electrical
+    role: Tesla
     check: gate_electrical
     dependsOn: [method, kicad, catalogue]
     # KiCad's rule engine is the judge: ERC on the schematic; DRC too once a board exists.
@@ -72,7 +74,7 @@ dormant:
       - {kind: tool_call, label: "export_schematic_pdf"}
       - {kind: write, label: "phase-5/bom.json"}
   - gateId: mechanical_fit
-    role: Mechanical
+    role: Archie
     check: gate_mechanical
     dependsOn: [method, catalogue]
     # The enclosure must hold the verified BOM, be printable, and be a closed solid.

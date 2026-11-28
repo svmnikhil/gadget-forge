@@ -9,7 +9,7 @@ from swarm import elements
 REPO = Path(__file__).resolve().parents[2]
 NEW = ["forge/shell_layout.py", "scripts/shell_layout.py"]
 SHELL_BEFORE = ["forge/cover.py", "forge/mech.py", "forge/tray.py", "forge/render.py", "library/**",
-                "scripts/build_trays.py", "scripts/m2a_space_test.py", "roles/Mechanical.md"]
+                "scripts/build_trays.py", "scripts/m2a_space_test.py", "roles/Archie.md"]
 
 
 def _raw():
