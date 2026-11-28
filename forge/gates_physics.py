@@ -9,7 +9,7 @@ from .gates_common import _thresholds
 
 
 def gate_physics(design_dir):
-    """calcs.py must print JSON {led_current_a, power_w, runtime_h, junction_temp_c};
+    """calcs.py must print JSON {led_current_a or load_current_a, power_w, runtime_h, junction_temp_c};
     assumptions.md must state the same numbers (parity)."""
     t = _thresholds("physics_calcs")
     d = Path(design_dir) / "phase-3"
@@ -26,7 +26,8 @@ def gate_physics(design_dir):
         return False, "calcs.py did not print a JSON result on its last line", paths
     problems = []
     mains = r.get("runtime_h") is None            # wall-powered: no battery, so no runtime to check
-    for k in ("led_current_a", "power_w", "junction_temp_c") + (() if mains else ("runtime_h",)):
+    cur = "led_current_a" if "led_current_a" in r or "load_current_a" not in r else "load_current_a"   # a gadget with no LED states its whole draw
+    for k in (cur, "power_w", "junction_temp_c") + (() if mains else ("runtime_h",)):
         if not isinstance(r.get(k), (int, float)) or isinstance(r.get(k), bool) or r[k] != r[k] or abs(r[k]) == float("inf"):
             problems.append(f"missing {k}")
     if not problems:
@@ -35,19 +36,18 @@ def gate_physics(design_dir):
         if r["junction_temp_c"] > t["max_junction_c"]:
             problems.append(f"junction {r['junction_temp_c']:.0f}C > {t['max_junction_c']}C")
         stated = [float(x) for x in re.findall(r"-?\d+\.?\d*", assumptions.read_text())]
-        for k in ("led_current_a",) + (() if mains else ("runtime_h",)):
-            scales = (1, 1000) if k == "led_current_a" else (1, 60)      # A or mA; hours or minutes
+        for k in (cur,) + (() if mains else ("runtime_h",)):
+            scales = (1, 1000) if k == cur else (1, 60)      # A or mA; hours or minutes
             if not any(abs(s - r[k] * m) <= t["parity_tol"] * abs(r[k] * m) for s in stated for m in scales):
                 problems.append(f"assumptions.md does not state {k}={r[k]:.2f} (parity)")
     beh = d / "behaviour.json"
     paths.append(beh)
     try:
         sc = json.loads(beh.read_text())
-        if len(sc) < 2 or not {"on", "off"} <= {x.get("expect_led") for x in sc}:
-            problems.append("behaviour.json needs at least one scenario expecting the LED on and one expecting it off")
-        for x in sc:
-            if x.get("switch") not in (None, "on", "off") or x.get("light") not in (None, "dark", "bright"):
-                problems.append(f"behaviour scenario '{x.get('name')}' uses an unknown condition")
+        from .gates_goal_spec import scenario_problems
+        if len(sc) < 2:
+            problems.append("behaviour.json needs at least two scenarios")
+        problems += [f"behaviour: {p}" for p in scenario_problems(sc)]
     except Exception:
         problems.append("behaviour.json missing or not valid JSON")
     return (not problems), ("; ".join(problems) or f"ok {json.dumps(r)}"), paths

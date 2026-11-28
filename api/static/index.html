@@ -82,7 +82,7 @@ const tsOf=ts=>+toDate(ts)||0;
 const nround=v=>v==null?null:(Math.abs(v)>=10?Math.round(v):Math.round(v*100)/100);
 function gateLine(g,A){const r=A.filter(a=>a.gateId===g.gateId&&a.kind==='gate'&&(a.status==='verified'||a.status==='failed')).pop();if(!r||!r.output)return GATE[g.gateId]?.[2]||'';
   if(g.gateId==='physics_calcs'&&r.passed){try{const o=JSON.parse(r.output.replace(/^ok /,''));
-    return [o.led_current_a!=null?`${nround(o.led_current_a)} A`:null,o.runtime_h==null?'wall powered':`${nround(o.runtime_h)} h runtime`,o.junction_temp_c!=null?`${nround(o.junction_temp_c)} °C junction`:null].filter(Boolean).join(' · ')}catch(e){}}
+    return [o.led_current_a!=null?`${nround(o.led_current_a)} A`:(o.load_current_a!=null?`${nround(o.load_current_a)} A`:null),o.runtime_h==null?'wall powered':`${nround(o.runtime_h)} h runtime`,o.junction_temp_c!=null?`${nround(o.junction_temp_c)} °C junction`:null].filter(Boolean).join(' · ')}catch(e){}}
   return r.output.replace(/^ok: /,'')}
 function attempts(A,g){return A.filter(a=>a.gateId===g&&a.kind==='gate'&&(a.status==='verified'||a.status==='failed')).length}
 function revDot(t,g){const R=(t.reviews||[]).filter(r=>r.gateId===g);if(!R.length)return '';const r=R[R.length-1];

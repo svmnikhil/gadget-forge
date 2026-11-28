@@ -58,3 +58,10 @@ datasheet makes a number wrong, redo the calculation, never the datasheet.
 Do not stop and do not make do. Call forge_need_part: say what the part is and what it must do, in
 numbers (supply voltage, size, range, resolution). A real part with a datasheet is found and added to
 bench_parts; read its datasheet_constraints like any other part's, then design with it.
+
+## Sensors and displays
+
+- A sensor with an analogue output goes to a pin that can read one (mode adc). Give that pin
+  `reads`: the sense name the scenarios use for it, so the check knows which pin to drive.
+- An I2C part goes on the board's two bus pins, marked `bus` sda and scl in the brief, in mode i2c.
+- If the gadget has no LED, the calculations state `load_current_a`: the whole gadget's draw.

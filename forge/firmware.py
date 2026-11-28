@@ -70,9 +70,11 @@ def compile_sketch(firmware: str, workdir: Path | None = None):
                    '#define INPUT 0\n#define OUTPUT 1\n#define INPUT_PULLUP 2\n#define LOW 0\n#define HIGH 1\n'
                    'extern void pinMode(uint8_t, uint8_t); extern void digitalWrite(uint8_t, uint8_t);\n'
                    'extern int digitalRead(uint8_t); extern unsigned long millis(); extern void delay(unsigned long);\n'
+                   'extern int analogRead(uint8_t);\n'
+                   '#define A0 14\n#define A1 15\n#define A2 16\n#define A3 17\n#define A4 18\n#define A5 19\n'
                    + firmware)
     elf, hexf = work / "fw.elf", work / "fw.hex"
-    code, log = _run(["avr-gcc", "-mmcu=atmega328p", "-DF_CPU=16000000UL", "-Os", "-o", str(elf),
+    code, log = _run(["avr-gcc", "-mmcu=atmega328p", "-DF_CPU=16000000UL", "-Os", "-I", str(SIM / "shim"), "-o", str(elf),
                       str(src), str(SIM / "shim" / "arduino_min.cpp")])
     if code != 0:
         return None, log[-2000:]
@@ -82,15 +84,19 @@ def compile_sketch(firmware: str, workdir: Path | None = None):
     return hexf, "compiled with avr-gcc + minimal core shim"
 
 
-def simulate(hex_path: Path, behaviour: list, btn_pin: str, led_pin: str):
-    """Returns (result_dict, log) or (None, hint/log)."""
+def simulate(hex_path: Path, behaviour: list, btn_pin=None, led_pin=None, sense=None, display=False):
+    """Run every scenario. `sense` maps a scenario's sense name to the ADC pin that reads it; `display` says a
+    display hangs on the I2C bus. Returns (result_dict, log) or (None, hint/log)."""
     hint = sim_hint()
     if hint:
         return None, hint
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
         json.dump(behaviour, f)
         beh = f.name
-    code, out = _run(["node", str(SIM / "run_avr.mjs"), str(hex_path), beh, btn_pin, led_pin], cwd=SIM)
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        json.dump({"btn": btn_pin, "led": led_pin, "sense": sense or {}, "display": bool(display)}, f)
+        pins = f.name
+    code, out = _run(["node", str(SIM / "run_avr.mjs"), str(hex_path), beh, pins], cwd=SIM)
     if code != 0:
         return None, out[-2000:]
     try:

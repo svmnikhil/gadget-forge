@@ -9,6 +9,11 @@ make the gadget behave.
   top of the sketch, after what it does.
 - A real button bounces. The check presses a simulated button with 4 ms of contact bounce and holds
   it down: one press must count once, and a held press must not repeat.
+- A sensor reading arrives on the analogue pin Tesla marked as reading it. The check sets that pin to
+  each scenario's reading, as that fraction of 5 V, and runs your sketch.
+- A display is driven through the Wire library on the I2C pins. The check records every byte you send
+  it: the display must be written to, and two scenarios that expect different things on it must not
+  send it the same bytes. Redraw when what you show changes, not on every pass of the loop.
 - Do not block. Time things with the clock, not with long delays, so an input is never missed while
   an output is busy.
 - Start in a known state: set every output in setup before anything can switch.

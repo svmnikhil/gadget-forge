@@ -34,7 +34,11 @@ class Scenario(BaseModel):
     switch: Optional[str] = Field(None, description="'on' or 'off' if the gadget has a switch or button, else null")
     light: Optional[str] = Field(None, description="'dark' or 'bright' if it senses ambient light, else null")
     knob: Optional[float] = Field(None, description="0.0 (fully down) to 1.0 (fully up) if it has a knob, else null")
-    expect_led: str = Field(description="'on' or 'off': what the light must do in this situation")
+    sense: Optional[dict[str, float]] = Field(None, description="readings of any other sensor in this situation, by a short name "
+                                              "you choose, each 0.0 (bottom of its range) to 1.0 (top), e.g. {'moisture': 0.15}; else null")
+    expect_led: Optional[str] = Field(None, description="'on' or 'off': what the light must do in this situation; null if the gadget has no light")
+    expect_show: Optional[str] = Field(None, description="what the display must show in this situation, in a few words, e.g. 'sad face'; "
+                                       "null if the gadget has no display")
 
 
 class Requirement(BaseModel):
@@ -44,7 +48,7 @@ class Requirement(BaseModel):
 
 class Interface(BaseModel):
     id: str
-    kind: str = Field(description="press, light, knob, sense_light, sound or usb")
+    kind: str = Field(description="press, light, display, knob, sense_light, sense (any other sensor), sound or usb")
     need: str = Field(description="what the user must be able to do or perceive, e.g. 'press the button with one finger'")
 
 
@@ -54,15 +58,15 @@ class GoalSpec(BaseModel):
     functional: list[Requirement] = Field(description="2 to 5 functional requirements, each testable")
     constraints: list[Requirement] = Field(description="0 to 4 constraints (cost, size, power), each testable")
     interfaces: list[Interface] = Field(description="every point where a person meets the gadget")
-    acceptance: list[Scenario] = Field(description="2 to 4 scenarios; at least one light-on and one light-off")
+    acceptance: list[Scenario] = Field(description="2 to 4 scenarios; each states what the gadget must do (expect_led, expect_show or both), and at least two must expect different things")
 
 
 class PhysicsDesign(BaseModel):
     calcs_py: str = Field(description="Standalone Python, standard library only, fixed constants. Its LAST printed line "
-                          "must be JSON with numeric keys led_current_a, power_w, runtime_h, junction_temp_c. "
+                          "must be JSON with numeric keys led_current_a (or load_current_a, the whole gadget's draw, when it has no LED), power_w, runtime_h, junction_temp_c. "
                           "runtime_h must be null if the gadget has no battery (USB powered).")
     assumptions_md: str = Field(description="Markdown stating the LED, supply and assumptions. It MUST end with the line "
-                                "'Results: led_current_a = X A, runtime_h = Y h' using exactly the numbers the script "
+                                "'Results: led_current_a = X A, runtime_h = Y h' (load_current_a if that is the key you printed) using exactly the numbers the script "
                                 "prints (leave out runtime_h if there is no battery).")
 
 
@@ -82,6 +86,7 @@ class PinMode(BaseModel):
     pin: str = Field(description="board pin name without 'U1.', e.g. D9 or A0")
     mode: str = Field(description="one of dout, pwm, din, din_pullup, adc, i2c (a bus pin wired to a module's SDA or SCL)")
     purpose: str
+    reads: Optional[str] = Field(None, description="for an adc pin wired to a sensor: the scenario sense name it reads, e.g. 'moisture'; else null")
 
 
 class BringUp(BaseModel):

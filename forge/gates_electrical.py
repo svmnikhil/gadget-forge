@@ -93,6 +93,22 @@ def gate_electrical_bench(design_dir):
     if not files[3].exists():
         checks.append({"id": "bom", "title": "A parts list exists", "ok": False, "detail": "missing bom.json"})
 
+    # every sensor a scenario names must be read by exactly one ADC pin
+    behfile = Path(design_dir) / "phase-3" / "behaviour.json"
+    behaviour = json.loads(behfile.read_text()) if behfile.exists() else []
+    named = sorted({k for sc in behaviour for k in (sc.get("sense") or {})})
+    reads = {}
+    for m in design.get("pin_modes", []):
+        if m.get("reads"):
+            reads.setdefault(m["reads"], []).append(m)
+    if named or reads:
+        sp = [f"no adc pin reads '{n}': give the pin wired to that sensor reads='{n}'" for n in named if n not in reads]
+        sp += [f"'{n}' is read by {len(ms)} pins" for n, ms in reads.items() if len(ms) > 1]
+        sp += [f"{ms[0]['pin']} reads '{n}' but is not in adc mode" for n, ms in reads.items() if ms[0]["mode"] != "adc"]
+        sp += [f"{ms[0]['pin']} reads '{n}', which no scenario names" for n, ms in reads.items() if n not in named]
+        checks.append({"id": "sense_pins", "title": "Every sensor a scenario names is read by one analogue pin",
+                       "ok": not sp, "detail": "; ".join(sp) or f"{len(named)} sensor reading(s) mapped to pins"})
+
     # firmware: compile it and run the acceptance scenarios on a simulated ATmega328P (step F).
     # Missing tools are recorded honestly instead of failing the design.
     not_checked = []
@@ -100,10 +116,11 @@ def gate_electrical_bench(design_dir):
     wiring_ok = not [c for c in checks if not c["ok"]]
     if wiring_ok:
         from . import firmware as fwmod
-        behfile = Path(design_dir) / "phase-3" / "behaviour.json"
-        behaviour = json.loads(behfile.read_text()) if behfile.exists() else []
         btn = next((p["pin"] for p in design.get("pin_modes", []) if p["mode"] == "din_pullup"), None)
         led = next((p["pin"] for p in design.get("pin_modes", []) if p["mode"] in ("dout", "pwm")), None)
+        sense = {n: ms[0]["pin"] for n, ms in reads.items()}
+        display = any(((cat.get(p["partId"]) or {}).get("interface") or {}).get("kind") == "display" for p in design.get("parts", []))
+        can_drive = (btn and led) or sense or display
         if fwmod.compile_hint():
             not_checked.append(f"firmware not compiled: {fwmod.compile_hint()}")
             fw_note = "Firmware not compiled or run yet (toolchain not installed)"
@@ -114,26 +131,33 @@ def gate_electrical_bench(design_dir):
                                "detail": log[-600:]})
             else:
                 checks.append({"id": "fw_compile", "title": "The sketch compiles for the board", "ok": True, "detail": log[:200]})
-                if not behaviour or not btn or not led:
-                    not_checked.append("behaviour not simulated: no scenarios or no button/LED pin to drive")
+                if not behaviour or not can_drive:
+                    not_checked.append("behaviour not simulated: no scenarios, or nothing the simulator can drive or watch")
                     fw_note = "Firmware compiles; behaviour not simulated"
                 elif fwmod.sim_hint():
                     not_checked.append(f"behaviour not simulated: {fwmod.sim_hint()}")
                     fw_note = "Firmware compiles; simulator not installed"
                 else:
-                    res, slog = fwmod.simulate(hexf, behaviour, btn, led)
+                    res, slog = fwmod.simulate(hexf, behaviour, btn, led, sense, display)
+                    title = "The firmware passes every acceptance scenario on a simulated MCU"
                     if res is None:
-                        checks.append({"id": "fw_behaviour", "title": "The firmware passes every acceptance scenario on a simulated MCU",
-                                       "ok": False, "detail": f"simulator error: {slog[-400:]}"})
+                        checks.append({"id": "fw_behaviour", "title": title, "ok": False, "detail": f"simulator error: {slog[-400:]}"})
                     else:
-                        fails = [f"{x['name']}: expected {x['expect']}, got {x['got']}" for x in res["scenarios"] if not x["ok"]]
-                        if not res.get("hold_ok", True):
+                        fails = [f"{x['name']}: {'; '.join(x.get('problems') or ['failed'])}" for x in res["scenarios"] if not x["ok"]]
+                        if res.get("hold_ok") is False:
                             fails.append("held press: must toggle exactly once (debounce, no flicker)")
-                        detail = (", ".join(fails) + " - the simulated button bounces for 4 ms like a real one; debounce properly") if fails else                                  f"{len(res['scenarios'])} scenarios and the held-press test pass (with 4 ms contact bounce injected)"
-                        checks.append({"id": "fw_behaviour", "title": "The firmware passes every acceptance scenario on a simulated MCU",
-                                       "ok": not fails, "detail": detail})
+                        pressed = res.get("hold_ok") is not None
+                        if fails:
+                            detail = ", ".join(fails) + (" - the simulated button bounces for 4 ms like a real one; debounce properly" if pressed else "")
+                        else:
+                            detail = f"{len(res['scenarios'])} scenarios" + (" and the held-press test pass (with 4 ms contact bounce injected)" if pressed else " pass")
+                        checks.append({"id": "fw_behaviour", "title": title, "ok": not fails, "detail": detail})
                         if res.get("not_simulated"):
-                            not_checked.append(f"scenarios not simulated (sensor/knob stimulus not modelled yet): {', '.join(res['not_simulated'])}")
+                            not_checked.append("scenarios not simulated (knob or light stimulus not modelled yet, or no pin to drive): "
+                                               f"{', '.join(res['not_simulated'])}")
+                        if any("display_hash" in x for x in res["scenarios"]):
+                            not_checked.append("what the display shows: the simulator checks only that the display is written to and that "
+                                               "scenarios expecting different things send it different bytes")
                         fw_note = "Firmware compiled and simulated" if not fails else ""
 
     (d / "checks.json").write_text(json.dumps({"checks": checks, "facts": facts,

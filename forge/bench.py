@@ -593,6 +593,14 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
             net = next((n["name"] for n in design["nets"] if f"{BOARD_REF}.{pin}" in n["pins"]), None)
             if op is None or net is None:
                 continue
+            driven = False                      # a module's output pin drives the node; the solver does not model it
+            for q in next(n["pins"] for n in design["nets"] if n["name"] == net):
+                r_, name_ = split_pin(q)
+                cpart = catalogue.get((part_by_ref.get(r_) or {}).get("partId")) or {}
+                if any(x["name"] == name_ and x.get("fn") in ("analog_out", "digital_out") for x in cpart.get("pins", [])):
+                    driven = True
+            if driven:
+                continue
             # float test: pull the node weakly both ways; a driven node barely moves
             hi = _probe(conn, catalogue, board, net, 5.0)
             lo = _probe(conn, catalogue, board, net, 0.0)
