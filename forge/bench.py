@@ -272,6 +272,9 @@ def _elements(conn, catalogue, board, level, pressed, knob, light):
             nonlin.append(("DIODE", ref, nd(f"{ref}.A"), nd(f"{ref}.K"), s.get("vf", 0.35)))
         elif t == "load":
             lin.append(("R", a, b, s["ohms"]))
+        elif t == "module":
+            # a powered module: its worst-case draw, as a load between its own supply and ground pins
+            lin.append(("R", nd(f"{ref}.{s['vcc']}"), nd(f"{ref}.{s['gnd']}"), s["ohms"]))
         elif t == "ldr":
             lin.append(("R", a, b, s["bright"] if light == "bright" else s["dark"]))
         elif t == "switch":
@@ -337,6 +340,41 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
         probs.append(f"parts cost {cost:.2f} exceeds {thresholds['max_parts_cost']:.2f} (board and breadboard not counted)")
     unsourced = sorted({p["partId"] for p in design["parts"]
                         if not (catalogue.get(p["partId"], {}).get("datasheet") or {}).get("key_constraints")})
+    # modules with named pin functions (parts found during a forge carry them): each pin must reach a board
+    # pin that can do that job
+    mprobs, net_of = [], {}
+    for net in design["nets"]:
+        for p in net["pins"]:
+            net_of[p] = net
+    def board_pins(net):
+        return [bpins[split_pin(p)[1]] for p in (net or {}).get("pins", []) if split_pin(p)[0] == BOARD_REF and split_pin(p)[1] in bpins]
+    for p in design["parts"]:
+        c = catalogue.get(p["partId"]) or {}
+        for pin in c.get("pins", []):
+            fn = pin.get("fn")
+            if not fn or fn == "other":
+                continue
+            where, net = f"{p['ref']}.{pin['name']}", net_of.get(f"{p['ref']}.{pin['name']}")
+            names = [b["name"] for b in board_pins(net)]
+            if fn == "ground" and "GND" not in names:
+                mprobs.append(f"{where} is the part's ground and is not on the board's GND")
+            elif fn == "power":
+                lo, hi = (c.get("supply") or {}).get("v", [0, 99])
+                rails = [v for n, v in (("5V", 5.0), ("3V3", 3.3)) if n in names]
+                if not rails:
+                    mprobs.append(f"{where} is the part's supply pin and is on neither 5V nor 3V3")
+                elif not all(lo <= v <= hi for v in rails):
+                    mprobs.append(f"{where} takes {lo}-{hi} V and is wired to {rails[0]} V")
+            elif fn in ("i2c_sda", "i2c_scl"):
+                want = fn[-3:]
+                if not any(b.get("bus") == want or ("bus" not in b and "i2c" in b.get("caps", [])) for b in board_pins(net)):
+                    mprobs.append(f"{where} is I2C {want.upper()} and is not on the board's {want.upper()} pin")
+            elif fn == "analog_out" and not any("adc" in b.get("caps", []) for b in board_pins(net)):
+                mprobs.append(f"{where} gives an analogue voltage and is not on a pin that can read one (ADC)")
+            elif fn in ("digital_out", "digital_in", "pwm_in", "spi_mosi", "spi_miso", "spi_sck", "spi_cs") and not any("caps" in b for b in board_pins(net)):
+                mprobs.append(f"{where} is a signal pin and is not on a board GPIO pin")
+    add("module_pins", "Every module pin reaches a board pin that can do its job", mprobs, "module pins wired to capable board pins")
+
     add("sourced", "Every part has a source of truth (vendor listing and datasheet constraints)",
         [f"no source of truth for {', '.join(unsourced)}: record a vendor source and datasheet constraints in the catalogue before designing with it"] if unsourced else [],
         "all parts sourced" if not unsourced else "")
@@ -569,7 +607,11 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
     probs = []
     if not re.search(r"void\s+setup\s*\(", firmware or "") or not re.search(r"void\s+loop\s*\(", firmware or ""):
         probs.append("the sketch needs setup() and loop()")
+    if "i2c" in modes.values() and not re.search(r"\bWire\b", firmware or ""):
+        probs.append("a pin is in i2c mode but the sketch never uses the Wire library")
     for pin, mode in modes.items():
+        if mode == "i2c":
+            continue                 # bus pins are driven through the Wire library, not named in the sketch
         num = str(bpins[pin]["gpio"]) if pin in bpins and "gpio" in bpins[pin] else None
         token = pin if pin.startswith("A") else pin[1:]
         if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(token)}(?![A-Za-z0-9_])", firmware or "") and \

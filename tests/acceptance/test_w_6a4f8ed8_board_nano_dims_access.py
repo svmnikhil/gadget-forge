@@ -70,8 +70,8 @@ BEFORE = {
         _io("A", 4, "A1", 15, "adc"),
         _io("A", 5, "A2", 16, "adc"),
         _io("A", 6, "A3", 17, "adc"),
-        _io("A", 7, "A4", 18, "adc", "i2c"),
-        _io("A", 8, "A5", 19, "adc", "i2c"),
+        {**_io("A", 7, "A4", 18, "adc", "i2c"), "bus": "sda"},      # bus added 2026-11-28 for module wiring checks
+        {**_io("A", 8, "A5", 19, "adc", "i2c"), "bus": "scl"},
         _adc_only(9, "A6", 20),
         _adc_only(10, "A7", 21),
         _power("A", 11, "5V", "5V rail"),

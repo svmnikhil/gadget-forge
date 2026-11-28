@@ -37,6 +37,9 @@ def bench_parts():
     for f in sorted((ROOT / "catalogue" / "boards").glob("*.json")):
         b = json.loads(f.read_text())
         parts[b["partId"]] = b
+    from .parts import load_fetched
+    for pid, p in load_fetched().items():        # parts found during a forge; never replace a tracked part
+        parts.setdefault(pid, p)
     return parts
 
 

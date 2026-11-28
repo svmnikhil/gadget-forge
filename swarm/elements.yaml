@@ -94,6 +94,8 @@ elements:
       - swarm/views.py
       - swarm/director.py
       - tests/test_crew.py
+      - tests/test_parts.py
+      - forge/parts.py
       - tests/test_swarm_director.py
       - tests/test_swarm_page.py
       - swarm/agents/**

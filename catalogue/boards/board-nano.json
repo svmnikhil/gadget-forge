@@ -188,7 +188,8 @@
     "i2c"
    ],
    "max_mA": 20,
-   "gpio": 18
+   "gpio": 18,
+   "bus": "sda"
   },
   {
    "name": "A5",
@@ -203,7 +204,8 @@
     "i2c"
    ],
    "max_mA": 20,
-   "gpio": 19
+   "gpio": 19,
+   "bus": "scl"
   },
   {
    "name": "A6",

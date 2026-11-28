@@ -24,8 +24,8 @@ switched, never driven: the load runs from its own 5 V feed (psu-5v-2a) through 
 (res-power-5w at these currents - work out I squared R and respect the 5 W rating), into the
 MOSFET's drain; source to GND, gate to a GPIO pin. The feed's ground must join the board's GND net
 or the gate voltage means nothing. Work the lumen number back to current before picking parts: if
-the spec's lumens need more than the strongest bench emitter gives, stop and tell the user which
-part to order - a weaker LED that "passes the wiring checks" is a failed design.
+the spec's lumens need more than the strongest bench emitter gives, ask for the part that does
+(forge_need_part) - a weaker LED that "passes the wiring checks" is a failed design.
 
 ## Sources of truth
 
@@ -52,3 +52,9 @@ Before the circuit, work the physics as a short calculation with fixed constants
 each load, the power it dissipates, how hot the hottest part runs, and how long the battery lasts.
 State what you assumed. The circuit you design afterwards must match these numbers; if a part's
 datasheet makes a number wrong, redo the calculation, never the datasheet.
+
+## When the catalogue lacks a part
+
+Do not stop and do not make do. Call forge_need_part: say what the part is and what it must do, in
+numbers (supply voltage, size, range, resolution). A real part with a datasheet is found and added to
+bench_parts; read its datasheet_constraints like any other part's, then design with it.

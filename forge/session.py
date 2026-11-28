@@ -80,7 +80,7 @@ class BenchNet(BaseModel):
 
 class PinMode(BaseModel):
     pin: str = Field(description="board pin name without 'U1.', e.g. D9 or A0")
-    mode: str = Field(description="one of dout, pwm, din, din_pullup, adc")
+    mode: str = Field(description="one of dout, pwm, din, din_pullup, adc, i2c (a bus pin wired to a module's SDA or SCL)")
     purpose: str
 
 
@@ -335,7 +335,7 @@ def brief(db, job_id):
                      f"over USB) on a {breadboard['name']}. You decide parts, nets, pin modes, firmware and bring-up steps; code "
                      "places the parts, routes the jumper wires and checks the result.")
         b["board"] = {"name": board["name"], "power_pins": ["U1.5V", "U1.3V3", "U1.GND", "U1.VIN"], "limits": board["limits"],
-                      "gpio": [{"pin": p["name"], "can": p["caps"], **({"note": p.get("reserved") or p.get("note")} if p.get("reserved") or p.get("note") else {})}
+                      "gpio": [{"pin": p["name"], "can": p["caps"], **({"bus": p["bus"]} if p.get("bus") else {}), **({"note": p.get("reserved") or p.get("note")} if p.get("reserved") or p.get("note") else {})}
                                for p in board["pins"] if "caps" in p]}
         b["bench_parts"] = [{"partId": p["partId"], "name": p["name"], "pins": [{x["name"]: x["role"]} for x in p["pins"]],
                              **({"electrical": {k: v for k, v in p["sim"].items() if k != "type"}} if {k for k in p.get("sim", {})} - {"type"} else {}),
@@ -343,8 +343,17 @@ def brief(db, job_id):
                                  "source": p["sources"][0]["vendor"]} if (p.get("datasheet") or {}).get("key_constraints") and p.get("sources") else {}),
                              **({"note": p["note"]} if p.get("note") else {})}
                             for p in cat.values() if p.get("v1Allowed") and "pins" in p and p["category"] != "dev_board"]
+        from . import parts as _parts
+        b["if_a_part_is_missing"] = ("Never substitute a weaker part and never stop for the user. Call forge_need_part with "
+                                     "what the part is and what it must do, in numbers. A reading session finds a real "
+                                     "part with a datasheet and adds it to bench_parts; then design with it.")
+        asked = list(db.part_requests.find({"jobId": job["_id"]}).sort("ts", 1))
+        if asked:
+            b["part_requests"] = [{"what": r["what"], "status": r["status"], **({"partId": r["partId"]} if r.get("partId") else {}),
+                                   **({"reason": r["reason"]} if r.get("reason") else {})} for r in asked]
         b["rules_the_code_checks"] = [
             "every part carries datasheet_constraints from its source of truth: read them before placing the part, and change the circuit when they demand it (the gate refuses unsourced parts)",
+            "a module's supply pin is on a rail inside its supply range, its ground on GND, and each bus or signal pin on a board pin that can do that job (I2C data on the pin marked bus sda, clock on scl)",
             "every part pin is in exactly one net; there is a net containing U1.GND, and one containing U1.5V only if a part needs the supply directly",
             "every board GPIO pin in a net has a pin mode it supports; RX0 and TX1 are not used",
             "every LED is current-limited under its own max_mA (20 mA for 5 mm parts); no board pin carries more than 20 mA",

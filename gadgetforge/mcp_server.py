@@ -122,6 +122,42 @@ def forge_submit(job_id: str, gate: str, design: dict, lesson: str = "") -> dict
 
 
 @mcp.tool()
+def forge_need_part(job_id: str, what: str, must: list[str]) -> dict:
+    """The design needs a part that is not in bench_parts. Say `what` it is in plain words and list what it `must`
+    do, with numbers where they matter (supply voltage, size, range, resolution). Never substitute a weaker part
+    instead. A separate reading session finds a real part with a datasheet and adds it to the catalogue."""
+    from forge import parts
+    st = session.status(db(), job_id)
+    r = parts.need(db(), USER, st["slug"], job_id, what, must)
+    if not r["ok"]:
+        return r
+    if SOURCE == "headless":
+        r["next"] = ("Tell the user with forge_say which part is being found, then end your turn. You are resumed when "
+                     "it is in the catalogue; call forge_brief again then.")
+    else:
+        r["next"] = ("Parts are found by the Gadget Forge viewer's runner. Tell the user the part is being looked for and "
+                     "that the forge continues from the viewer once it is found.")
+    return r
+
+
+@mcp.tool()
+def forge_add_part(request_id: str, record: dict) -> dict:
+    """For the part-reading session only. Hand in one part record for one request: name, category, does, vendor
+    {name, country, url}, price_cad, supply {v_min, v_max, typ_ma, max_ma} or null, pins [{name, function}] in
+    header order, pitch_mm, size_mm [l, w, h], datasheet_url, constraints {limit: value with units}, interface.
+    Code checks it; on a refusal, fix what `problems` names and call again."""
+    from forge import parts
+    return parts.add(db(), request_id, record, tray.bench_parts())
+
+
+@mcp.tool()
+def forge_part_not_found(request_id: str, reason: str) -> dict:
+    """For the part-reading session only: no real part meets the request. One sentence saying why."""
+    from forge import parts
+    return parts.give_up(db(), request_id, reason)
+
+
+@mcp.tool()
 def forge_evidence(job_id: str, gate: str) -> list:
     """The evidence pack for reviewing a passed gate: the goal spec, the gate's artefacts and output as
     text, and the renders as images. Use it before forge_review."""
