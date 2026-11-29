@@ -1,6 +1,6 @@
 # The projects the crew is forged against, one epoch at a time.
 #
-# The crew is given `title` and `description` and nothing else. `reference` is the build a person made and
+# The crew is given `title` and `description` and nothing else. `picks` are the test user's fixed design choices. `reference` is the build a person made and
 # documented: the red team judges the crew's output against it. `rival` is the same gadget from a rival tool: the
 # red team asks why a person would pick it over ours. Neither is ever shown to the crew.
 projects:
@@ -9,6 +9,8 @@ projects:
     description: >-
       A little desk robot that sits by a plant pot, reads how moist the soil is in real time, and shows how
       thirsty the plant is with cute faces on a small screen.
+    # what the user wants, held fixed so epochs compare like with like; matched to the crew's options by what they set
+    picks: {power: usb, seen_from: front}
     reference:
       site: Instructables
       url: https://www.instructables.com/I-Built-a-Robot-Plant-Buddy-That-Shows-How-Thirsty/

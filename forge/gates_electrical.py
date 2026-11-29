@@ -133,6 +133,16 @@ def gate_electrical_bench(design_dir):
         checks.append({"id": "sense_pins", "title": "Every sensor a scenario names is read by one analogue pin",
                        "ok": not sp, "detail": "; ".join(sp) or f"{len(named)} sensor reading(s) mapped to pins"})
 
+    from . import choices
+    power = choices.setting(design_dir, "power")
+    if power:
+        cells = [p["partId"] for p in design.get("parts", []) if (cat.get(p["partId"]) or {}).get("category") == "power"
+                 and p["partId"] != "psu-5v-2a"]
+        want = {"usb": not cells, "battery": any(c.startswith("bh-") for c in cells),
+                "rechargeable": any("liion" in c or "lipo" in c for c in cells)}.get(power, True)
+        checks.append({"id": "power_choice", "title": "The circuit is powered the way the user chose", "ok": want,
+                       "detail": f"{power}: " + (", ".join(cells) or "no battery") if want else
+                                 f"the user chose {power}; the parts give {', '.join(cells) or 'no battery'}"})
     (d / "checks.json").write_text(json.dumps({"checks": checks, "facts": facts,
                                                "not_checked": []}, indent=1))
     bad = [c for c in checks if not c["ok"]]

@@ -26,6 +26,12 @@ def gate_physics(design_dir):
         return False, "calcs.py did not print a JSON result on its last line", paths
     problems = []
     mains = r.get("runtime_h") is None            # wall-powered: no battery, so no runtime to check
+    from . import choices
+    power = choices.setting(design_dir, "power")
+    if power in ("battery", "rechargeable") and mains:
+        problems.append(f"the user chose {power} power, but runtime_h is null: work out how long it runs on its battery")
+    elif power == "usb" and not mains:
+        problems.append("the user chose USB power, but runtime_h is set: a USB-powered gadget has no battery runtime")
     cur = "led_current_a" if "led_current_a" in r or "load_current_a" not in r else "load_current_a"   # a gadget with no LED states its whole draw
     for k in (cur, "power_w", "junction_temp_c") + (() if mains else ("runtime_h",)):
         if not isinstance(r.get(k), (int, float)) or isinstance(r.get(k), bool) or r[k] != r[k] or abs(r[k]) == float("inf"):

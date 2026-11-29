@@ -32,6 +32,7 @@
     <div id="selinfo" class="selinfo" hidden></div>
     <div class="nosim" id="nosim"><div><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><p>Appears when its gate verifies.</p></div></div>
     <div class="readouts" id="readouts"></div>
+    <div class="choose" id="choose" hidden></div>
     <div class="bottom"><div class="drawer" id="drawer" hidden><button class="drawerx" onclick="drawer(null)" aria-label="Close">&times;</button><div id="drawerbody"></div></div>
     <div class="dock"><div class="plays" id="plays"></div><div class="seg" id="tabs">
       <button aria-pressed="false" onclick="drawer('build')">Build</button><button aria-pressed="false" onclick="drawer('proof')">Proof</button><button aria-pressed="false" onclick="drawer('parts')">Parts</button><button aria-pressed="false" onclick="drawer('code')">Code</button></div></div></div>
@@ -52,7 +53,7 @@
 import {mountAssembly, describe} from '/assembly.js';
 const $=id=>document.getElementById(id), SWARM_USER='test-user', USER=new URLSearchParams(location.search).get('user')||'demo', SWARM=USER===SWARM_USER;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const GATE={goal_spec:['Spec','Goal spec','Testable requirements, interfaces and acceptance before any design'],physics_calcs:['Physics','Physics','Calculations pass their tests'],
+const GATE={design_choices:['Choices','Your choices','You picked how it is made'],goal_spec:['Spec','Goal spec','Testable requirements, interfaces and acceptance before any design'],physics_calcs:['Physics','Physics','Calculations pass their tests'],
   electrical_bench:['Electrical','Electrical','Dev board wiring passes the pre-power checks'],firmware_bench:['Firmware','Firmware','The sketch compiles and behaves as specified in simulation'],body_bench:['Body','Body','The printed body is a closed, printable shell with an opening for everything you meet'],mechanical_bench:['Mech','Mechanical','Mechanical checks pass'],
   merge_review:['Merge','Merge review','You approve the change onto main'],electrical_drc:['KiCad','Electrical','KiCad rule check'],mechanical_fit:['3D','3D model','Enclosure fits the parts']};
 const gname=g=>(GATE[g]||[g,g])[1], gshort=g=>(GATE[g]||[g])[0];
@@ -141,6 +142,7 @@ async function render(s){
     (R.lastError&&!R.signedOut?`Last run: ${esc(String(R.lastError).slice(0,140))}`:'');
   runPill(R);
   const has=gate=>[...J].reverse().find(t=>t.actions.some(a=>a.gateId===gate&&a.kind==='commit'&&a.status==='verified'));
+  if(cur&&cur.job.status==='awaiting_choices'&&!SWARM)loadChoices(cur.job._id);else $('choose').hidden=true;
   const e=has('electrical_bench');if(e){window._roJob=e;if(shown.asm!==e.job._id){shown.asm=e.job._id;shown.bom=e.job._id;loadBench(e.job._id);loadBom(e.job._id)}}
   const bd=has('body_bench');if(bd&&shown.body!==bd.job._id){shown.body=bd.job._id;loadBody(bd.job._id)}
   $('nosim').hidden=!!shown.asm;renderReadouts();
@@ -207,6 +209,32 @@ window.drawer=name=>{curDrawer=curDrawer===name?null:name;$('drawer').hidden=!cu
 window.playScene=i=>{const sc=((D.checks||{}).screens||[])[i];play=play===i?null:i;const url=play==null?null:`/jobs/${shown.asm}/screens/${sc.file}`;if(asm)asm.showScreen(url);paintPlays()};
 function paintPlays(){const sc=(D&&(D.checks||{}).screens)||[];
   $('plays').innerHTML=sc.length?(play!=null&&!curDrawer?`<img src="/jobs/${shown.asm}/screens/${esc(sc[play].file)}" alt="${esc(sc[play].expect||'')}">`:'')+`<div>${sc.map((x,i)=>`<button class="${play===i?'on':''}" onclick="playScene(${i})" title="should show: ${esc(x.expect||'')}">${esc(x.scenario)}</button>`).join('')}</div>`:''}
+// ---- the user's design choices: one crew member's decisions at a time, as tiles; a bar of meters moves as they pick
+const FACE={Steve:'#3f6fb5',Tesla:'#c8481c',Archie:'#166f62',Linus:'#8f6400'}, ROLE={Steve:'how you use it',Tesla:'power',Archie:'the body',Linus:'what it does'};
+let CH=null, chPick={}, chPage=0, chJob=null;
+async function loadChoices(id){if(chJob===id&&CH)return;try{CH=await (await fetch(`/jobs/${id}/choices`)).json();chJob=id;
+  if(CH.picks){$('choose').hidden=true;return}try{chPick=JSON.parse(sessionStorage.getItem('gf-picks-'+id)||'{}')}catch(e){chPick={}}chPage=0;paintChoose()}catch(e){}}
+const owners=()=>[...new Set(CH.decisions.map(d=>d.owner))];
+window.chTile=(d,o)=>{chPick[d]=o;try{sessionStorage.setItem('gf-picks-'+chJob,JSON.stringify(chPick))}catch(e){}paintChoose()};
+window.chGo=async n=>{const O=owners();if(n<O.length){chPage=n;paintChoose();return}
+  const r=await post(`/jobs/${chJob}/choices`,{picks:chPick});if(r.ok&&r.chosen){try{sessionStorage.removeItem('gf-picks-'+chJob)}catch(e){}$('choose').hidden=true;toast('Chosen. The crew carries on with your choices.');tick()}
+  else toast(r.detail||r.reason||'Your choices were not saved. Try again.')};
+function paintChoose(){if(!CH||CH.picks||!CH.decisions.length){$('choose').hidden=true;return}
+  const O=owners(),who=O[chPage],mine=CH.decisions.filter(d=>d.owner===who);
+  const opt=d=>d.options.find(o=>o.id===chPick[d.id])||{};
+  const costs=CH.decisions.map(d=>opt(d).extra_cost_cad),unknownCost=costs.some((c,i)=>chPick[CH.decisions[i].id]&&c==null);
+  const cost=costs.reduce((a,c)=>a+(+c||0),0),bigger=CH.decisions.filter(d=>opt(d).size==='larger').length,smaller=CH.decisions.filter(d=>opt(d).size==='smaller').length;
+  const pw=CH.decisions.find(d=>d.id==='power'),pl=CH.decisions.find(d=>d.id==='place');
+  const meter=(k,v)=>`<div class="cm"><span>${k}</span><b>${v}</b></div>`;
+  $('choose').hidden=false;
+  $('choose').innerHTML=`<div class="chbox">
+    <div class="chidea"><span>Your idea, as you wrote it</span>${esc(CH.idea)}</div>
+    <div class="chbar">${meter('Adds','+$'+cost.toFixed(2)+(unknownCost?' + ?':''))}${meter('Size',bigger>smaller?'larger':smaller>bigger?'smaller':'as planned')}${pw?meter('Power',esc(opt(pw).name||'—')):''}${pl?meter('Lives',esc(opt(pl).name||'—')):''}</div>
+    <div class="chwho"><i style="background:${FACE[who]||'#555'}">${esc(who[0])}</i><b>${esc(who)}</b><span>${esc(ROLE[who]||'')}</span><em>${chPage+1} of ${O.length}</em></div>
+    ${mine.map(d=>`<div class="chq">${esc(d.question)}</div><div class="chrow">${d.options.map(o=>`<button class="ct ${chPick[d.id]===o.id?'on':''}" style="--c:${FACE[who]||'#555'}" onclick="chTile('${esc(d.id)}','${esc(o.id)}')">
+      ${o.id===CH.recommended[d.id]?'<span class="crec">crew pick</span>':''}<b>${esc(o.name)}</b><span class="cl">${esc(o.line)}</span>
+      <span class="cs"><em>${o.extra_cost_cad==null?'cost unknown':+o.extra_cost_cad?'+$'+(+o.extra_cost_cad).toFixed(2):'no added cost'}</em>${o.size&&o.size!=='same'?`<em>${esc(o.size)}</em>`:''}</span></button>`).join('')}</div>`).join('')}
+    <div class="chnav">${chPage?`<button class="btn ghost" onclick="chGo(${chPage-1})">Back</button>`:'<span></span>'}<button class="btn go2" ${mine.every(d=>chPick[d.id])?'':'disabled title="Pick one tile for each question"'} onclick="chGo(${chPage+1})">${chPage<O.length-1?'Next':'Start designing'}</button></div></div>`}
 async function attachBody(){if(!asm||!B||!B.breadboard_seat||B._on)return;B._on=true;
   try{const r=await asm.setBody(B.pieces.map(p=>`/jobs/${shown.body}/body/${encodeURIComponent(p.file)}`),B.breadboard_seat);if(r){B.size_mm=r.size_mm;if(window._facts){window._facts.size=r.size_mm;renderReadouts()}}}catch(e){console.log('body load failed',e)}}
 async function loadBody(id){try{B=await (await fetch(`/jobs/${id}/body?t=${Date.now()}`)).json();B.files=`/jobs/${id}/body`;if(D)D.body=B;attachBody();paintDrawer()}catch(e){shown.body=null}}

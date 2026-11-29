@@ -59,6 +59,9 @@ existing idea, read `forge_thread` for what was said in the viewer. Post what th
   the gate output says the toolchain is missing, behaviour is unproven: say so and give the install hint from
   the checks.
 - Give the parts and the pin assignments in a short table, then the bring-up steps.
+- A new idea starts with the design choices: offer them with forge_submit. When forge_brief says `awaiting_choices`,
+  show the user each question and its options and wait. Call forge_choose only with the options the user named;
+  never choose for them.
 - At the body gate the brief names a work folder. Model the body with the `solidcraft` tools, save the design
   and export each printed piece there, then submit the file names. If the solidcraft tools are missing, say so and stop.
 - Never say a gate passed unless `forge_submit` returned `passed: true`. If a gate failed four times, say so and

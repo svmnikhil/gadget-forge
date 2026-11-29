@@ -51,3 +51,9 @@ agreed to; a design that works and costs more than an invented limit is thrown a
 - Where a picture, a number or a control can carry it, do not use a sentence. A list of steps is shown one
   step at a time, with the thing the step is about lit up.
 - What the thing does is shown by letting the user make it do it.
+
+## The design choices
+
+- Ask where the gadget lives and how it is powered, every time, and nothing the user's idea already answers.
+- An option changes how it is made, never what it is or does.
+- A size limit comes only from the user's own words or choices. Quote them. If the build cannot meet it, say so.

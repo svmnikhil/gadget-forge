@@ -70,8 +70,43 @@ def gate_goal_spec(design_dir):
         if not any(_re.search(r"\d+(?:\.\d+)?\s*(?:lm\b|lumen)", t, _re.I) for t in texts):
             problems.append("the intent is an illumination device but no requirement quantifies its light output in "
                             "lumens (e.g. 'produces at least 150 lm'); add one, or call it an indicator in the intent")
+    problems += size_limit_problems(spec, Path(design_dir))
     if problems:
         return False, "; ".join(problems)[:900], files
     ok = (f"ok: {len(spec.get('functional', []))} requirements, {len(spec.get('constraints', []))} constraints, "
           f"{len(spec.get('interfaces', []))} user-facing interfaces, {len(acc)} acceptance scenarios")
     return True, ok, files
+
+
+def size_limit_problems(spec, ddir):
+    """A size limit comes from the user's own words or choices, and must be able to hold the breadboard the build is on."""
+    import re as _re
+    from . import choices
+    out, lim = [], spec.get("size_limit_mm")
+    texts = " ".join(r.get("text", "") for r in spec.get("constraints", []))
+    if not lim:
+        if _re.search(r"\d+\s*(?:mm|cm)\b|\bfootprint\b|\bat most\b.*\b(?:wide|tall|long)\b", texts, _re.I):
+            out.append("a constraint limits the size, but size_limit_mm is not set: give it, with where it comes from")
+        return out
+    src = (spec.get("size_limit_from") or "").strip()
+    idea = (ddir / "idea.md").read_text() if (ddir / "idea.md").exists() else ""
+    picked = {c["id"] for c in choices.chosen(ddir)}
+    answers = " ".join(m for m in _answers(ddir))
+    if not src or not (src.lower() in idea.lower() or src in picked or (answers and src.lower() in answers.lower())):
+        out.append("size_limit_from must quote the user's idea or answer, or name the user's choice, that sets the limit; "
+                   "a limit the user did not set is not a limit")
+    build = ddir / "phase-1" / "build.json"
+    if build.exists():
+        b = json.loads(build.read_text())
+        need = sorted(v for v in b["breadboard_size_mm"] if v)
+        if len(need) == 3 and any(have < want for have, want in zip(sorted(lim), need)):
+            out.append(f"the limit {lim} mm cannot hold the {b['breadboard']} ({' x '.join(f'{v:g}' for v in b['breadboard_size_mm'])} mm) "
+                       "the user's choices build it on. Keep the limit the user set and say plainly, in the intent, that this "
+                       "build cannot meet it; never change the limit to fit")
+    return out
+
+
+def _answers(ddir):
+    """The user's own words in this idea's conversation, when the gate can read them (the session passes them in)."""
+    f = ddir / "phase-1" / "answers.txt"
+    return [f.read_text()] if f.exists() else []

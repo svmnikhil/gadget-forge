@@ -119,7 +119,7 @@ def gate_body(design_dir, printer=None):
             along, up = [abs(v) for v in usb].index(1), [abs(v) for v in top].index(1)
             across = 3 - along - up
             for name, got, want in (("length", size[along], bbox3[0]), ("width", size[across], bbox3[1]), ("thickness", size[up], bbox3[2])):
-                if abs(got - want) > 3:
+                if abs(got - want) > 1.5:
                     problems.append(f"the seat's {name} is {got:.1f} mm; the breadboard's is {want:.1f} mm")
         allb = [m.bounds for m in meshes.values()]
         blo = [min(b[0][i] for b in allb) for i in range(3)]
@@ -131,6 +131,69 @@ def gate_body(design_dir, printer=None):
     check("seat", "The breadboard's place in the body is stated, the right size and inside it", problems,
           "seat matches the breadboard and lies inside the body")
 
+    # the finished size against the spec's limit, in the product frame (z up, -y towards the person)
+    spec_file = Path(design_dir) / "phase-1" / "goalspec.json"
+    limit = (json.loads(spec_file.read_text()).get("size_limit_mm") if spec_file.exists() else None)
+    if limit and meshes:
+        allb = [m.bounds for m in meshes.values()]
+        size = [max(b[1][i] for b in allb) - min(b[0][i] for b in allb) for i in range(3)]
+        over = [f"{n} {got:.0f} mm against {lim:.0f}" for n, got, lim in zip(("width", "depth", "height"), size, limit) if got > lim + 1]
+        check("size", "The finished gadget is within the spec's size limit", over,
+              f"{size[0]:.0f} x {size[1]:.0f} x {size[2]:.0f} mm within {' x '.join(f'{v:.0f}' for v in limit)}")
+
+    # what a person meets can be seen or reached through the body, and faces where the person is. Judged on the
+    # meshes themselves: from each feature, straight out along the way it faces, nothing printed may be in the way
+    from . import bench, choices as _choices
+    from .tray import bench_parts
+    import numpy as np
+    conn_file = Path(design_dir) / "phase-5" / "connections.json"
+    clear, unanchored, a_bad, s_bad = [], [], [], []
+    if seat and meshes and conn_file.exists():
+        conn = bench.dimension(json.loads(conn_file.read_text()), bench_parts())
+        tf = bench.to_product(conn, seat)
+        if not tf:
+            a_bad.append("the seat's directions cannot place the breadboard")
+        else:
+            point, direction = tf
+            body = trimesh.util.concatenate(list(meshes.values()))
+            seen = _choices.setting(design_dir, "seen_from")
+            want = {"front": {"-y"}, "above": {"+z"}, "side": {"+x", "-x"}}.get(seen)
+            for ft in conn.get("features") or []:
+                faces, name = direction(ft["faces"]), f"{ft['ref']} {ft['what']}"
+                if ft["kind"] in ("display", "light") and want and faces not in want:
+                    a_bad.append(f"{name} faces {faces}, but the user sees it from the {seen}: turn the breadboard in its seat")
+                    continue
+                n = np.array(bench.AXIS[faces], float)
+                u, v = (np.array(bench.AXIS[direction(ax)], float) for ax in ft["axes"])
+                c = np.array(point(ft["center_mm"]), float)
+                hw, hh = ft["size_mm"][0] / 2 - 0.3, ft["size_mm"][1] / 2 - 0.3
+                starts = [c + n * 0.3 + u * i * hw + v * j * hh for i in (-1, 0, 1) for j in (-1, 0, 1)]
+                hits = body.ray.intersects_any(np.array(starts), np.array([n] * len(starts)))
+                if hits.any():
+                    a_bad.append(f"{name} is covered: {int(hits.sum())} of {len(starts)} lines from it out along {faces} hit "
+                                 f"the body (it sits at {[round(x, 1) for x in c]} in your model)")
+                else:
+                    clear.append(name)
+            unanchored = [p["ref"] for p in conn["parts"] if p.get("position_unknown")]
+
+            # the breadboard's space, and each module's space over it, are empty in the model
+            L, Wd, T = conn["breadboard"]["size_mm"]
+            boxes = [("the breadboard", [0.8, 0.8, 0.8], [L - 0.8, Wd - 0.8, T - 0.8])]
+            boxes += [(f"{p['ref']}", [x + 0.5 for x in p["outline_mm"]["min"]], [x - 0.5 for x in p["outline_mm"]["max"]])
+                      for p in conn["parts"] if p.get("outline_mm")]
+            for what, lo, hi in boxes:
+                grid = np.array([[lo[0] + (hi[0] - lo[0]) * i / 4, lo[1] + (hi[1] - lo[1]) * j / 4, lo[2] + (hi[2] - lo[2]) * k / 2]
+                                 for i in range(5) for j in range(5) for k in range(3)])
+                inside = body.contains(np.array([point(list(q)) for q in grid]))
+                if inside.any():
+                    s_bad.append(f"the body's plastic fills part of the space {what} takes ({int(inside.sum())} of {len(grid)} points)")
+    check("room", "The breadboard and every module have room inside the body", s_bad, "their space is empty in the model")
+    check("anchors", "What a person meets can be seen or reached through the body, facing them", a_bad,
+          f"{len(clear)} clear: {', '.join(clear)}" if clear else "nothing a person meets has a known position")
+    if unanchored:
+        not_checked.append(f"where {', '.join(unanchored)} sit behind their openings: no drawing or model of the part gives the position")
+    not_checked.append("how deep a button or knob sits behind its opening")
+
     # everything a person meets has an opening
     need = needs_opening(design, cat)
     given = {o["for_ref"].split()[0].rstrip(".,:") for o in decl.get("openings", [])}
@@ -139,8 +202,7 @@ def gate_body(design_dir, printer=None):
     miss += [f"the opening for {o['for_ref']} is in '{o['piece']}', which is not one of the pieces" for o in decl.get("openings", []) if o["piece"] not in names]
     check("openings", "Everything a person meets has an opening", miss, f"{len(need)} needed, {len(decl.get('openings', []))} given")
 
-    not_checked += ["that each opening lines up with its part: the code checks only that an opening is declared",
-                    "wall thickness, and whether the pieces print without supports",
+    not_checked += ["wall thickness, and whether the pieces print without supports",
                     "fit and feel: needs a real print"]
     (d / "checks.json").write_text(json.dumps({"checks": checks, "not_checked": not_checked}, indent=1))
     files.append(d / "checks.json")

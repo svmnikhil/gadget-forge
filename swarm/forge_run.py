@@ -11,6 +11,7 @@ logs are not copied into the run.
 """
 import hashlib
 import json
+import re
 import shutil
 import uuid
 from pathlib import Path
@@ -73,18 +74,36 @@ def choices_prompt(persona, idea, off):
             'you pick, for example {"power": "usb"}.')
 
 
+def fixed_picks(project, off):
+    """A benchmark project fixes what the user wants where it matters for comparing epochs (its `picks`, by what an
+    option sets, e.g. {power: usb, seen_from: front}). Returns {decision id: option id} for the decisions it fixes."""
+    want = project.get("picks") or {}
+    out = {}
+    for d in off["decisions"]:
+        for o in d["options"]:
+            sets = o.get("sets") or {}
+            if any(k in sets for k in want) and all(sets.get(k) == v for k, v in want.items() if k in sets):
+                out[d["id"]] = o["id"]
+                break
+    return out
+
+
 def _parse_picks(answer, off):
-    """The test user's picks from its answer; any decision it did not answer validly gets the recommended option."""
-    import re
+    """The test user's picks from its answer, and the decisions it did not answer validly, which get the crew's
+    recommended option. Returns (picks, defaulted); a default is recorded, never hidden."""
     got = {}
-    m = re.search(r"\{.*\}", answer or "", re.S)
-    if m:
+    for m in re.finditer(r"\{[^{}]*\}", answer or ""):
         try:
-            got = {str(k): str(v) for k, v in json.loads(m.group(0)).items()}
+            got.update({str(k): str(v) for k, v in json.loads(m.group(0)).items()})
         except ValueError:
-            got = {}
-    return {d["id"]: got[d["id"]] if got.get(d["id"]) in [o["id"] for o in d["options"]] else off["recommended"][d["id"]]
-            for d in off["decisions"]}
+            continue
+    picks, defaulted = {}, []
+    for d in off["decisions"]:
+        if got.get(d["id"]) in [o["id"] for o in d["options"]]:
+            picks[d["id"]] = got[d["id"]]
+        else:
+            picks[d["id"]], defaulted = off["recommended"][d["id"]], defaulted + [d["id"]]
+    return picks, defaulted
 
 
 def _progress(db, job, slug):
@@ -181,10 +200,14 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
             if job["status"] == "awaiting_choices":                 # the crew offered options: the test user picks
                 from forge import session
                 off = session.offered_choices(db, str(job["_id"]))
-                picked = _parse_picks(ask_user(choices_prompt(persona, idea, off)), off)
-                session.choose(db, str(job["_id"]), picked, "the test user")
+                fixed = fixed_picks(project, off)
+                open_ = {**off, "decisions": [d for d in off["decisions"] if d["id"] not in fixed]}
+                picked, defaulted = _parse_picks(ask_user(choices_prompt(persona, idea, open_)), open_) if open_["decisions"] else ({}, [])
+                picked.update(fixed)
+                session.choose(db, str(job["_id"]), picked, "the test user", defaulted=defaulted)
                 asked.append({"asked": "; ".join(d["question"] for d in off["decisions"])[:600],
-                              "answered": "; ".join(f"{k}: {v}" for k, v in picked.items())[:600]})
+                              "answered": "; ".join(f"{k}: {v}" for k, v in picked.items())[:600],
+                              "fixed_by_the_project": sorted(fixed), "fell_back_to_the_crews_pick": defaulted})
             pending = _mine(db, slug)                               # for example: a part was found, carry on
             if not pending:
                 said = thread.messages(db, TEST_USER, slug)

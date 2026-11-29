@@ -9,7 +9,7 @@ import pytest  # noqa: E402
 CHOICES = {"decisions": [
     {"id": "place", "owner": "Steve", "question": "Where will it live?", "options": [
         {"id": "desk", "name": "On a desk", "line": "Sits in front of you, seen from the front.", "extra_cost_cad": 0, "recommended": True,
-         "sets": {"place": "desk", "seen_from": "front"}},
+         "sets": {"place": "desk", "seen_from": "above"}},
         {"id": "shelf", "name": "On a shelf", "line": "Sits above eye level, seen from below.", "extra_cost_cad": 0,
          "sets": {"place": "shelf", "seen_from": "front"}}]},
     {"id": "power", "owner": "Tesla", "question": "How is it powered?", "options": [
@@ -32,7 +32,8 @@ def _choices_already_made(request, monkeypatch):
         r = real(db, idea, user, slug)
         if r["gates"] and r["gates"][0] == "design_choices":
             assert session.submit(db, r["jobId"], "design_choices", CHOICES)["passed"]
-            assert session.choose(db, r["jobId"], {"place": "desk", "power": "usb"})["chosen"]
+            power = "cells" if request.node.get_closest_marker("battery") else "usb"
+            assert session.choose(db, r["jobId"], {"place": "desk", "power": power})["chosen"]
             db.messages.delete_many({"slug": r["slug"], "source": "system", "status": "queued"})   # the wake-up, not part of these tests
         return r
     monkeypatch.setattr(session, "start", start)

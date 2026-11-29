@@ -98,6 +98,8 @@ def test_the_test_user_picks_and_a_bad_answer_falls_back_to_the_recommended():
     off = {"decisions": CHOICES["decisions"], "recommended": choices.recommended(CHOICES)}
     prompt = forge_run.choices_prompt("You are a hobbyist.", "A light.", off)
     assert "power: How is it powered?" in prompt and "- cells: AA batteries." in prompt and "+$4.50" in prompt
-    assert forge_run._parse_picks('Sure: {"place": "shelf", "power": "cells"}', off) == {"place": "shelf", "power": "cells"}
-    assert forge_run._parse_picks('{"place": "moon"}', off) == {"place": "desk", "power": "usb"}
-    assert forge_run._parse_picks(None, off) == {"place": "desk", "power": "usb"}
+    assert forge_run._parse_picks('Sure: {"place": "shelf", "power": "cells"}', off) == ({"place": "shelf", "power": "cells"}, [])
+    assert forge_run._parse_picks('{"place": "moon"}', off) == ({"place": "desk", "power": "usb"}, ["place", "power"])
+    assert forge_run._parse_picks('I like {"place": "shelf"} and {"power": "cells"}', off)[0] == {"place": "shelf", "power": "cells"}
+    assert forge_run.fixed_picks({"picks": {"power": "battery"}}, off) == {"power": "cells"}
+    assert forge_run.fixed_picks({"picks": {"seen_from": "front"}}, off) == {"place": "shelf"}

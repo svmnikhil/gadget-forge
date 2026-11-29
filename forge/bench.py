@@ -73,10 +73,14 @@ def place(design, board, breadboard, catalogue):
             continue
         start = max(cursor.values()) if both else cursor[half]
         holes = {}
+        # pins are recorded as seen from the side a person sees, pins along the bottom edge, left to right. A module
+        # lies face up reaching away from the centre: in the top half that keeps the order, in the bottom half it
+        # is turned round, so its columns run the other way
+        flip = (not both) and half == "bottom" and cat.get("mech_source") is not None
         for pin in cat["pins"]:
             hs = []
             for dc, h in pin["at"]:
-                col = start + dc
+                col = start + ((width - 1 - dc) if flip else dc)
                 hs += [f"e{col}", f"f{col}"] if h == "both" else [f"{PART_ROW[half]}{col}"]
             holes[pin["name"]] = hs
             for h in hs:
@@ -86,7 +90,13 @@ def place(design, board, breadboard, catalogue):
         else:
             cursor[half] = start + width + 1
         parts_out.append({"ref": part["ref"], "partId": part["partId"], "name": cat["name"], "value": part.get("value"),
-                          "half": "both" if both else half, "col": start, "pins": holes, "shape3d": cat.get("shape3d")})
+                          "half": "both" if both else half, "col": start, "pins": holes, "shape3d": cat.get("shape3d"),
+                          **({"flipped": True} if flip else {})})
+        # a module lying over the board covers the holes between its pins and the edge: no jumper goes under it
+        if cat.get("mech_source") is not None and not cat.get("adapter") and not both:
+            for c in range(start, start + max(width, 1)):
+                for r in (("a", "b", "T+", "T-") if half == "top" else ("i", "j", "B-", "B+")):
+                    used.setdefault(f"{r}{c}", f"under {part['ref']}")
 
     holes_of = dict(board_holes)
     for p in parts_out:
@@ -680,7 +690,9 @@ PITCH = 2.54
 ROW_AT = {"T+": 0, "T-": 1, "a": 3.5, "b": 4.5, "c": 5.5, "d": 6.5, "e": 7.5, "f": 10.5, "g": 11.5, "h": 12.5, "i": 13.5, "j": 14.5,
           "B-": 17, "B+": 18}
 FRAME = ("millimetres from the breadboard's corner beside hole column 1 on the top rail: x along its length, "
-         "y across it, z up from the desk it lies on")
+         "y across it towards the bottom rail, z up from the surface it lies on")
+HEADER_MM, MODULE_PCB_MM = 2.5, 1.6          # a module's plastic header spacer and board: the usual hobby module stack
+NANO_USB = {"size_mm": [7.7, 3.9], "above_pcb_mm": 1.95}      # mini-B socket on top of the Nano's board, at its column-1 end
 
 
 def hole_mm(hole, margin=(0.0, 0.0)):
@@ -705,6 +717,13 @@ def dimension(conn, cat):
     if bpts and board.get("dims"):
         conn["board"]["size_mm"] = [board["dims"]["l"], board["dims"]["d"], None]
         conn["board"]["at_mm"] = [round(sum(p[0] for p in bpts) / len(bpts), 2), round(sum(p[1] for p in bpts) / len(bpts), 2), thick]
+    conn["features"] = []
+    if bpts and board.get("dims"):
+        # the board's USB socket: at its column-1 end, on top of the board, which stands on its header over the breadboard
+        conn["features"].append({"ref": conn["board"]["ref"], "what": "USB socket", "kind": "usb",
+                                 "center_mm": [round(min(q[0] for q in bpts) - (board["dims"]["l"] - (max(q[0] for q in bpts) - min(q[0] for q in bpts))) / 2, 2),
+                                               conn["board"]["at_mm"][1], round((thick or 0) + HEADER_MM + MODULE_PCB_MM + NANO_USB["above_pcb_mm"], 2)],
+                                 "size_mm": NANO_USB["size_mm"], "axes": ["+y", "+z"], "faces": "-x", "source": "catalogue"})
     for p in conn["parts"]:
         c = cat.get(p["partId"]) or {}
         pts = [hole_mm(h, margin) for hs in p["pins"].values() for h in hs]
@@ -717,7 +736,68 @@ def dimension(conn, cat):
             p["cable"] = c["adapter"].get("name")
         if (c.get("interface") or {}).get("kind"):
             p["meets_a_person"] = c["interface"]["kind"]
+        # a module lies flat on its header, its board reaching away from the centre of the breadboard, towards the
+        # edge of the half its pins are in; pin 1 is the first pin in the part's record
+        if p.get("half") in ("top", "bottom") and not p["on_cable"] and p.get("size_mm") and c.get("mech_source") is not None:
+            first = next(iter(p["pins"].values()))[0]
+            p["pin1_mm"] = hole_mm(first, margin)
+            p["extends"] = "-y" if p["half"] == "top" else "+y"
+            along, across = (-1 if p.get("flipped") else 1), (-1 if p["extends"] == "-y" else 1)
+            L, Wd = p["size_mm"][0], p["size_mm"][1]
+            top = round((thick or 0) + HEADER_MM + MODULE_PCB_MM, 2)
+            # the module's own outline over the board, so nothing else is modelled into its space
+            ends = [p["pin1_mm"][0] - along * 1.27, p["pin1_mm"][0] + along * (L - 1.27)]
+            sides = [p["pin1_mm"][1] - across * 1.27, p["pin1_mm"][1] + across * (Wd - 1.27)]
+            p["outline_mm"] = {"min": [round(min(ends), 2), round(min(sides), 2), thick], "max": [round(max(ends), 2), round(max(sides), 2), top]}
+            ft = c.get("feature")
+            if ft and p.get("meets_a_person"):
+                conn["features"].append({"ref": p["ref"], "what": ft["what"], "kind": p["meets_a_person"],
+                                         "center_mm": [round(p["pin1_mm"][0] + along * ft["offset_mm"][0], 2),
+                                                       round(p["pin1_mm"][1] + across * ft["offset_mm"][1], 2), top],
+                                         "size_mm": ft["size_mm"], "axes": ["+x", "+y"], "faces": "+z", "source": ft["source"]})
+        # a discrete part (an LED, a button, a knob, a light sensor) is what a person meets: its pins place it
+        if p.get("meets_a_person") and not p.get("pin1_mm") and not p["on_cable"] and (c.get("mech") or {}).get("bbox"):
+            bx = c["mech"]["bbox"]
+            conn["features"].append({"ref": p["ref"], "what": {"press": "button cap", "knob": "knob", "light": "light",
+                                                               "sense_light": "light sensor"}.get(p["meets_a_person"], "part"),
+                                     "kind": p["meets_a_person"], "center_mm": [p["at_mm"][0], p["at_mm"][1], round((thick or 0) + bx[2], 2)],
+                                     "size_mm": [bx[0], bx[1]], "axes": ["+x", "+y"], "faces": "+z", "source": "pin geometry"})
+        if p.get("meets_a_person") and not p["on_cable"] and not any(f["ref"] == p["ref"] for f in conn["features"]):
+            p["position_unknown"] = True
         src = (c.get("sources") or [{}])[0]
         p["source"] = {"vendor": src.get("vendor") or c.get("vendor"), "url": src.get("url"), "price": c.get("unitCost1"),
                        "datasheet": (c.get("datasheet") or {}).get("url"), "held": bool(c.get("verified"))}
     return conn
+
+
+AXIS = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def to_product(conn, seat):
+    """A function taking a point and a direction in the breadboard's frame (see FRAME) to the product's frame, through
+    the seat Archie states. The breadboard's +x points away from its USB end, its top faces `top_faces`; looking at its
+    top with the USB end on your left, the row-a edge is the upper one. None if the seat is not usable."""
+    ex = tuple(-v for v in AXIS.get(seat.get("usb_end"), (0, 0, 0)))
+    ey = AXIS.get(seat.get("top_faces"))
+    if not ey or not any(ex) or any(a and b for a, b in zip(ex, ey)):
+        return None
+    ez = _cross(ex, ey)
+    L, Wd, T = conn["breadboard"]["size_mm"]
+    c0 = (L / 2, T / 2, Wd / 2)
+    cb = [(a + b) / 2 for a, b in zip(seat["min_mm"], seat["max_mm"])]
+
+    def point(p):                                   # p = [x, y, z] in the breadboard frame
+        v = (p[0] - c0[0], p[2] - c0[1], p[1] - c0[2])   # as (along, up, across)
+        return [round(cb[i] + ex[i] * v[0] + ey[i] * v[1] + ez[i] * v[2], 2) for i in range(3)]
+
+    def direction(name):                            # "+x" ... "-z" in the breadboard frame
+        d = AXIS[name]
+        v = (d[0], d[2], d[1])
+        out = tuple(ex[i] * v[0] + ey[i] * v[1] + ez[i] * v[2] for i in range(3))
+        return next(k for k, a in AXIS.items() if a == out)
+
+    return point, direction

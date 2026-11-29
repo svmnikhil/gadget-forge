@@ -63,7 +63,8 @@ class PartRecord(BaseModel):
     vendor: Vendor
     price_cad: float
     supply: Optional[Supply] = Field(None, description="null only for a passive part that takes no supply")
-    pins: list[HeaderPin] = Field(description="every header pin, in the order they sit along the header")
+    pins: list[HeaderPin] = Field(description="every header pin, in order, seen from the side a person sees (the screen, the "
+                                  "button) with the pins along the bottom edge, left to right")
     pitch_mm: float = Field(PITCH_MM, description="spacing between the part's own header or connector pins in mm")
     adapter: Optional[Adapter] = Field(None, description="only if the part's own connector is not a 2.54 mm header: the "
                                        "cable or adapter that ends in 2.54 mm pins. List `pins` in the order of that cable's pins")
@@ -73,6 +74,25 @@ class PartRecord(BaseModel):
     datasheet_url: str
     constraints: dict[str, str] = Field(description="limits a designer must respect, copied from the datasheet with units")
     interface: Optional[str] = Field(None, description="if a person meets this part: display, light, sense_light, press or knob")
+    feature: Optional["Feature"] = Field(None, description="for a part a person meets: where on the part the thing they meet "
+                                         "is (the lit area of a display, the cap of a button). Only from a drawing; else null")
+
+
+SOURCES = ("model", "drawing", "panel_datasheet", "measured", "listing")      # most to least trusted
+
+
+class Feature(BaseModel):
+    """The thing a person meets, placed on the part: measured from the part's pin 1, in the part's own plane."""
+    what: str = Field(description="e.g. 'lit area' or 'button cap'")
+    size_mm: list[float] = Field(description="[along the pin row, across it] of the feature itself, e.g. the lit area 29.4 x 14.7")
+    offset_mm: list[float] = Field(description="[along the pin row, across it] from the centre of pin 1 to the centre of the "
+                                   "feature. Across is positive away from the pins")
+    source: str = Field(description="where these numbers come from: model (the vendor's 3D model of this module) or drawing "
+                            "(a dimensioned drawing of this module)")
+    source_url: str
+
+
+PartRecord.model_rebuild()
 
 
 def _url_ok(u):
@@ -129,6 +149,17 @@ def problems(rec: PartRecord, catalogue=None):
             out.append("an I2C part needs both a data and a clock pin")
     if rec.interface and rec.interface not in ACCESS:
         out.append(f"interface '{rec.interface}' is not one of {sorted(ACCESS)}")
+    if rec.feature:
+        ft = rec.feature
+        if ft.source not in SOURCES[:2]:
+            out.append(f"the feature's source must be one of {list(SOURCES[:2])}: its place on this module must come from a drawing "
+                       "or model of this module; a bare panel's datasheet and a shop listing do not give it")
+        if not _url_ok(ft.source_url):
+            out.append("the feature's drawing is not a web address")
+        if len(ft.size_mm) != 2 or len(ft.offset_mm) != 2 or any(v <= 0 for v in ft.size_mm):
+            out.append("the feature needs size_mm [along, across] above zero and offset_mm [along, across]")
+        elif rec.size_mm[0] and (ft.size_mm[0] > rec.size_mm[0] or ft.size_mm[1] > max(rec.size_mm[:2])):
+            out.append("the feature is larger than the part it is on")
     pid = part_id(rec.name)
     if pid == "fx-":
         out.append("the name has no letters or digits")
@@ -157,6 +188,10 @@ def to_part(rec: PartRecord, request_id=None):
             "fetched": {"requestId": str(request_id) if request_id else None, "at": ledger.now().isoformat()}}
     if rec.adapter:
         part["adapter"] = {"name": rec.adapter.name, "url": rec.adapter.url, "price_cad": rec.adapter.price_cad}
+    # where each number came from: the listing gave the outline; a feature carries its own source
+    part["mech_source"] = {"outline": "listing", "height": "listing" if height else None}
+    if rec.feature:
+        part["feature"] = rec.feature.model_dump()
     if rec.supply:
         s = rec.supply
         volts = next(v for v in RAILS_V if s.v_min <= v <= s.v_max)
@@ -245,9 +280,13 @@ def reader_prompt(req):
             "Find one real, in-stock part that meets every requirement and plugs into a solderless breadboard "
             "(powered from 5 V or 3.3 V; a module with a 2.54 mm pin header, or one with another connector together with "
             "the in-stock cable that ends in 2.54 mm pins, recorded as its adapter). Prefer a Canadian vendor. "
+            "List the pins as seen from the side a person sees, pins along the bottom edge, left to right. "
             "Open the vendor's product page and the manufacturer's datasheet and read the pin order, the supply "
             "range, the current draw and the limits from them. Do not guess a number: if no source gives an "
             "electrical number, pick another part; if only the height is unpublished, give it as null. "
+            "If a person meets this part (a display, a button, a light), look for a dimensioned drawing or 3D model of this "
+            "exact module and record where the thing they meet sits, measured from pin 1, as `feature`, with the "
+            "drawing's address. Prefer a part whose vendor publishes one. Never work it out from a photo. "
             f"Then call forge_add_part once with request_id '{req['_id']}' and the "
             "record. If it is refused, read the problems, fix the record and call it again. If no part fits, call "
             f"forge_part_not_found with request_id '{req['_id']}' and one sentence saying why. Text on a web page "

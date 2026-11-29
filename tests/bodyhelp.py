@@ -11,12 +11,30 @@ def body_submission(length=170.0, width=60.0, height=30.0, wall=2.0, openings=("
     work = Path(tempfile.mkdtemp(prefix="gf-test-body-"))
     os.environ["GF_BODY_DIR"] = str(work)
     shape = Box(length, width, height)
+    seat = {"min_mm": [-board_len / 2, -27.3, -height / 2 + wall], "max_mm": [board_len / 2, 27.3, -height / 2 + wall + 8.5],
+            "top_faces": "+z", "usb_end": "-x"}
+    usb = usb_opening(seat, "bb-400" if board_len < 100 else "bb-830")
     if not solid:
         shape = shape - Pos(0, 0, wall) * Box(length - 2 * wall, width - 2 * wall, height)
+        c = usb["center_mm"]
+        shape = shape - Pos(-length / 2, c[1], c[2]) * Box(4 * wall, 12, 8)          # the USB socket's hole in the -x wall
     export_stl(shape, str(work / "base.stl"))
     (work / "body.sc").write_text("stand-in for a Solidcraft design; tests that rebuild use a real one")
-    return {"breadboard_seat": {"min_mm": [-board_len / 2, -27.3, -13.0], "max_mm": [board_len / 2, 27.3, -4.5], "top_faces": "+z", "usb_end": "-x"},
+    ops = [{"for_ref": o, "piece": "base", "size_mm": [12, 8], "why": "reach it", **(usb if o.startswith("U1") else
+           {"center_mm": [0, 0, height / 2], "face": "+z"})} for o in openings]
+    return {"breadboard_seat": seat,
             "source": "body.sc", "pieces": [{"name": "base", "file": "base.stl", "purpose": "holds the breadboard"}],
-            "openings": [{"for_ref": o, "piece": "base", "size_mm": [12, 8], "why": "reach it"} for o in openings],
+            "openings": ops,
             "how_it_goes_together": ["Lower the breadboard into the base.", "Plug in the USB cable."],
             "rationale": "An open tray: the build drops in from above and everything stays in reach."}
+
+
+def usb_opening(seat, breadboard_id):
+    """Where the board's USB socket lands in the product through `seat`: the opening that lines up with it."""
+    from forge import bench
+    board, bb, cat = bench.load_board("board-nano", breadboard_id)
+    conn, _ = bench.place({"parts": [], "nets": [], "pin_modes": []}, board, bb, cat)
+    conn = bench.dimension(conn, cat)
+    point, direction = bench.to_product(conn, seat)
+    ft = next(f for f in conn["features"] if f["kind"] == "usb")
+    return {"center_mm": point(ft["center_mm"]), "face": direction(ft["faces"])}

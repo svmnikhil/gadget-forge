@@ -56,6 +56,11 @@ class Interface(BaseModel):
 
 class GoalSpec(BaseModel):
     intent: str = Field(description="one sentence: what this gadget is for")
+    size_limit_mm: Optional[list[float]] = Field(None, min_length=3, max_length=3, description="the largest the finished gadget may be, "
+                                                 "[width, depth, height] in mm, if the idea, the user's answers or the place it lives "
+                                                 "limit it; else null. The body is held to it")
+    size_limit_from: Optional[str] = Field(None, description="where the limit comes from: the exact words of the user's idea or "
+                                           "answer that set it, or the id of the user's choice that set it. Required with a limit")
     use_context: str = Field(description="where it lives and how it is used: bench, wall, desk; who touches it and when")
     functional: list[Requirement] = Field(description="2 to 5 functional requirements, each testable")
     constraints: list[Requirement] = Field(description="0 to 4 constraints (cost, size, power), each testable")
@@ -137,7 +142,9 @@ class BodyPiece(BaseModel):
 class BodyOpening(BaseModel):
     for_ref: str = Field(description="what the opening is for: the part's reference first, e.g. 'DS1' or 'U1 USB'")
     piece: str = Field(description="the name of the piece the opening is in")
-    size_mm: list[float] = Field(description="[width, height] of the opening")
+    size_mm: list[float] = Field(description="[width, height] of the opening, as seen from outside")
+    center_mm: Optional[list[float]] = Field(None, min_length=3, max_length=3, description="the opening's centre [x, y, z] in your model, on the outside surface")
+    face: str = Field(description="which way the opening looks out of the body: +x, -x, +y, -y, +z or -z")
     why: str = Field(description="what a person does through it, in a few words")
 
 
@@ -193,6 +200,14 @@ def _write_choices(design, ddir, record, _job, db=None):
 def _write_spec(design, ddir, record, _job, db=None):
     d = ddir / "phase-1"
     d.mkdir(parents=True, exist_ok=True)
+    if db is not None:                       # what the gate needs to judge a size limit: the user's words and the board it is built on
+        from . import thread
+        from .tray import bench_parts
+        said = [m["text"] for m in thread.messages(db, _job["createdBy"], _job["ideaSlug"]) if m.get("role") == "user" and m.get("source") != "system"]
+        (d / "answers.txt").write_text("\n".join(said))
+        _b, bb = _bench_ids(db, _job["createdBy"], ddir)
+        part = bench_parts()[bb]
+        (d / "build.json").write_text(json.dumps({"breadboard": part["name"], "breadboard_size_mm": (part.get("mech") or {}).get("bbox") or []}))
     spec = design.model_dump()
     (d / "goalspec.json").write_text(json.dumps(spec, indent=1))
     record("write", "phase-1/goalspec.json", result=f"{design.intent}"[:300])
@@ -413,9 +428,12 @@ def brief(db, job_id):
     ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
     if gate["check"] != "gate_choices" and choices.offered(ddir) and not choices.picks(ddir):
         ledger.set_job(db, job["_id"], status="awaiting_choices")
-        return {**out, "state": "awaiting_choices",
-                "next": "The user is choosing between the options you offered. You cannot choose for them. Say in one "
-                        "line that the choices are ready, and end your turn. You are resumed when they have chosen."}
+        off = choices.offered(ddir)
+        return {**out, "state": "awaiting_choices", "decisions": off["decisions"],
+                "next": "The user chooses between these options; you cannot choose for them. In the viewer they pick on a "
+                        "screen: say in one line that the choices are ready and end your turn. In the Claude app, show each "
+                        "question with its options (name, line, cost) and end your turn; when the user answers, call "
+                        "forge_choose with exactly the options they named, and nothing they did not name."}
     last_fail = db.actions.find_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "gate", "passed": False},
                                     sort=[("ts", -1)])
     b = {**out, "state": "design", "gate": gate["gateId"], "role": gate["role"], "attempt": attempt, "max_attempts": MAX_ATTEMPTS,
@@ -445,7 +463,8 @@ def brief(db, job_id):
                      "and what it does to the size. Mark the option you would pick as recommended.")
         b["the_users_bench"] = {"breadboard": {"partId": bb_id, "name": cat[bb_id]["name"], "size_mm": (cat[bb_id].get("mech") or {}).get("bbox")},
                                 "other_breadboards": [{"partId": k, "name": p["name"], "size_mm": (p.get("mech") or {}).get("bbox"), "cost_cad": p.get("unitCost1")}
-                                                      for k, p in cat.items() if p.get("category") == "breadboard" and k != bb_id],
+                                                      for k, p in cat.items() if p.get("category") == "breadboard" and k != bb_id
+                                                      and (p.get("strips") or {}).get("power_rails")],
                                 "note": "the finished product cannot be smaller than the breadboard inside it"}
         b["rules_the_code_checks"] = [
             f"2 to {choices.MAX_DECISIONS} decisions; 'place' (Steve's) and 'power' (Tesla's) are always among them",
@@ -514,6 +533,26 @@ def brief(db, job_id):
                        "note": (cat.get(p["partId"]) or {}).get("note")} for p in design.get("parts", [])],
             "wires": "jumper wires stand about 15 mm above the breadboard; a part on a cable can sit away from the breadboard"}
         b["needs_an_opening"] = needs_opening(design, cat)
+        from .tray import bench_parts as _bp
+        conn = bench.dimension(json.loads((ddir / "phase-5" / "connections.json").read_text()), _bp())
+        b["product_frame"] = ("Model with z up from the surface the gadget stands on and -y towards the person using it (the "
+                              "front). Every number you give is in this frame.")
+        b["the_breadboard_frame"] = conn["frame"] + (". In breadboard_seat, usb_end is the direction its column-1 end points and "
+                                                     "top_faces the direction its top faces. Looking at its top with the USB end on "
+                                                     "your left, the row-a edge is the upper one.")
+        b["where_things_are"] = {"breadboard_size_mm": conn["breadboard"]["size_mm"],
+                                 "features": [{k: f[k] for k in ("ref", "what", "center_mm", "size_mm", "axes", "faces")} for f in conn["features"]],
+                                 "modules": [{"ref": p["ref"], "outline_mm": p["outline_mm"], "reaches": p["extends"]} for p in conn["parts"] if p.get("outline_mm")],
+                                 "position_unknown": [p["ref"] for p in conn["parts"] if p.get("position_unknown")],
+                                 "note": "features are in the breadboard frame; code takes them through your seat into the product frame "
+                                         "and checks each opening against them. A part with an unknown position gets an opening, unchecked."}
+        seen = choices.setting(ddir, "seen_from")
+        if seen:
+            b["the_user_sees_it_from"] = {"front": "the front (-y): a display must face -y",
+                                          "above": "above (+z): a display must face +z"}.get(seen, seen)
+        spec = json.loads((ddir / "phase-1" / "goalspec.json").read_text()) if (ddir / "phase-1" / "goalspec.json").exists() else {}
+        if spec.get("size_limit_mm"):
+            b["size_limit_mm"] = spec["size_limit_mm"]
         b["printer"] = {"name": printer["name"], "bed_mm": printer["bed_mm"], "nozzle_mm": printer.get("nozzle_mm"),
                         "fit_clearance_mm": printer.get("fit_clearance_mm")}
         b["rules_the_code_checks"] = [
@@ -525,7 +564,12 @@ def brief(db, job_id):
             "the body is a shell with room inside: plastic fills at most the share of its outer box given in thresholds",
             "every entry in needs_an_opening has an opening whose for_ref starts with that reference",
             "breadboard_seat is the breadboard's own size (length, width, thickness, within 3 mm), lies inside the body, "
-            "and its two directions are at right angles with usb_end along its length"]
+            "and its two directions are at right angles with usb_end along its length",
+            "from every feature in where_things_are, taken through your seat, nine straight lines out along the way it faces "
+            "(its centre, edges and corners) must leave the body without touching plastic: cut the opening where the feature is",
+            "the breadboard's space and every module's outline, taken through your seat, are empty in your model",
+            "a display faces where the user sees it from",
+            "the finished size is within size_limit_mm, if the spec gives one"]
         b["the_code_cannot_check"] = ["whether each opening lines up with its part", "wall thickness and printing without supports",
                                       "whether the shape suits the use: the reviewer and the red team judge that from the picture"]
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
@@ -701,15 +745,16 @@ def offered_choices(db, job_id):
             "picks": (choices.picks(ddir) or {}).get("picks"), "recommended": choices.recommended(off) if off else {}}
 
 
-def choose(db, job_id, picked, by="user"):
-    """The user's picks. Recorded once, committed, and the forge is woken to carry on with them."""
+def choose(db, job_id, picked, by="user", defaulted=()):
+    """The user's picks. Recorded once, committed, and the forge is woken to carry on with them. Only a job waiting
+    for choices, after the offer passed its gate, takes them."""
     from . import thread
     job = _job(db, job_id)
-    if job["status"] in ("done", "failed", "cancelled"):
-        return {"chosen": False, "reason": f"job is {job['status']}"}
+    if job["status"] != "awaiting_choices":
+        return {"chosen": False, "reason": f"this job is not waiting for choices (it is {job['status']})"}
     ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
     try:
-        choices.choose(ddir, picked, by)
+        choices.choose(ddir, picked, by, defaulted)
     except ValueError as e:
         return {"chosen": False, "reason": str(e)}
     gitops.commit(f"{job['ideaSlug']}: the user's design choices")

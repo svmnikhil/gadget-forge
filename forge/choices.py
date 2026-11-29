@@ -31,7 +31,8 @@ class Option(BaseModel):
     id: str = Field(description="short id, unique in its decision, e.g. usb")
     name: str = Field(description="the tile's name, at most 4 words")
     line: str = Field(description="what choosing it means for the user, one line, at most 14 words")
-    extra_cost_cad: float = Field(ge=0, description="what this option adds to the parts cost, from catalogue prices; 0 if nothing")
+    extra_cost_cad: Optional[float] = Field(None, ge=0, description="what this option adds to the parts cost, from catalogue prices; 0 "
+                                            "if nothing; null if you do not know")
     size: str = Field("same", description="what it does to the finished size: smaller, same or larger")
     sets: Sets = Field(default_factory=Sets)
     recommended: bool = Field(False, description="true on exactly one option of each decision: the one you would pick")
@@ -73,6 +74,8 @@ def chosen(ddir):
     out = []
     for d in off["decisions"]:
         o = next((o for o in d["options"] if o["id"] == got["picks"].get(d["id"])), None)
+        if o is None:
+            raise ValueError(f"the pick for '{d['id']}' is not one of its options")
         if o:
             out.append({"id": d["id"], "owner": d["owner"], "question": d["question"], "name": o["name"], "line": o["line"],
                         "sets": {k: v for k, v in o.get("sets", {}).items() if v}, "extra_cost_cad": o.get("extra_cost_cad", 0)})
@@ -144,7 +147,7 @@ def recommended(data):
     return {d["id"]: next(o["id"] for o in d["options"] if o.get("recommended")) for d in data["decisions"]}
 
 
-def choose(ddir, picked, by):
+def choose(ddir, picked, by, defaulted=()):
     """Record the user's picks. Every decision must be answered with one of its options. Returns the picks file's content."""
     off = offered(ddir)
     if not off:
@@ -154,6 +157,6 @@ def choose(ddir, picked, by):
     for d in off["decisions"]:
         if picked.get(d["id"]) not in [o["id"] for o in d["options"]]:
             raise ValueError(f"'{d['id']}' needs one of: {', '.join(o['id'] for o in d['options'])}")
-    data = {"picks": {d["id"]: picked[d["id"]] for d in off["decisions"]}, "by": by}
+    data = {"picks": {d["id"]: picked[d["id"]] for d in off["decisions"]}, "by": by, "defaulted": sorted(defaulted)}
     files(ddir)[1].write_text(json.dumps(data, indent=1))
     return data

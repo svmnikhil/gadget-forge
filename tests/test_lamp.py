@@ -174,10 +174,17 @@ def battery_feed(pack="bh-6aa", dest="U1.VIN", fused=True):
             "rationale": "battery-first portable build"}
 
 
+BATT_PHYSICS = {**PHYSICS, "calcs_py": PHYSICS["calcs_py"].replace('"runtime_h": None', '"runtime_h": 4.6'),
+                "assumptions_md": PHYSICS["assumptions_md"].replace("led_current_a = 0.44 A", "led_current_a = 0.44 A, runtime_h = 4.6 h")}
+
+
+@pytest.mark.battery
 def test_battery_pack_must_be_fused_and_land_on_vin(db):
     jid = session.start(db, "a portable lamp", user="demo")["jobId"]
     assert session.submit(db, jid, "goal_spec", BATT_SPEC)["passed"]
-    assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
+    r = session.submit(db, jid, "physics_calcs", PHYSICS)
+    assert not r["passed"] and "the user chose battery power, but runtime_h is null" in r["output"]
+    assert session.submit(db, jid, "physics_calcs", BATT_PHYSICS)["passed"], session._job(db, jid)
     r = session.submit(db, jid, "electrical_bench", battery_feed(fused=False))
     assert r["accepted"] and not r["passed"] and "PTC fuse" in r["output"]
     r = session.submit(db, jid, "electrical_bench", battery_feed(), lesson="every pack + lead runs through its fuse")

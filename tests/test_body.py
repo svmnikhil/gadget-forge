@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from bodyhelp import usb_opening
 from forge import gates_body, solidcraft
 
 DATA = Path(__file__).parent / "data"
@@ -32,7 +33,8 @@ def handed_in(tmp_path, cad):
     (p6 / "body.json").write_text(json.dumps({
         "breadboard_seat": {"min_mm": [2.4, 2.7, 2.0], "max_mm": [167.5, 57.3, 10.5], "top_faces": "+z", "usb_end": "-x"},
         "source": "body.sc", "pieces": [{"name": "base", "file": "base.stl", "purpose": "holds the breadboard"}],
-        "openings": [{"for_ref": "U1 USB", "piece": "base", "size_mm": [14, 9], "why": "the cable"}],
+        "openings": [{"for_ref": "U1 USB", "piece": "base", "size_mm": [14, 9], "why": "the cable",
+                      **usb_opening({"min_mm": [2.4, 2.7, 2.0], "max_mm": [167.5, 57.3, 10.5], "top_faces": "+z", "usb_end": "-x"}, "bb-830")}],
         "how_it_goes_together": ["Drop the breadboard in.", "Plug in the cable."], "rationale": "an open tray"}))
     return tmp_path
 
@@ -42,7 +44,7 @@ def test_a_body_modelled_in_solidcraft_passes_and_is_rebuilt_from_its_design(tmp
     checks = {c["id"]: c for c in json.loads((tmp_path / "phase-6" / "checks.json").read_text())["checks"]}
     assert ok, out
     assert checks["source"]["ok"] and "the same as the pieces" in checks["source"]["detail"]
-    assert set(checks) == {"closed", "source", "bed", "holds", "hollow", "seat", "openings"}
+    assert set(checks) == {"closed", "source", "bed", "holds", "hollow", "seat", "room", "anchors", "openings"}
     assert "needs a real print" in out
 
 
@@ -105,3 +107,70 @@ def test_a_seat_of_the_wrong_size_or_outside_the_body_is_refused(tmp_path, cad):
     f.write_text(json.dumps(decl))
     ok, out, _ = gates_body.gate_body(d)
     assert not ok and "reaches outside the body" in out
+
+
+# ---- anchors: judged on the mesh, through the seat ------------------------------------------------------------------
+def _with_module(monkeypatch, tmp_path, feature, half_hint="top"):
+    """A wiring with one fetched display module that has a feature, placed by the real placer."""
+    from forge import bench, parts
+    from test_parts import OLED
+    rec = parts.PartRecord.model_validate({**OLED, "feature": feature})
+    part = parts.to_part(rec)
+    monkeypatch.setattr(parts, "load_fetched", lambda: {part["partId"]: part})
+    board, bb, cat = bench.load_board("board-nano", "bb-830")
+    design = {"parts": [{"ref": "DS1", "partId": part["partId"]}], "nets": [], "pin_modes": []}
+    conn, _ = bench.place(design, board, bb, cat)
+    return bench.dimension(conn, cat), part
+
+
+def test_a_modules_pins_follow_one_order_and_its_screen_lands_where_its_drawing_says(monkeypatch, tmp_path):
+    conn, part = _with_module(monkeypatch, tmp_path, {"what": "lit area", "size_mm": [22, 11], "offset_mm": [5, 13],
+                                                      "source": "drawing", "source_url": "https://example.org/d.pdf"})
+    p = conn["parts"][0]
+    first = list(p["pins"])[0]
+    from forge.bench import hole_mm
+    xs = [hole_mm(h)[0] for hs in p["pins"].values() for h in hs]
+    assert p["half"] == "top" and p["extends"] == "-y" and p["pin1_mm"][0] == min(xs) + conn["breadboard"]["hole_margin_mm"][0]
+    ft = next(f for f in conn["features"] if f["ref"] == "DS1")
+    assert ft["center_mm"][0] == round(p["pin1_mm"][0] + 5, 2) and ft["center_mm"][1] == round(p["pin1_mm"][1] - 13, 2)
+    assert first and all(h.startswith("c") for hs in p["pins"].values() for h in hs)
+
+
+def test_a_covered_screen_fails_and_an_open_one_passes(monkeypatch, tmp_path):
+    import trimesh
+    from build123d import Box, Pos, export_stl
+    from forge import bench
+    conn, part = _with_module(monkeypatch, tmp_path, {"what": "lit area", "size_mm": [22, 11], "offset_mm": [5, 13],
+                                                      "source": "drawing", "source_url": "https://example.org/d.pdf"})
+    d = tmp_path / "idea"
+    (d / "phase-5").mkdir(parents=True)
+    (d / "phase-6").mkdir()
+    (d / "phase-5" / "design.json").write_text(json.dumps({"boardId": "board-nano", "breadboardId": "bb-830",
+                                                           "parts": [{"ref": "DS1", "partId": part["partId"]}], "nets": [], "pin_modes": []}))
+    (d / "phase-5" / "connections.json").write_text(json.dumps({k: v for k, v in conn.items() if k not in ("features", "frame")}))
+    seat = {"min_mm": [-82.55, -27.3, 2.0], "max_mm": [82.55, 27.3, 10.5], "top_faces": "+z", "usb_end": "-x"}
+    point, direction = bench.to_product(conn, seat)
+    screen = point(next(f for f in conn["features"] if f["ref"] == "DS1")["center_mm"])
+    usb = point(next(f for f in conn["features"] if f["kind"] == "usb")["center_mm"])
+
+    def body(window):
+        shape = Pos(0, 0, 15) * Box(174, 62, 30) - Pos(0, 0, 17) * Box(170, 58, 30)        # an open box, then a lid on top
+        shape = shape - Pos(-87, usb[1], usb[2]) * Box(8, 12, 8)
+        lid = Pos(0, 0, 31) * Box(174, 62, 2)
+        if window:
+            lid = lid - Pos(screen[0], screen[1], 31) * Box(26, 15, 6)
+        export_stl(shape + lid, str(d / "phase-6" / "shell.stl"))
+        (d / "phase-6" / "body.json").write_text(json.dumps({
+            "breadboard_seat": seat, "source": "body.sc", "pieces": [{"name": "shell", "file": "shell.stl", "purpose": "x"}],
+            "openings": [{"for_ref": "DS1", "piece": "shell", "size_mm": [26, 15], "face": "+z", "why": "see it"},
+                         {"for_ref": "U1 USB", "piece": "shell", "size_mm": [12, 8], "face": "-x", "why": "cable"}],
+            "how_it_goes_together": ["a", "b"], "rationale": "r"}))
+        (d / "phase-6" / "body.sc").write_text("x")
+        ok, out, _ = gates_body.gate_body(d)
+        return {c["id"]: c for c in json.loads((d / "phase-6" / "checks.json").read_text())["checks"]}
+
+    shut = body(window=False)
+    assert not shut["anchors"]["ok"] and "DS1 lit area is covered" in shut["anchors"]["detail"]
+    opened = body(window=True)
+    assert opened["anchors"]["ok"] and "DS1 lit area" in opened["anchors"]["detail"], opened["anchors"]
+    assert opened["room"]["ok"], opened["room"]

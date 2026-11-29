@@ -76,14 +76,18 @@ function partMesh(p, ctx) {
       const lead = new THREE.Mesh(new THREE.TubeGeometry(curve, 30, .9, 8), mat('#3a3a3a')); g.add(lead);
       g.away = {meshes: [pcb, lead], L, Wd, th, col};
     } else {
-      // pins along one edge, the board lying flat over the breadboard towards its nearer long edge
-      const dir = cz < ctx.D / 2 ? -1 : 1, zc = dir * (Wd / 2 - P / 2), top = 2.5 + 1.6;
+      // the module lies flat on its header where the placement record says: its outline, and its feature from its drawing
+      const top = 2.5 + 1.6, [hx, hz] = ctx.margin, local = (x, z) => [x - hx - cx, z - hz - cz];
       const hdr = box(plugW, 2.5, P, mat('#1b1b1b')); hdr.position.y = 1.25; g.add(hdr);
-      const pcb = box(L, 1.6, Wd, mat(col)); pcb.position.set(0, 2.5 + .8, zc); g.add(pcb);
-      const scr = p.meets_a_person === 'display' ? screenSize(p.name) : null;
-      if (scr && scr[0] <= L && scr[1] <= Wd) {
+      let ox = 0, oz = (cz < ctx.D / 2 ? -1 : 1) * (Wd / 2 - P / 2), oL = L, oW = Wd;
+      if (p.outline_mm) { const a = p.outline_mm.min, b = p.outline_mm.max; [ox, oz] = local((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); oL = b[0] - a[0]; oW = b[1] - a[1]; }
+      const pcb = box(oL, 1.6, oW, mat(col)); pcb.position.set(ox, 2.5 + .8, oz); g.add(pcb);
+      const ft = (ctx.features || []).find(f => f.ref === p.ref);
+      const scr = ft ? ft.size_mm : (p.meets_a_person === 'display' ? screenSize(p.name) : null);
+      if (scr && scr[0] <= oL + .5 && scr[1] <= oW + .5) {
         const glass = new THREE.Mesh(new THREE.BoxGeometry(scr[0], .8, scr[1]), new THREE.MeshBasicMaterial({color: '#0c0c0c'}));
-        glass.position.set(0, top + .4, zc); g.add(glass); g.screen = glass; p.screen_mm = scr;
+        const [fx, fz] = ft ? local(ft.center_mm[0], ft.center_mm[1]) : [ox, oz];
+        glass.position.set(fx, top + .4, fz); g.add(glass); g.screen = glass; p.screen_mm = scr; p.screen_known = !!ft;
       }
     }
   } else { const b = box(Math.max(span, 4), 5, 5, mat(col)); b.position.y = 5; g.add(b); }
@@ -206,7 +210,7 @@ export function mountAssembly(el, data, onSelect) {
 
   // breadboard at its real size, holes and rail stripes
   const real = conn.breadboard.size_mm || [], MX = real[0] ? (real[0] - W) / 2 : MARGIN, MZ = real[1] ? (real[1] - D) / 2 : MARGIN;
-  const ctx = {D, mz: MZ};
+  const ctx = {D, mz: MZ, margin: conn.breadboard.hole_margin_mm || [MX, MZ], features: conn.features || []};
   const body = box(W + 2 * MX, BB_H, D + 2 * MZ, mat('#f1efe8')); body.position.set(W / 2, BB_H / 2, D / 2); body.userData = {kind: 'breadboard'}; root.add(body);
   const gap = box(W + 2 * MX, .6, 2.2, mat('#d9d6cc')); gap.position.set(W / 2, BB_H - .25, 9 * P); root.add(gap);
   for (const [r, c] of [['T+', '#d22f27'], ['T-', '#2f6fd0'], ['B-', '#2f6fd0'], ['B+', '#d22f27']]) {
@@ -375,7 +379,7 @@ export function describe(sel, nets, data) {
     if (facts.led_mA && facts.led_mA[sel.ref] != null) sub += ` · up to ${facts.led_mA[sel.ref]} mA`;
     const src = q.source || {};
     facts2 = [row('Size', size(q.size_mm) + (q.size_mm && q.size_mm[2] == null ? ' <i>height not published</i>' : '')),
-      row('Screen', q.screen_mm ? `${mm(q.screen_mm[0])} × ${mm(q.screen_mm[1])} mm lit area` : ''),
+      row('Screen', q.screen_mm ? `${mm(q.screen_mm[0])} × ${mm(q.screen_mm[1])} mm lit area` + (q.screen_known ? '' : ' <i>size from its name; where it sits on the board is not published, drawn centred</i>') : ''),
       row('Place', q.on_cable ? `on a cable${q.cable ? ` (${esc(q.cable)})` : ''}; plug at x ${mm(q.at_mm[0])}, y ${mm(q.at_mm[1])}` : q.at_mm ? `x ${mm(q.at_mm[0])}, y ${mm(q.at_mm[1])}, z ${mm(q.at_mm[2])} mm` : ''),
       row('Price', src.price != null ? `$${(+src.price).toFixed(2)}${src.vendor ? ' · ' + (src.url ? `<a href="${esc(src.url)}" target="_blank" rel="noopener">${esc(src.vendor)}</a>` : esc(src.vendor)) : ''}` : ''),
       row('Datasheet', src.datasheet ? `<a href="${esc(src.datasheet)}" target="_blank" rel="noopener">open</a>${src.held ? '' : ' · <i>nobody has held this part</i>'}` : '')]; }

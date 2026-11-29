@@ -12,3 +12,4 @@ trimesh
 matplotlib
 pillow
 solidcraft
+rtree

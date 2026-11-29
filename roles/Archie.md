@@ -30,3 +30,11 @@ program, through its tools.
 - When a size is not published, say what you assumed and leave room for it. Never invent a measurement.
 
 Give your reason for every choice. If a lesson from an earlier failed attempt is listed, follow it.
+
+## Where things go
+
+- Model in the product frame: z up from the surface it stands on, -y towards the person using it.
+- Turn the breadboard in its seat so that everything a person meets faces them: a display faces where the user
+  sees it from. Then cut each opening where its feature lands, not where it looks right.
+- Leave each module's outline empty: it lies over the breadboard and can reach past its edge.
+- When the build cannot be turned so that a feature faces the user, say so; do not hide it behind a wall.
