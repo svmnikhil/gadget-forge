@@ -611,7 +611,16 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
                       "led_mA": {k: round(float(v), 1) for k, v in leds_max.items()},
                       "pin_mA": {k: round(float(v), 1) for k, v in worst_pin.items()}})
 
-    # 9. firmware (static; compiling and running it is a later gate)
+    # 9. firmware, when a sketch is given (it has its own gate; see firmware_check)
+    if firmware is not None:
+        checks.append(firmware_check(design, firmware, board))
+    return checks, facts
+
+
+def firmware_check(design, firmware, board):
+    """Static check of a sketch against the wiring it runs on: one {id, title, ok, detail}."""
+    bpins = {p["name"]: p for p in board["pins"]}
+    modes = {m["pin"]: m["mode"] for m in design.get("pin_modes", [])}
     probs = []
     if not re.search(r"void\s+setup\s*\(", firmware or "") or not re.search(r"void\s+loop\s*\(", firmware or ""):
         probs.append("the sketch needs setup() and loop()")
@@ -627,8 +636,8 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
             probs.append(f"the sketch never refers to pin {pin}")
         if mode == "din_pullup" and "INPUT_PULLUP" not in (firmware or ""):
             probs.append(f"{pin} is din_pullup but the sketch never uses INPUT_PULLUP")
-    add("firmware", "The sketch uses the pins the wiring uses", probs, "pins match; not yet compiled or run")
-    return checks, facts
+    return {"id": "firmware", "title": "The sketch uses the pins the wiring uses", "ok": not probs,
+            "detail": "; ".join(probs) or "pins match"}
 
 
 def _probe(conn, catalogue, board, net, to_v):

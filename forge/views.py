@@ -13,7 +13,7 @@ from datetime import timedelta
 from . import gitops, hashes, ledger
 
 OPEN = ("queued", "running", "awaiting_merge", "merge_approved", "merging")
-GATE_NAMES = {"goal_spec": "Goal spec", "physics_calcs": "Physics", "electrical_bench": "Electrical",
+GATE_NAMES = {"goal_spec": "Goal spec", "physics_calcs": "Physics", "electrical_bench": "Electrical", "firmware_bench": "Firmware",
               "mechanical_bench": "Mechanical", "merge_review": "Merge review"}
 SYSTEM_NAMES = {"catalogue": "the parts catalogue", "method": "the gate rules", "printer": "your printer"}
 
@@ -124,14 +124,16 @@ def summary(db, job):
         gates.append({"gate": g["gateId"], "status": g.get("status"), "attempts": tries,
                       "name": GATE_NAMES.get(g["gateId"], g["gateId"])})
     proven, not_proven = [], []
-    raw = _branch_file(job, "phase-5/checks.json")
-    if raw:
+    wiring, sketch = _branch_file(job, "phase-5/checks.json"), _branch_file(job, "phase-5/firmware/checks.json")
+    for raw in (wiring, sketch):                 # the wiring gate's checks, then the firmware gate's
+        if not raw:
+            continue
         c = json.loads(raw)
-        proven = [x["title"] for x in c.get("checks", []) if x.get("ok")]
-        not_proven = list(c.get("not_checked", []))
+        proven += [x["title"] for x in c.get("checks", []) if x.get("ok")]
         failed = [x["title"] for x in c.get("checks", []) if not x.get("ok")]
-        if failed:
-            not_proven = [f"failing: {t}" for t in failed] + not_proven
+        not_proven += [f"failing: {t}" for t in failed] + list(c.get("not_checked", []))
+    if wiring and not sketch:
+        not_proven.append("the firmware: not written or checked yet")
     spec = _branch_file(job, "phase-1/goalspec.json")
     intent = json.loads(spec).get("intent") if spec else None
     not_proven += ["the real circuit on your bench (Bring-up measurements)"]

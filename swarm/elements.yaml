@@ -97,6 +97,7 @@ elements:
       - tests/test_parts.py
       - tests/test_beyond_lights.py
       - forge/parts.py
+      - forge/gates_firmware.py
       - tests/test_swarm_director.py
       - tests/test_swarm_page.py
       - swarm/agents/**

@@ -135,11 +135,16 @@ def test_firmware_that_reads_the_probe_and_changes_the_screen_passes(db, monkeyp
     monkeypatch.setenv("GF_SIM_SETTLE_MS", "300")
     oled, soil = _fetch(db, OLED), _fetch(db, SOIL)
     jid = _to_electrical(db)
-    r = session.submit(db, jid, "electrical_bench", design(oled, soil))
+    d = design(oled, soil)
+    r = session.submit(db, jid, "electrical_bench", d)
+    assert r["passed"], r["output"]
+    by = {c["id"]: c for c in r["checks"]}
+    assert by["sense_pins"]["ok"] and by["module_pins"]["ok"]
+    r = session.submit(db, jid, "firmware_bench", {"firmware": d["firmware"], "rationale": "test"})
     assert r["passed"], r["output"]
     by = {c["id"]: c for c in r["checks"]}
     assert by["fw_compile"]["ok"] and by["fw_behaviour"]["ok"] and "2 scenarios pass" in by["fw_behaviour"]["detail"]
-    assert by["sense_pins"]["ok"] and by["module_pins"]["ok"]
+    assert "what the display shows" in r["output"]                       # said plainly: not proven
 
 
 def test_firmware_that_ignores_the_probe_fails(db, monkeypatch):
@@ -149,5 +154,6 @@ def test_firmware_that_ignores_the_probe_fails(db, monkeypatch):
     monkeypatch.setenv("GF_SIM_SETTLE_MS", "300")
     oled, soil = _fetch(db, OLED), _fetch(db, SOIL)
     jid = _to_electrical(db)
-    r = session.submit(db, jid, "electrical_bench", design(oled, soil, firmware=DEAF))
+    assert session.submit(db, jid, "electrical_bench", design(oled, soil))["passed"]
+    r = session.submit(db, jid, "firmware_bench", {"firmware": DEAF, "rationale": "test"})
     assert not r["passed"] and "same bytes" in r["output"]

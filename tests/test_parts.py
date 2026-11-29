@@ -179,5 +179,6 @@ def test_a_bus_pin_needs_the_wire_library_in_the_sketch(db):
     session.submit(db, jid, "physics_calcs", PHYSICS)
     d = design(pid)
     d["firmware"] = d["firmware"].replace("#include <Wire.h>\n", "").replace("Wire.begin(); ", "")
-    r = session.submit(db, jid, "electrical_bench", d)
+    assert session.submit(db, jid, "electrical_bench", d)["passed"]          # the wiring is sound
+    r = session.submit(db, jid, "firmware_bench", {"firmware": d["firmware"], "rationale": "test"})
     assert not r["passed"] and "Wire library" in r["output"]

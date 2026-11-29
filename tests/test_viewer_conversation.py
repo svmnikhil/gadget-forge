@@ -25,7 +25,7 @@ def finish(db, jid):
 def landed(db):
     first = session.start(db, PROMPT, "nikhil")
     run_to_electrical(db, first["jobId"])
-    session.submit(db, first["jobId"], "electrical_bench", bench_submission())
+    test_flow.wire_then_code(db, first["jobId"], bench_submission())
     finish(db, first["jobId"])
     return first
 
@@ -33,7 +33,7 @@ def landed(db):
 def change_waiting(db, first):
     jid = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])["jobId"]
     run_to_electrical(db, jid)
-    session.submit(db, jid, "electrical_bench", bench_submission("330"))
+    test_flow.wire_then_code(db, jid, bench_submission("330"))
     finish(db, jid)
     return jid
 
@@ -47,7 +47,7 @@ def test_a_catalogue_change_marks_verified_work_stale_and_blocks_its_merge(env, 
     from forge import hashes
     monkeypatch.setattr(hashes, "catalogue_hash", lambda: "the-3w-module-was-corrected")
     st = views.job_state(db, job)
-    want = {"electrical_bench"} | ({"mechanical_bench"} if has_mechanical(db, jid) else set())
+    want = {"electrical_bench", "firmware_bench"} | ({"mechanical_bench"} if has_mechanical(db, jid) else set())
     assert {s["gate"] for s in st["stale"]} == want                                       # goal spec and physics do not depend on it
     assert not st["canMerge"] and st["label"].startswith("stale")
     r = session.merge(db, jid)

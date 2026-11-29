@@ -203,7 +203,8 @@ def test_firmware_compiles_and_simulates_with_bounce(db, monkeypatch):
     jid = session.start(db, "a desk lamp", user="demo")["jobId"]
     assert session.submit(db, jid, "goal_spec", LAMP_SPEC)["passed"]
     assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
-    r = session.submit(db, jid, "electrical_bench", lamp_design())
+    assert session.submit(db, jid, "electrical_bench", lamp_design())["passed"]
+    r = session.submit(db, jid, "firmware_bench", {"firmware": FIRMWARE, "rationale": "test"})
     assert r["passed"], r["output"]
     by_id = {c["id"]: c for c in r["checks"]}
     assert by_id["fw_compile"]["ok"]
@@ -224,6 +225,6 @@ void loop() { int r = digitalRead(PIN_BTN); if (r != last && r == LOW) { on_ = !
     jid = session.start(db, "a desk lamp", user="demo")["jobId"]
     assert session.submit(db, jid, "goal_spec", LAMP_SPEC)["passed"]
     assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
-    d = lamp_design(); d["firmware"] = naive
-    r = session.submit(db, jid, "electrical_bench", d)
+    assert session.submit(db, jid, "electrical_bench", lamp_design())["passed"]
+    r = session.submit(db, jid, "firmware_bench", {"firmware": naive, "rationale": "test"})
     assert r["accepted"] and not r["passed"] and "bounce" in r["output"]

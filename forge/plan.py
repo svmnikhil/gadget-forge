@@ -32,7 +32,7 @@ def plan_gates(scope=None):
         if scope and g["gateId"] not in scope:
             continue
         gates.append({"gateId": g["gateId"], "role": g["role"], "check": g["check"],
-                      "dependsOn": g["dependsOn"], "status": "pending"})
+                      "dependsOn": g["dependsOn"], "status": "pending", **({"with": g["with"]} if g.get("with") else {})})
         steps[g["gateId"]] = [dict(s) for s in g.get("steps", [])]
     return gates, steps
 

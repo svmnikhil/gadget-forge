@@ -99,9 +99,14 @@ class BenchDesign(BaseModel):
     parts: list[BenchPart]
     nets: list[BenchNet]
     pin_modes: list[PinMode] = Field(description="one entry for every board GPIO pin that appears in a net")
-    firmware: str = Field(description="a complete Arduino sketch (setup and loop) implementing the behaviour, using exactly the pins in pin_modes")
     bringup: list[BringUp] = Field(description="3 to 6 ordered checks a person does with the built circuit and a multimeter")
     rationale: str = Field(description="two or three sentences: why these parts, pins and values")
+
+
+class FirmwareDesign(BaseModel):
+    firmware: str = Field(description="a complete Arduino sketch (setup and loop) implementing the behaviour, using exactly "
+                          "the pins in the brief, each in the mode given")
+    rationale: str = Field(description="two or three sentences: how the sketch meets each scenario")
 
 
 class ApertureChoice(BaseModel):
@@ -123,8 +128,10 @@ def _role_text(gate):
     return "\n\n".join(f.read_text() for f in files if f.exists())
 
 
-SCHEMAS = {"gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_mechanical_bench": CoverDesign}
+SCHEMAS = {"gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_firmware_bench": FirmwareDesign,
+           "gate_mechanical_bench": CoverDesign}
 RUN = {"gate_goal_spec": gate_checks.gate_goal_spec, "gate_physics": gate_checks.gate_physics, "gate_electrical_bench": gate_checks.gate_electrical_bench,
+       "gate_firmware_bench": gate_checks.gate_firmware_bench,
        "gate_mechanical_bench": gate_checks.gate_mechanical_bench}
 
 
@@ -158,18 +165,15 @@ def _write_bench(design, ddir, record, job, db=None):
     board_id, bb_id = _bench_ids(db, job["createdBy"])
     board, breadboard, cat = bench.load_board(board_id, bb_id)
     data = design.model_dump()
-    firmware = data.pop("firmware")
     data.update({"boardId": board_id, "breadboardId": bb_id})
     p5 = ddir / "phase-5"
-    (p5 / "firmware").mkdir(parents=True, exist_ok=True)
+    p5.mkdir(parents=True, exist_ok=True)
     (p5 / "design.json").write_text(json.dumps(data, indent=1))
     record("write", "phase-5/design.json", result=f"{len(data['parts'])} parts, {len(data['nets'])} nets; {data['rationale']}"[:400])
     conn, problems = bench.place(data, board, breadboard, cat)
     (p5 / "connections.json").write_text(json.dumps(conn, indent=1))
     record("write", "phase-5/connections.json",
            result=(f"{len(conn['parts'])} parts placed, {len(conn['wires'])} jumper wires" + ("; " + "; ".join(problems) if problems else ""))[:400])
-    (p5 / "firmware" / "firmware.ino").write_text(firmware)
-    record("write", "phase-5/firmware/firmware.ino", result=f"{len(firmware.splitlines())} lines")
     (p5 / "wiring.md").write_text(bench.wiring_table(conn))
     record("write", "phase-5/wiring.md")
     bom = [{"partId": board_id, "qty": 1, "ref": "U1", "reusable": True}, {"partId": bb_id, "qty": 1, "ref": "BB1", "reusable": True}]
@@ -177,6 +181,13 @@ def _write_bench(design, ddir, record, job, db=None):
     bom.append({"partId": "wire-jumper-kit", "qty": 1, "ref": "W", "reusable": True})
     (p5 / "bom.json").write_text(json.dumps(bom, indent=1))
     record("write", "phase-5/bom.json", result=f"{len(bom)} lines")
+
+
+def _write_firmware(design, ddir, record, job, db=None):
+    d = ddir / "phase-5" / "firmware"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "firmware.ino").write_text(design.firmware)
+    record("write", "phase-5/firmware/firmware.ino", result=f"{len(design.firmware.splitlines())} lines; {design.rationale}"[:400])
 
 
 def _write_cover(design, ddir, record, job, db=None):
@@ -190,7 +201,8 @@ def _write_cover(design, ddir, record, job, db=None):
     record("plan", "cover route", result=f"{meta['route']}: {design.rationale}"[:300])
 
 
-WRITE = {"gate_goal_spec": _write_spec, "gate_physics": _write_physics, "gate_electrical_bench": _write_bench, "gate_mechanical_bench": _write_cover}
+WRITE = {"gate_goal_spec": _write_spec, "gate_physics": _write_physics, "gate_electrical_bench": _write_bench, "gate_firmware_bench": _write_firmware,
+         "gate_mechanical_bench": _write_cover}
 
 
 RUBRIC = {
@@ -198,6 +210,9 @@ RUBRIC = {
                   "Is anything a user would obviously expect missing from the interfaces?"],
     "physics_calcs": ["Are the constants real for the named parts, not convenient?",
                       "Would the numbers change if the gadget ran for an hour?"],
+    "firmware_bench": ["Does the sketch do what every acceptance scenario says, and nothing the idea did not ask for?",
+                       "Would it behave on a real board: debounced inputs, a known state at power-up, no input missed while an output is busy?",
+                       "What did the simulator not prove, and does the result say so?"],
     "electrical_bench": ["Does the wiring implement every acceptance scenario, not just pass checks?",
                          "Is any pin or part doing something the spec never asked for?",
                          "Would a first-time builder wire this from the table without guessing?"],
@@ -332,12 +347,34 @@ def brief(db, job_id):
             f"the ceiling clears the tallest obstacle ({prop['tallest']}) by at least the gate's minimum",
             "the cover fits the user's printer bed and the tray's hinge"]
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
+    elif gate["check"] == "gate_firmware_bench":
+        design = json.loads((ddir / "phase-5" / "design.json").read_text())
+        board, _bb, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
+        beh = ddir / "phase-3" / "behaviour.json"
+        b["task"] = (f"Write the firmware for the verified circuit on the {board['name']}. The wiring is fixed: use exactly "
+                     "the pins below, each in the mode given. Code compiles the sketch and runs every scenario on a "
+                     "simulated microcontroller.")
+        b["pins"] = design.get("pin_modes", [])
+        b["nets"] = [{"name": n["name"], "pins": n["pins"], "purpose": n.get("purpose")} for n in design.get("nets", [])]
+        b["parts"] = [{"ref": p["ref"], "partId": p["partId"], "name": (cat.get(p["partId"]) or {}).get("name"),
+                       **({"value": p["value"]} if p.get("value") else {}),
+                       **({"datasheet_constraints": cat[p["partId"]]["datasheet"]["key_constraints"]}
+                          if ((cat.get(p["partId"]) or {}).get("datasheet") or {}).get("key_constraints") else {})}
+                      for p in design.get("parts", [])]
+        b["rules_the_code_checks"] = [
+            "the sketch has setup() and loop() and refers to every pin in pins by its name or number; a din_pullup pin uses INPUT_PULLUP",
+            "pins in i2c mode are driven through the Wire library, not named in the sketch",
+            "the sketch compiles for the board",
+            "a pressed button is simulated with 4 ms of contact bounce, and a held press must count once",
+            "a pin that reads a sensor is set to each scenario's reading, as that fraction of 5 V, before the sketch runs",
+            "a display must be written to, and scenarios that expect different things on it must not send it the same bytes"]
+        b["behaviour_to_implement"] = json.loads(beh.read_text()) if beh.exists() else []
     else:
         board_id, bb_id = _bench_ids(db, job["createdBy"])
         board, breadboard, cat = bench.load_board(board_id, bb_id)
         beh = ddir / "phase-3" / "behaviour.json"
         b["task"] = (f"Design the benchtop circuit on the user's {board['name']} (reference U1, {board['logic_v']} V logic, powered "
-                     f"over USB) on a {breadboard['name']}. You decide parts, nets, pin modes, firmware and bring-up steps; code "
+                     f"over USB) on a {breadboard['name']}. You decide parts, nets, pin modes and bring-up steps; code "
                      "places the parts, routes the jumper wires and checks the result.")
         b["board"] = {"name": board["name"], "power_pins": ["U1.5V", "U1.3V3", "U1.GND", "U1.VIN"], "limits": board["limits"],
                       "gpio": [{"pin": p["name"], "can": p["caps"], **({"bus": p["bus"]} if p.get("bus") else {}), **({"note": p.get("reserved") or p.get("note")} if p.get("reserved") or p.get("note") else {})}
@@ -367,7 +404,7 @@ def brief(db, job_id):
             "every battery or supply + lead runs through a ptc-fuse (hold >= 1.3x worst-case draw); 6 or 9 V packs feed VIN, never the 5 V pin",
             "when the spec states a lumen requirement, the lit emitters must reach it; if no bench part can, say which part the user must order instead of substituting a weaker one",
             "a button input uses din_pullup (button to GND) or has its own resistor to a rail; no input floats",
-            "the sketch uses exactly the pins in pin_modes; use only partIds from bench_parts; add no part the idea does not need"]
+            "use only partIds from bench_parts; add no part the idea does not need"]
         b["behaviour_to_implement"] = json.loads(beh.read_text()) if beh.exists() else []
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
     return b
@@ -411,8 +448,8 @@ def submit(db, job_id, gate_id, design, lesson=None):
         passed, output, paths = False, f"could not build the artefacts: {type(e).__name__}: {e}"[:600], []
     ledger.record_gate(db, job["_id"], gate_id, gate["check"], attempt, passed, hashes.input_hash(paths), sysh, output, exec_id)
     result = {"accepted": True, "gate": gate_id, "attempt": attempt, "passed": passed, "output": output}
-    checks_file = ddir / "phase-5" / "checks.json"
-    if gate["check"] == "gate_electrical_bench" and checks_file.exists():
+    checks_file = ddir / "phase-5" / ("firmware/checks.json" if gate["check"] == "gate_firmware_bench" else "checks.json")
+    if gate["check"] in ("gate_electrical_bench", "gate_firmware_bench") and checks_file.exists():
         result["checks"] = json.loads(checks_file.read_text())["checks"]
     if not passed:
         write_learning(db, job["createdBy"], job["ideaSlug"], gate_id, output)
@@ -536,7 +573,11 @@ def evidence(db, job_id, gate_id):
         out["design"] = txt("phase-5/design.json")
         out["checks"] = txt("phase-5/checks.json")
         out["wiring_md"] = txt("phase-5/wiring.md")
+    elif gate_id == "firmware_bench":
+        out["design"] = txt("phase-5/design.json")
+        out["behaviour"] = txt("phase-3/behaviour.json")
         out["firmware"] = txt("phase-5/firmware/firmware.ino")
+        out["checks"] = txt("phase-5/firmware/checks.json")
     elif gate_id == "mechanical_bench":
         out["cover"] = txt("phase-6/cover.json")
         out["print_md"] = txt("phase-6/print.md")

@@ -168,12 +168,22 @@ def bench_design(job_id: str):
     """The committed, gate-verified benchtop design: wiring, checks, firmware and the wiring table."""
     out = {"connections": json.loads(_design_file(job_id, "phase-5/connections.json")),
            "design": json.loads(_design_file(job_id, "phase-5/design.json")),
-           "firmware": _design_file(job_id, "phase-5/firmware/firmware.ino").decode(),
            "wiring_md": _design_file(job_id, "phase-5/wiring.md").decode()}
+    try:
+        out["firmware"] = _design_file(job_id, "phase-5/firmware/firmware.ino").decode()
+    except HTTPException:                         # the wiring is verified before the firmware is written
+        out["firmware"] = ""
     try:
         out["checks"] = json.loads(_design_file(job_id, "phase-5/checks.json"))
     except HTTPException:
         out["checks"] = None
+    try:                                           # the firmware gate's checks join the wiring gate's
+        fw = json.loads(_design_file(job_id, "phase-5/firmware/checks.json"))
+        out["checks"] = {**(out["checks"] or {}), "checks": (out["checks"] or {}).get("checks", []) + fw.get("checks", []),
+                         "not_checked": (out["checks"] or {}).get("not_checked", []) + fw.get("not_checked", [])}
+    except HTTPException:
+        if out["checks"] is not None:
+            out["checks"]["not_checked"] = out["checks"].get("not_checked", []) + ["the firmware: not written or checked yet"]
     j = db().jobs.find_one({"_id": ObjectId(job_id)}, {"bringup_measured": 1}) or {}
     out["measured"] = j.get("bringup_measured") or {}
     return out

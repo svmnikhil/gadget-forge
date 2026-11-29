@@ -59,7 +59,7 @@ import {mountAssembly, describe} from '/assembly.js';
 const $=id=>document.getElementById(id), USER='demo';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const GATE={goal_spec:['Spec','Goal spec','Testable requirements, interfaces and acceptance before any design'],physics_calcs:['Physics','Physics','Calculations pass their tests'],
-  electrical_bench:['Electrical','Electrical','Dev board wiring passes the pre-power checks'],mechanical_bench:['Mech','Mechanical','Mechanical checks pass'],
+  electrical_bench:['Electrical','Electrical','Dev board wiring passes the pre-power checks'],firmware_bench:['Firmware','Firmware','The sketch compiles and behaves as specified in simulation'],mechanical_bench:['Mech','Mechanical','Mechanical checks pass'],
   merge_review:['Merge','Merge review','You approve the change onto main'],electrical_drc:['KiCad','Electrical','KiCad rule check'],mechanical_fit:['3D','3D model','Enclosure fits the parts']};
 const gname=g=>(GATE[g]||[g,g])[1], gshort=g=>(GATE[g]||[g])[0];
 const SRC={viewer:'You',desktop:'Claude · desktop app',headless:'Claude · viewer',system:'Gadget Forge'};

@@ -21,19 +21,25 @@ gates:
       - {kind: write, label: "phase-3/assumptions.md"}
   - gateId: electrical_bench
     role: Tesla
-    # Linus writes the firmware submitted at this gate, so the brief carries both members' instructions.
-    with: [Linus]
     check: gate_electrical_bench
     dependsOn: [method, catalogue]
     # V1 is a benchtop build: a dev board on a breadboard. Code checks the wiring like an engineer would
-    # before powering it. Compiling and running the firmware is a later gate.
+    # before powering it. The firmware is the next gate.
     thresholds: {max_parts_cost: 25.0}
     steps:
       - {kind: write, label: "phase-5/design.json"}
       - {kind: write, label: "phase-5/connections.json"}
-      - {kind: write, label: "phase-5/firmware/firmware.ino"}
       - {kind: write, label: "phase-5/wiring.md"}
       - {kind: write, label: "phase-5/bom.json"}
+  - gateId: firmware_bench
+    role: Linus
+    check: gate_firmware_bench
+    dependsOn: [method, catalogue]
+    # The sketch for the verified wiring: it must use that wiring's pins, compile for the board and do what
+    # every acceptance scenario says on a simulated microcontroller.
+    thresholds: {}
+    steps:
+      - {kind: write, label: "phase-5/firmware/firmware.ino"}
   - gateId: merge_review
     role: null
     check: human

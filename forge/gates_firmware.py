@@ -1,0 +1,80 @@
+"""The firmware gate: Linus's. Gates are code. The model never grades itself. Returns (passed, output, input_paths).
+
+The wiring was verified at the gate before this one. Here the sketch must use that wiring's pins, compile for
+the board, and do what every acceptance scenario says on a simulated microcontroller. A tool that is not
+installed is recorded as not checked; it never counts as a pass of that check.
+"""
+import json
+from pathlib import Path
+
+
+def gate_firmware_bench(design_dir):
+    from . import bench
+    from . import firmware as fwmod
+    d = Path(design_dir) / "phase-5"
+    sketch_file, design_file = d / "firmware" / "firmware.ino", d / "design.json"
+    out_file = d / "firmware" / "checks.json"
+    behfile = Path(design_dir) / "phase-3" / "behaviour.json"
+    files = [sketch_file, design_file, behfile]
+    if not design_file.exists():
+        return False, "there is no verified wiring to write firmware for (missing design.json)", files
+    if not sketch_file.exists():
+        return False, "missing firmware.ino", files
+    design = json.loads(design_file.read_text())
+    firmware = sketch_file.read_text()
+    behaviour = json.loads(behfile.read_text()) if behfile.exists() else []
+    board, _breadboard, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
+
+    checks, not_checked, note = [bench.firmware_check(design, firmware, board)], [], ""
+    if checks[0]["ok"]:
+        modes = design.get("pin_modes", [])
+        btn = next((p["pin"] for p in modes if p["mode"] == "din_pullup"), None)
+        led = next((p["pin"] for p in modes if p["mode"] in ("dout", "pwm")), None)
+        sense = {m["reads"]: m["pin"] for m in modes if m.get("reads")}
+        display = any(((cat.get(p["partId"]) or {}).get("interface") or {}).get("kind") == "display"
+                      for p in design.get("parts", []))
+        can_drive = (btn and led) or sense or display
+        if fwmod.compile_hint():
+            not_checked.append(f"firmware not compiled: {fwmod.compile_hint()}")
+            note = "Not compiled or run (toolchain not installed)."
+        else:
+            hexf, log = fwmod.compile_sketch(firmware)
+            if hexf is None:
+                checks.append({"id": "fw_compile", "title": "The sketch compiles for the board", "ok": False, "detail": log[-600:]})
+            else:
+                checks.append({"id": "fw_compile", "title": "The sketch compiles for the board", "ok": True, "detail": log[:200]})
+                if not behaviour or not can_drive:
+                    not_checked.append("behaviour not simulated: no scenarios, or nothing the simulator can drive or watch")
+                    note = "Compiles; behaviour not simulated."
+                elif fwmod.sim_hint():
+                    not_checked.append(f"behaviour not simulated: {fwmod.sim_hint()}")
+                    note = "Compiles; simulator not installed."
+                else:
+                    res, slog = fwmod.simulate(hexf, behaviour, btn, led, sense, display)
+                    title = "The firmware passes every acceptance scenario on a simulated MCU"
+                    if res is None:
+                        checks.append({"id": "fw_behaviour", "title": title, "ok": False, "detail": f"simulator error: {slog[-400:]}"})
+                    else:
+                        fails = [f"{x['name']}: {'; '.join(x.get('problems') or ['failed'])}" for x in res["scenarios"] if not x["ok"]]
+                        if res.get("hold_ok") is False:
+                            fails.append("held press: must toggle exactly once (debounce, no flicker)")
+                        pressed = res.get("hold_ok") is not None
+                        if fails:
+                            detail = ", ".join(fails) + (" - the simulated button bounces for 4 ms like a real one; debounce properly" if pressed else "")
+                        else:
+                            detail = f"{len(res['scenarios'])} scenarios" + (" and the held-press test pass (with 4 ms contact bounce injected)" if pressed else " pass")
+                        checks.append({"id": "fw_behaviour", "title": title, "ok": not fails, "detail": detail})
+                        if res.get("not_simulated"):
+                            not_checked.append("scenarios not simulated (knob or light stimulus not modelled yet, or no pin to drive): "
+                                               f"{', '.join(res['not_simulated'])}")
+                        if any("display_hash" in x for x in res["scenarios"]):
+                            not_checked.append("what the display shows: the simulator checks only that the display is written to and that "
+                                               "scenarios expecting different things send it different bytes")
+                        note = "Compiled and simulated." if not fails else ""
+
+    out_file.write_text(json.dumps({"checks": checks, "not_checked": not_checked}, indent=1))
+    bad = [c for c in checks if not c["ok"]]
+    if bad:
+        return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files + [out_file]
+    unproven = f" Not proven: {'; '.join(not_checked)}." if not_checked else ""
+    return True, (f"ok: {len(checks)} checks passed on the {board['name']}. {note}{unproven}")[:900], files + [out_file]

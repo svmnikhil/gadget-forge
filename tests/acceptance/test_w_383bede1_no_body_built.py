@@ -91,9 +91,10 @@ def shown(brief):
 
 
 def through_electrical(session, db, jid, resistor="220"):
-    """Run a job through its three stages; -> (briefs, submit results), the last result being the electrical one."""
+    """Run a job through its four stages; -> (briefs, submit results), the last result being the firmware one."""
     briefs, results = [], []
-    for gate, design in (("goal_spec", SPEC), ("physics_calcs", PHYSICS), ("electrical_bench", bench(resistor))):
+    for gate, design in (("goal_spec", SPEC), ("physics_calcs", PHYSICS), ("electrical_bench", bench(resistor)),
+                         ("firmware_bench", {"firmware": bench(resistor)["firmware"], "rationale": "test"})):
         b = session.brief(db, jid)
         assert b["state"] == "design" and b["gate"] == gate, f"expected to be briefed for {gate}, got {b.get('state')} {b.get('gate')}"
         briefs.append(b)
@@ -111,7 +112,7 @@ def tree(branch="main"):
 def test_the_method_plans_no_mechanical_stage_and_parks_it_under_dormant():
     text = (ROOT / "method" / "gates.yaml").read_text()
     method = yaml.safe_load(text)
-    assert [g["gateId"] for g in method["gates"]] == ["goal_spec", "physics_calcs", "electrical_bench", "merge_review"]
+    assert [g["gateId"] for g in method["gates"]] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "merge_review"]
     labels = [s["label"] for g in method["gates"] for s in g.get("steps", [])]
     assert not [x for x in labels if x.startswith("phase-6")], f"a planned gate still writes body files: {labels}"
     parked = {g["gateId"]: g for g in method.get("dormant", [])}
@@ -139,7 +140,7 @@ def test_the_shell_gate_itself_is_kept_and_can_still_be_called():
 def test_a_new_job_lands_after_the_electrical_stage_and_builds_no_body(db):
     from forge import gitops, session
     job = session.start(db, PROMPT, "nikhil")
-    assert job["kind"] == "new" and job["gates"] == ["goal_spec", "physics_calcs", "electrical_bench"]
+    assert job["kind"] == "new" and job["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench"]
     jid = job["jobId"]
     rows = list(db.actions.find({"jobId": ObjectId(jid)}))
     body = [r["label"] for r in rows if r.get("gateId") == "mechanical_bench" or str(r.get("label", "")).startswith("phase-6")]
@@ -149,7 +150,7 @@ def test_a_new_job_lands_after_the_electrical_stage_and_builds_no_body(db):
     last = results[-1]
     assert last["state"] == "done" and last.get("commit"), f"after the electrical stage the job is {last.get('state')}, next {last.get('next_gate')}"
     st = session.status(db, jid)
-    assert st["status"] == "done" and [g["gate"] for g in st["gates"]] == ["goal_spec", "physics_calcs", "electrical_bench"]
+    assert st["status"] == "done" and [g["gate"] for g in st["gates"]] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench"]
     assert all(g["status"] == "verified" for g in st["gates"])
     assert db.ideas.find_one({"slug": job["slug"]})["mainSha"] == last["commit"]
 
@@ -167,7 +168,7 @@ def test_a_change_is_ready_to_merge_after_the_electrical_stage_and_its_summary_n
     through_electrical(session, db, first["jobId"])
     change = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])
     assert change["kind"] == "evolve"
-    assert change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "merge_review"]
+    assert change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "merge_review"]
     jid = change["jobId"]
     _, results = through_electrical(session, db, jid, "330")
     assert results[-1]["state"] == "awaiting_merge", f"after the electrical stage the change is {results[-1].get('state')}"
@@ -175,7 +176,7 @@ def test_a_change_is_ready_to_merge_after_the_electrical_stage_and_its_summary_n
 
     s = views.summary(db, session._job(db, jid))
     assert s["canMerge"] and s["state"] == "waiting for your merge review"
-    assert [g["name"] for g in s["gates"]] == ["Goal spec", "Physics", "Electrical", "Merge review"]
+    assert [g["name"] for g in s["gates"]] == ["Goal spec", "Physics", "Electrical", "Firmware", "Merge review"]
     assert s["proven"], "the summary lost what the electrical checks proved"
     assert BENCH_LINE in s["notProven"], "the summary no longer says the real circuit is unproven"
     assert said(s["notProven"]) == [], f"the summary still lists a body as not proven: {s['notProven']}"
@@ -204,7 +205,7 @@ def test_no_brief_review_prompt_or_evidence_pack_speaks_of_a_cover(db):
         assert said(review) == [], f"the {r['gate']} review prompt still mentions: {said(review)}"
     assert said(session.Finding.model_json_schema()) == [], "the finding schema still points a reviewer at a cover"
     assert said(session.brief(db, jid)) == [], "the finished job's brief still mentions a cover"
-    for gate in ("goal_spec", "physics_calcs", "electrical_bench"):
+    for gate in ("goal_spec", "physics_calcs", "electrical_bench", "firmware_bench"):
         ev = session.evidence(db, jid, gate)
         assert ev["gate_output"], f"no evidence for {gate}"
         assert not {"cover", "print_md"} & set(ev), f"the {gate} evidence pack offers cover files"

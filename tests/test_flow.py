@@ -108,12 +108,20 @@ def test_plan_validator_enforces_v1_rule():
                                                "tool delete_everything not on the electrical_drc allowlist"]
 
 
+def wire_then_code(db, jid, design, lesson=None):
+    """Tesla's wiring gate, then Linus's firmware gate with the sketch the design carries."""
+    r = session.submit(db, jid, "electrical_bench", design, lesson)
+    if r.get("passed"):
+        r = session.submit(db, jid, "firmware_bench", {"firmware": design["firmware"], "rationale": "test"})
+    return r
+
+
 def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     db = env
     job = session.start(db, PROMPT, "nikhil")
-    assert job["kind"] == "new" and job["gates"] == ["goal_spec", "physics_calcs", "electrical_bench"]
+    assert job["kind"] == "new" and job["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench"]
     jid = job["jobId"]
-    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 15   # planned up front
+    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 17   # planned up front
 
     b = session.brief(db, jid)
     assert b["state"] == "design" and b["gate"] == "goal_spec" and "acceptance" in b["submit_schema"]["properties"]
@@ -138,11 +146,19 @@ def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     b = session.brief(db, jid)
     assert b["attempt"] == 2 and "series resistor" in b["previous_failure"]
     r = session.submit(db, jid, "electrical_bench", bench_submission(), lesson="Size the LED resistor from (5 V - Vf) / I.")
+    assert r["passed"] and r["next_gate"] == "firmware_bench"
+    b = session.brief(db, jid)
+    assert b["role"] == "Linus" and b["role_instructions"].startswith("# Linus") and b["behaviour_to_implement"]
+    assert {p["pin"] for p in b["pins"]} == {"D9", "D2"} and "firmware" in b["submit_schema"]["properties"]
+    r = session.submit(db, jid, "firmware_bench", {"firmware": "void setup() {}", "rationale": "nothing yet"})
+    assert r["accepted"] and not r["passed"] and "loop()" in r["output"] and any(not c["ok"] for c in r["checks"])
+    r = session.submit(db, jid, "firmware_bench", {"firmware": BENCH_FW, "rationale": "toggles on a debounced press"},
+                       lesson="A sketch needs setup and loop and must use every wired pin.")
     assert r["passed"] and r["state"] == "done" and r["commit"]                        # no body is built: the job ends here
     assert "cover" not in json.dumps(views.summary(db, session._job(db, jid))["notProven"])
 
     j = db.jobs.find_one()
-    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 3
+    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 4
     assert db.ideas.find_one({"slug": j["ideaSlug"]})["mainSha"] == r["commit"]
     assert (gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-5" / "connections.json").exists()
     assert not (gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-6").exists()
@@ -169,13 +185,13 @@ def test_change_to_an_existing_idea_ends_in_a_merge_review(env):
     db = env
     first = session.start(db, PROMPT, "nikhil")
     run_to_electrical(db, first["jobId"])
-    session.submit(db, first["jobId"], "electrical_bench", bench_submission())
+    wire_then_code(db, first["jobId"], bench_submission())
     change = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])
-    assert change["kind"] == "evolve" and change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "merge_review"]
+    assert change["kind"] == "evolve" and change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "merge_review"]
     jid = change["jobId"]
-    assert db.actions.count_documents({"jobId": ledger_id(jid), "status": "pending"}) == 16      # the merge review adds one
+    assert db.actions.count_documents({"jobId": ledger_id(jid), "status": "pending"}) == 18      # the merge review adds one
     run_to_electrical(db, jid)
-    r = session.submit(db, jid, "electrical_bench", bench_submission("330"))
+    r = wire_then_code(db, jid, bench_submission("330"))
     assert r["passed"] and r["state"] == "awaiting_merge"
     assert session.status(db, jid)["status"] == "awaiting_merge"
     main_before = db.ideas.find_one({"slug": first["slug"]})["mainSha"]
@@ -306,10 +322,15 @@ def _bench_gate(design, tmp_path, mutate_conn=None):
 
 
 def test_bench_gate_passes_a_sound_design_and_names_each_fault(tmp_path):
+    from forge import gates
     ok, out, _ = _bench_gate(bench_design(), tmp_path)
     assert ok, out
     checks = json.loads((tmp_path / "phase-5" / "checks.json").read_text())
-    assert all(c["ok"] for c in checks["checks"]) and checks["not_checked"]
+    assert all(c["ok"] for c in checks["checks"]) and "firmware" not in {c["id"] for c in checks["checks"]}
+    ok, out, _ = gates.gate_firmware_bench(tmp_path)                         # the sketch is judged at its own gate
+    assert ok, out
+    fw = json.loads((tmp_path / "phase-5" / "firmware" / "checks.json").read_text())
+    assert fw["checks"][0]["id"] == "firmware" and fw["not_checked"]         # not compiled in this test: said so
 
     ok, out, _ = _bench_gate(bench_design("1"), tmp_path)                    # LED with no real series resistance
     assert not ok and "mA" in out and "series resistor" in out
