@@ -182,3 +182,38 @@ def test_a_bus_pin_needs_the_wire_library_in_the_sketch(db):
     assert session.submit(db, jid, "electrical_bench", d)["passed"]          # the wiring is sound
     r = session.submit(db, jid, "firmware_bench", {"firmware": d["firmware"], "rationale": "test"})
     assert not r["passed"] and "Wire library" in r["output"]
+
+
+PROBE = {
+    "name": "Capacitive soil moisture sensor SEN0193",
+    "category": "sensor",
+    "does": "gives a voltage that falls as the soil gets wetter",
+    "vendor": {"name": "Example Parts", "country": "CA", "url": "https://parts.example.ca/sen0193"},
+    "price_cad": 9.0,
+    "supply": {"v_min": 3.3, "v_max": 5.5, "typ_ma": 5, "max_ma": 5},
+    "pins": [{"name": "GND", "function": "ground"}, {"name": "VCC", "function": "power"}, {"name": "AOUT", "function": "analog_out"}],
+    "pitch_mm": 2.0,
+    "size_mm": [98, 23, None],
+    "datasheet_url": "https://parts.example.ca/files/sen0193.pdf",
+    "constraints": {"supply_v": "3.3 to 5.5 V", "output_v": "0 to 3.0 V"},
+    "interface": None,
+}
+CABLE = {"name": "PH2.0 to DuPont male cable FIT0897", "url": "https://parts.example.ca/fit0897", "price_cad": 2.5}
+
+
+def test_a_part_with_another_connector_is_taken_with_its_cable_and_an_unpublished_height(db):
+    r = parts.add(db, _request(db), PROBE, tray.bench_parts())
+    assert not r["ok"] and "adapter" in r["problems"][0]                   # 2.0 mm pitch and no cable named
+    r = parts.add(db, _request(db), {**PROBE, "adapter": CABLE}, tray.bench_parts())
+    assert r["ok"], r
+    p = tray.bench_parts()[r["partId"]]
+    assert p["unitCost1"] == 11.5 and "FIT0897" in p["note"] and "height is not published" in p["note"]
+    assert "mech" not in p and p["dims"]["l"] is None and p["footprint_mm"] == [98, 23]
+    from forge import shell_layout
+    with pytest.raises(shell_layout.LayoutRefused):                         # a body is not designed around a guessed size
+        shell_layout._checked_one(1, p)
+
+
+def test_length_and_width_are_still_required(db):
+    r = parts.add(db, _request(db), {**PROBE, "adapter": CABLE, "size_mm": [98, None, None]}, tray.bench_parts())
+    assert not r["ok"] and "size_mm" in r["problems"][0]

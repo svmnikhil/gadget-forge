@@ -321,6 +321,32 @@ def swarm_forge(project_id: str):
     return {"started": True, "project": project_id}
 
 
+# ---- the viewer updates itself: gadgetforge/update.py ------------------------------------------------
+class UpdateAsk(BaseModel):
+    branch: str | None = None
+
+
+@app.get("/update")
+def update_status():
+    from gadgetforge import update as upd
+    from swarm.gate import GATE
+    return {**upd.status(), "running": GATE.state()["running"]}
+
+
+@app.post("/update")
+def update_now(body: UpdateAsk):
+    """Fetch the branch, check the new code loads, then restart on it. Refused while a session runs."""
+    from gadgetforge import update as upd
+    from swarm.gate import GATE
+    try:
+        r = upd.update(body.branch, busy=lambda: bool(GATE.state()["running"] or GATE.state()["peopleWaiting"]))
+    except upd.UpdateRefused as e:
+        raise HTTPException(409, str(e))
+    if r["restart"]:
+        threading.Timer(1.0, upd.restart).start()          # answer first, then restart
+    return r
+
+
 _stopping = False
 
 

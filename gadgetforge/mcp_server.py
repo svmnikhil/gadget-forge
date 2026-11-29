@@ -144,7 +144,8 @@ def forge_need_part(job_id: str, what: str, must: list[str]) -> dict:
 def forge_add_part(request_id: str, record: dict) -> dict:
     """For the part-reading session only. Hand in one part record for one request: name, category, does, vendor
     {name, country, url}, price_cad, supply {v_min, v_max, typ_ma, max_ma} or null, pins [{name, function}] in
-    header order, pitch_mm, size_mm [l, w, h], datasheet_url, constraints {limit: value with units}, interface.
+    header order, pitch_mm, adapter {name, url, price_cad} or null, size_mm [l, w, h] (h null if unpublished),
+    datasheet_url, constraints {limit: value with units}, interface.
     Code checks it; on a refusal, fix what `problems` names and call again."""
     from forge import parts
     return parts.add(db(), request_id, record, tray.bench_parts())
