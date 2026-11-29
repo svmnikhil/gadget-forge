@@ -167,7 +167,9 @@ def bom(job_id: str):
 @app.get("/jobs/{job_id}/bench")
 def bench_design(job_id: str):
     """The committed, gate-verified benchtop design: wiring, checks, firmware and the wiring table."""
-    out = {"connections": json.loads(_design_file(job_id, "phase-5/connections.json")),
+    from forge import bench as _bench
+    from forge.tray import bench_parts
+    out = {"connections": _bench.dimension(json.loads(_design_file(job_id, "phase-5/connections.json")), bench_parts()),
            "design": json.loads(_design_file(job_id, "phase-5/design.json")),
            "wiring_md": _design_file(job_id, "phase-5/wiring.md").decode()}
     try:

@@ -56,7 +56,7 @@ def wire_and_code(d, state, slug, msgs):
     assert session.submit(d, state["jid"], "electrical_bench", bench_submission())["passed"]
     assert session.submit(d, state["jid"], "firmware_bench", {"firmware": BENCH_FW, "rationale": "toggles on a press"})["passed"]
     from bodyhelp import body_submission
-    r = session.submit(d, state["jid"], "body_bench", body_submission())
+    r = session.submit(d, state["jid"], "body_bench", body_submission(board_len=165.1))
     assert r["state"] == "done", r["output"]
 
 

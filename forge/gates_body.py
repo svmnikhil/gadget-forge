@@ -101,6 +101,36 @@ def gate_body(design_dir, printer=None):
               [f"plastic fills {fill:.0%} of the body's outer box; at most {t['max_fill']:.0%} leaves room for the parts"] if fill > t["max_fill"] else [],
               f"plastic fills {fill:.0%} of the outer box, {material / 1000:.0f} cm3 to print")
 
+    # the breadboard's seat is the breadboard's size and lies inside the body
+    seat, problems = decl.get("breadboard_seat"), []
+    bbox3 = (breadboard.get("mech") or {}).get("bbox")
+    if not seat:
+        problems.append("the body does not say where the breadboard sits (breadboard_seat)")
+    elif meshes and bbox3:
+        from .session import AXES
+        lo, hi = seat["min_mm"], seat["max_mm"]
+        size = [hi[i] - lo[i] for i in range(3)]
+        top, usb = AXES.get(seat["top_faces"]), AXES.get(seat["usb_end"])
+        if not top or not usb:
+            problems.append("top_faces and usb_end must each be one of +x, -x, +y, -y, +z, -z")
+        elif any(a and b for a, b in zip(top, usb)):
+            problems.append("top_faces and usb_end point along the same line; the USB end is along the breadboard's length, the top is at right angles to it")
+        else:
+            along, up = [abs(v) for v in usb].index(1), [abs(v) for v in top].index(1)
+            across = 3 - along - up
+            for name, got, want in (("length", size[along], bbox3[0]), ("width", size[across], bbox3[1]), ("thickness", size[up], bbox3[2])):
+                if abs(got - want) > 3:
+                    problems.append(f"the seat's {name} is {got:.1f} mm; the breadboard's is {want:.1f} mm")
+        allb = [m.bounds for m in meshes.values()]
+        blo = [min(b[0][i] for b in allb) for i in range(3)]
+        bhi = [max(b[1][i] for b in allb) for i in range(3)]
+        out = [f"{'xyz'[i]} {lo[i]:.1f} to {hi[i]:.1f} mm against the body's {blo[i]:.1f} to {bhi[i]:.1f} mm"
+               for i in range(3) if lo[i] < blo[i] - 0.5 or hi[i] > bhi[i] + 0.5]
+        if out:
+            problems.append("the seat reaches outside the body: " + "; ".join(out))
+    check("seat", "The breadboard's place in the body is stated, the right size and inside it", problems,
+          "seat matches the breadboard and lies inside the body")
+
     # everything a person meets has an opening
     need = needs_opening(design, cat)
     given = {o["for_ref"].split()[0].rstrip(".,:") for o in decl.get("openings", [])}

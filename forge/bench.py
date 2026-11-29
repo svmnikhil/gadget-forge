@@ -673,3 +673,51 @@ def wiring_table(conn):
 def load_board(board_id="board-nano", breadboard_id="bb-830"):
     cat = bench_parts()
     return cat[board_id], cat[breadboard_id], cat
+
+
+# ---- where everything is, in millimetres ----------------------------------------------------------------
+PITCH = 2.54
+ROW_AT = {"T+": 0, "T-": 1, "a": 3.5, "b": 4.5, "c": 5.5, "d": 6.5, "e": 7.5, "f": 10.5, "g": 11.5, "h": 12.5, "i": 13.5, "j": 14.5,
+          "B-": 17, "B+": 18}
+FRAME = ("millimetres from the breadboard's corner beside hole column 1 on the top rail: x along its length, "
+         "y across it, z up from the desk it lies on")
+
+
+def hole_mm(hole, margin=(0.0, 0.0)):
+    """A breadboard hole's centre as [x, y] in the frame above."""
+    rail = hole[:2] if hole[:2] in ("T+", "T-", "B+", "B-") else None
+    row, col = rail or hole[0], int(hole[2:] if rail else hole[1:])
+    return [round((col - 1) * PITCH + margin[0], 2), round(ROW_AT[row] * PITCH + margin[1], 2)]
+
+
+def dimension(conn, cat):
+    """Add real sizes and positions to a placed design, from the catalogue and the holes each part sits in.
+    Nothing is invented: a size the catalogue does not hold is left as None."""
+    bb = cat.get(conn["breadboard"]["partId"]) or {}
+    length, width, thick = (bb.get("mech") or {}).get("bbox") or [None, None, None]
+    cols = conn["breadboard"]["columns"]
+    margin = ((length - (cols - 1) * PITCH) / 2 if length else 0.0, (width - 18 * PITCH) / 2 if width else 0.0)
+    conn["frame"] = FRAME
+    conn["breadboard"]["size_mm"] = [length, width, thick]
+    conn["breadboard"]["hole_margin_mm"] = [round(margin[0], 2), round(margin[1], 2)]
+    board = cat.get(conn["board"]["partId"]) or {}
+    bpts = [hole_mm(h, margin) for hs in conn["board"]["pins"].values() for h in hs]
+    if bpts and board.get("dims"):
+        conn["board"]["size_mm"] = [board["dims"]["l"], board["dims"]["d"], None]
+        conn["board"]["at_mm"] = [round(sum(p[0] for p in bpts) / len(bpts), 2), round(sum(p[1] for p in bpts) / len(bpts), 2), thick]
+    for p in conn["parts"]:
+        c = cat.get(p["partId"]) or {}
+        pts = [hole_mm(h, margin) for hs in p["pins"].values() for h in hs]
+        p["at_mm"] = [round(sum(q[0] for q in pts) / len(pts), 2), round(sum(q[1] for q in pts) / len(pts), 2), thick]
+        foot, box = c.get("footprint_mm"), (c.get("mech") or {}).get("bbox")
+        if foot or box:
+            p["size_mm"] = [(foot or box)[0], (foot or box)[1], box[2] if box else None]
+        p["on_cable"] = bool(c.get("adapter"))
+        if c.get("adapter"):
+            p["cable"] = c["adapter"].get("name")
+        if (c.get("interface") or {}).get("kind"):
+            p["meets_a_person"] = c["interface"]["kind"]
+        src = (c.get("sources") or [{}])[0]
+        p["source"] = {"vendor": src.get("vendor") or c.get("vendor"), "url": src.get("url"), "price": c.get("unitCost1"),
+                       "datasheet": (c.get("datasheet") or {}).get("url"), "held": bool(c.get("verified"))}
+    return conn

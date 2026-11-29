@@ -141,7 +141,18 @@ class BodyOpening(BaseModel):
     why: str = Field(description="what a person does through it, in a few words")
 
 
+AXES = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
+
+
+class BreadboardSeat(BaseModel):
+    min_mm: list[float] = Field(min_length=3, max_length=3, description="the lowest [x, y, z] corner of the space the breadboard itself fills, in your model's coordinates")
+    max_mm: list[float] = Field(min_length=3, max_length=3, description="the highest [x, y, z] corner of that space")
+    top_faces: str = Field(description="the direction the breadboard's top (the side with the parts) faces: +x, -x, +y, -y, +z or -z")
+    usb_end: str = Field(description="the direction the board's USB socket points, along the breadboard's length: +x, -x, +y, -y, +z or -z")
+
+
 class BodyDesign(BaseModel):
+    breadboard_seat: BreadboardSeat = Field(description="exactly where the breadboard sits in the body, so the finished product can be shown and checked as one thing")
     source: str = Field("body.sc", description="the Solidcraft design you saved in the work folder: a file name only")
     pieces: list[BodyPiece] = Field(min_length=1, max_length=6, description="every piece that is printed, one STL each")
     openings: list[BodyOpening] = Field(description="one for every part a person sees, touches or plugs into")
@@ -449,7 +460,7 @@ def brief(db, job_id):
                            "NOT INSTALLED on this computer: say so with forge_say and stop; do not submit a body")
         b["the_build"] = {
             "breadboard": {"name": breadboard["name"], "length_mm": breadboard["dims"]["l"], "width_mm": breadboard["dims"]["d"],
-                           "thickness_mm": "not in the catalogue; 830-point boards are about 8.5 to 10 mm. Leave room for 10."},
+                           "thickness_mm": ((breadboard.get("mech") or {}).get("bbox") or [None, None, None])[2] or "not in the catalogue: leave room for 10"},
             "board": {"ref": "U1", "name": board["name"], "length_mm": board["dims"]["l"], "width_mm": board["dims"]["d"],
                       "sits": "plugged into the breadboard; its USB socket is at one short end and the cable must reach it"},
             "parts": [{"ref": p["ref"], "name": (cat.get(p["partId"]) or {}).get("name"),
@@ -469,7 +480,9 @@ def brief(db, job_id):
             "every piece fits the printer bed",
             "the largest piece is at least the breadboard's length and width plus clearance, so the build goes in",
             "the body is a shell with room inside: plastic fills at most the share of its outer box given in thresholds",
-            "every entry in needs_an_opening has an opening whose for_ref starts with that reference"]
+            "every entry in needs_an_opening has an opening whose for_ref starts with that reference",
+            "breadboard_seat is the breadboard's own size (length, width, thickness, within 3 mm), lies inside the body, "
+            "and its two directions are at right angles with usb_end along its length"]
         b["the_code_cannot_check"] = ["whether each opening lines up with its part", "wall thickness and printing without supports",
                                       "whether the shape suits the use: the reviewer and the red team judge that from the picture"]
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]

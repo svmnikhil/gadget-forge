@@ -30,6 +30,7 @@ def handed_in(tmp_path, cad):
                        capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, r.stdout + r.stderr
     (p6 / "body.json").write_text(json.dumps({
+        "breadboard_seat": {"min_mm": [2.4, 2.7, 2.0], "max_mm": [167.5, 57.3, 10.5], "top_faces": "+z", "usb_end": "-x"},
         "source": "body.sc", "pieces": [{"name": "base", "file": "base.stl", "purpose": "holds the breadboard"}],
         "openings": [{"for_ref": "U1 USB", "piece": "base", "size_mm": [14, 9], "why": "the cable"}],
         "how_it_goes_together": ["Drop the breadboard in.", "Plug in the cable."], "rationale": "an open tray"}))
@@ -41,7 +42,7 @@ def test_a_body_modelled_in_solidcraft_passes_and_is_rebuilt_from_its_design(tmp
     checks = {c["id"]: c for c in json.loads((tmp_path / "phase-6" / "checks.json").read_text())["checks"]}
     assert ok, out
     assert checks["source"]["ok"] and "the same as the pieces" in checks["source"]["detail"]
-    assert set(checks) == {"closed", "source", "bed", "holds", "hollow", "openings"}
+    assert set(checks) == {"closed", "source", "bed", "holds", "hollow", "seat", "openings"}
     assert "needs a real print" in out
 
 
@@ -85,7 +86,22 @@ def test_only_file_names_from_the_work_folder_are_taken(tmp_path, monkeypatch):
     monkeypatch.setenv("GF_BODY_DIR", str(tmp_path / "work"))
     (tmp_path / "work").mkdir()
     design = session.BodyDesign.model_validate({
+        "breadboard_seat": {"min_mm": [0, 0, 0], "max_mm": [165, 55, 9], "top_faces": "+z", "usb_end": "-x"},
         "source": "../../.env", "pieces": [{"name": "a", "file": "a.stl", "purpose": "x"}], "openings": [],
         "how_it_goes_together": ["one", "two"], "rationale": "r"})
     with pytest.raises(ValueError, match="must be a file name"):
         session._write_body(design, tmp_path / "idea", lambda *a, **k: None, {"createdBy": "demo"}, None)
+
+
+def test_a_seat_of_the_wrong_size_or_outside_the_body_is_refused(tmp_path, cad):
+    d = handed_in(tmp_path, cad)
+    f = d / "phase-6" / "body.json"
+    decl = json.loads(f.read_text())
+    decl["breadboard_seat"]["max_mm"] = [120.0, 57.3, 10.5]
+    f.write_text(json.dumps(decl))
+    ok, out, _ = gates_body.gate_body(d)
+    assert not ok and "the seat's length is 117.6 mm" in out
+    decl["breadboard_seat"] = {"min_mm": [2.4, 2.7, 40.0], "max_mm": [167.5, 57.3, 48.5], "top_faces": "+z", "usb_end": "-x"}
+    f.write_text(json.dumps(decl))
+    ok, out, _ = gates_body.gate_body(d)
+    assert not ok and "reaches outside the body" in out
