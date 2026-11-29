@@ -199,10 +199,16 @@ def screen_picture(job_id: str, name: str):
     return Response(_design_file(job_id, f"phase-5/firmware/screens/{name}"), media_type="image/png")
 
 
+class Recheck(BaseModel):
+    sense_volts: dict[str, list[float]] = {}
+
+
 @app.post("/jobs/{job_id}/recheck")
-def recheck_firmware(job_id: str):
+def recheck_firmware(job_id: str, body: Recheck | None = None):
     """Run the firmware gate's code again on the committed design, with the tools installed now. No model runs and
-    the committed design and its recorded gate result are not changed: the answer is returned and nothing kept."""
+    the committed design and its recorded gate result are not changed: the answer is returned and nothing kept.
+    `sense_volts` ({reading name: [volts at 0, volts at 1]}) tries a sensor's voltages on a design that was wired
+    before the wiring had to state them."""
     import base64
     import tempfile
     from forge.gates_firmware import gate_firmware_bench
@@ -215,6 +221,14 @@ def recheck_firmware(job_id: str):
             p = Path(tmp) / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(data)
+        df = Path(tmp) / "phase-5" / "design.json"
+        if body and body.sense_volts and df.exists():
+            design = json.loads(df.read_text())
+            for m in design.get("pin_modes", []):
+                v = body.sense_volts.get(m.get("reads") or "")
+                if v and len(v) == 2:
+                    m["volts_at_0"], m["volts_at_1"] = v
+            df.write_text(json.dumps(design))
         passed, output, _ = gate_firmware_bench(tmp)
         cf = Path(tmp) / "phase-5" / "firmware" / "checks.json"
         result = json.loads(cf.read_text()) if cf.exists() else {"checks": [], "not_checked": [], "screens": []}
