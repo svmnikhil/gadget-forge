@@ -109,19 +109,22 @@ def test_plan_validator_enforces_v1_rule():
 
 
 def wire_then_code(db, jid, design, lesson=None):
-    """Tesla's wiring gate, then Linus's firmware gate with the sketch the design carries."""
+    """Tesla's wiring gate, Linus's firmware gate with the sketch the design carries, then Archie's body."""
+    from bodyhelp import body_submission
     r = session.submit(db, jid, "electrical_bench", design, lesson)
     if r.get("passed"):
         r = session.submit(db, jid, "firmware_bench", {"firmware": design["firmware"], "rationale": "test"})
+    if r.get("passed"):
+        r = session.submit(db, jid, "body_bench", body_submission())
     return r
 
 
 def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     db = env
     job = session.start(db, PROMPT, "nikhil")
-    assert job["kind"] == "new" and job["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench"]
+    assert job["kind"] == "new" and job["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "body_bench"]
     jid = job["jobId"]
-    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 17   # planned up front
+    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 21   # planned up front
 
     b = session.brief(db, jid)
     assert b["state"] == "design" and b["gate"] == "goal_spec" and "acceptance" in b["submit_schema"]["properties"]
@@ -154,14 +157,28 @@ def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     assert r["accepted"] and not r["passed"] and "loop()" in r["output"] and any(not c["ok"] for c in r["checks"])
     r = session.submit(db, jid, "firmware_bench", {"firmware": BENCH_FW, "rationale": "toggles on a debounced press"},
                        lesson="A sketch needs setup and loop and must use every wired pin.")
-    assert r["passed"] and r["state"] == "done" and r["commit"]                        # no body is built: the job ends here
+    assert r["passed"] and r["next_gate"] == "body_bench"
+    from bodyhelp import body_submission
+    b = session.brief(db, jid)
+    assert b["role"] == "Archie" and b["role_instructions"].startswith("# Archie") and "Solidcraft" in b["task"]
+    assert b["needs_an_opening"]["U1"] and b["work_folder"] and b["the_build"]["breadboard"]["length_mm"]
+    r = session.submit(db, jid, "body_bench", body_submission(solid=True))
+    assert r["accepted"] and not r["passed"] and "not a block" in r["output"]
+    r = session.submit(db, jid, "body_bench", body_submission(openings=()))
+    assert not r["passed"] and "U1 has no opening" in r["output"]
+    r = session.submit(db, jid, "body_bench", body_submission(length=60))
+    assert not r["passed"] and "large enough for the breadboard" in r["output"]
+    r = session.submit(db, jid, "body_bench", body_submission(), lesson="The body is a shell with an opening for the USB cable.")
+    assert r["passed"] and r["state"] == "done" and r["commit"], r["output"]
+    assert "Solidcraft is not installed" in r["output"]                                # tests run without the CAD program
     assert "cover" not in json.dumps(views.summary(db, session._job(db, jid))["notProven"])
 
     j = db.jobs.find_one()
-    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 4
+    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 5
     assert db.ideas.find_one({"slug": j["ideaSlug"]})["mainSha"] == r["commit"]
     assert (gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-5" / "connections.json").exists()
-    assert not (gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-6").exists()
+    p6 = gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-6"
+    assert (p6 / "body.sc").exists() and (p6 / "base.stl").exists() and json.loads((p6 / "body.json").read_text())["printerId"]
     assert not session.submit(db, jid, "mechanical_bench", COVER)["accepted"]
     dead = list(db.actions.find({"jobId": j["_id"], "superseded": True}))
     assert dead and all(d["status"] == "sent" for d in dead)                            # the failed try's rows never turn verified
@@ -187,9 +204,9 @@ def test_change_to_an_existing_idea_ends_in_a_merge_review(env):
     run_to_electrical(db, first["jobId"])
     wire_then_code(db, first["jobId"], bench_submission())
     change = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])
-    assert change["kind"] == "evolve" and change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "merge_review"]
+    assert change["kind"] == "evolve" and change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "body_bench", "merge_review"]
     jid = change["jobId"]
-    assert db.actions.count_documents({"jobId": ledger_id(jid), "status": "pending"}) == 18      # the merge review adds one
+    assert db.actions.count_documents({"jobId": ledger_id(jid), "status": "pending"}) == 22      # the merge review adds one
     run_to_electrical(db, jid)
     r = wire_then_code(db, jid, bench_submission("330"))
     assert r["passed"] and r["state"] == "awaiting_merge"

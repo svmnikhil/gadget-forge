@@ -49,16 +49,22 @@ def report():
     avr8 = (ROOT / "sim" / "node_modules" / "avr8js").exists()
     row("avr8js", "the simulated ATmega328P", avr8, "installed in sim/" if avr8 else "not installed",
         "run start.command again (it installs avr8js when node is present)")
+    from . import solidcraft
+    cad = solidcraft.cli()
+    row("solidcraft", "modelling the printed body", cad,
+        (f"{solidcraft.version() or 'installed'}" + ("" if solidcraft.downloaded() else "; its program (about 106 MB) downloads the first time it runs"))
+        if cad else "not found", "restart Gadget Forge (it installs the solidcraft package), or: pip install solidcraft")
     claude = shutil.which("claude")
     row("claude", "the viewer's conversations (Claude Code on your plan)", claude,
         (_version([claude, "--version"]) or "installed") if claude else "not found",
         "install Claude Code, then run `claude` once in Terminal to sign in")
     ready = all(r["ready"] for r in rows)
     firmware_ready = rows[0]["ready"] and rows[1]["ready"] and rows[2]["ready"]
+    body_ready = bool(cad)
     if ready:
         summary = "everything is installed"
     elif not firmware_ready:
         summary = "firmware behaviour will be recorded as not checked until the missing tools are installed"
     else:
         summary = "firmware checks are ready; the viewer's conversations need Claude Code"
-    return {"ready": ready, "firmware_verifiable": firmware_ready, "summary": summary, "tools": rows}
+    return {"ready": ready, "firmware_verifiable": firmware_ready, "body_modellable": body_ready, "summary": summary, "tools": rows}

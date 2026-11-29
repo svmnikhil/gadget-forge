@@ -40,6 +40,16 @@ gates:
     thresholds: {}
     steps:
       - {kind: write, label: "phase-5/firmware/firmware.ino"}
+  - gateId: body_bench
+    role: Archie
+    check: gate_body
+    dependsOn: [method, catalogue]
+    # The printed body around the verified build. Archie models it in Solidcraft; code rebuilds the saved
+    # design and measures the pieces.
+    thresholds: {clearance_mm: 1.0, max_fill: 0.6, rebuild_tol: 0.01}
+    steps:
+      - {kind: write, label: "phase-6/body.sc"}
+      - {kind: write, label: "phase-6/body.json"}
   - gateId: merge_review
     role: null
     check: human
@@ -47,10 +57,9 @@ gates:
     steps: []
 
 # Not planned for new jobs. electrical_drc (KiCad) returns with the V2 PCB; mechanical_fit is the old
-# enclosure designer, parked until the tray-based designer replaces it. A job builds no body: the
-# mechanical stage waits for real shells.
+# enclosure designer and mechanical_bench the hinged tray cover; both are replaced by body_bench, where
+# Archie models the body in Solidcraft.
 dormant:
-  # mechanical_bench waits for real shells. Its check can still be called directly.
   - gateId: mechanical_bench
     role: Archie
     check: gate_mechanical_bench

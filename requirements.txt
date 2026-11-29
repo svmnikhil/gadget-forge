@@ -11,3 +11,4 @@ mongomock
 trimesh
 matplotlib
 pillow
+solidcraft

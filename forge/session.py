@@ -9,7 +9,9 @@ does everything else. There is no model call anywhere in Gadget Forge.
 State lives in the ledger (jobs and actions), so a session can stop at any point and pick up later.
 """
 import json
+import os
 import re
+import shutil
 import uuid
 from pathlib import Path
 from typing import Optional
@@ -126,6 +128,37 @@ class CoverDesign(BaseModel):
     rationale: str = Field(description="one or two sentences: why these exposures fit the idea")
 
 
+class BodyPiece(BaseModel):
+    name: str = Field(description="short name of this printed piece, e.g. base, lid, face")
+    file: str = Field(description="the STL you exported for this piece into the work folder: a file name only, e.g. base.stl")
+    purpose: str = Field(description="what this piece does, in a few words")
+
+
+class BodyOpening(BaseModel):
+    for_ref: str = Field(description="what the opening is for: the part's reference first, e.g. 'DS1' or 'U1 USB'")
+    piece: str = Field(description="the name of the piece the opening is in")
+    size_mm: list[float] = Field(description="[width, height] of the opening")
+    why: str = Field(description="what a person does through it, in a few words")
+
+
+class BodyDesign(BaseModel):
+    source: str = Field("body.sc", description="the Solidcraft design you saved in the work folder: a file name only")
+    pieces: list[BodyPiece] = Field(min_length=1, max_length=6, description="every piece that is printed, one STL each")
+    openings: list[BodyOpening] = Field(description="one for every part a person sees, touches or plugs into")
+    how_it_goes_together: list[str] = Field(min_length=2, max_length=8, description="ordered steps a person follows to put the build into the body")
+    rationale: str = Field(description="two or three sentences: why this shape suits how the gadget is used")
+
+
+def body_folder():
+    """Where Archie's Solidcraft may read and write during this turn. The runner starts Solidcraft with this one
+    folder allowed, so the path is the same on both sides."""
+    run = os.environ.get("GF_RUN_ID")
+    d = Path(os.environ["GF_BODY_DIR"]) if os.environ.get("GF_BODY_DIR") else \
+        (ROOT / "data" / "runs" / run / "body") if run else (ROOT / "data" / "work" / "body")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def _role_text(gate):
     """The instructions of every crew member who works at this gate: its role, then anyone listed under `with`."""
     files = [ROOT / "roles" / f"{name}.md" for name in [gate["role"], *gate.get("with", [])]]
@@ -133,10 +166,10 @@ def _role_text(gate):
 
 
 SCHEMAS = {"gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_firmware_bench": FirmwareDesign,
-           "gate_mechanical_bench": CoverDesign}
+           "gate_mechanical_bench": CoverDesign, "gate_body": BodyDesign}
 RUN = {"gate_goal_spec": gate_checks.gate_goal_spec, "gate_physics": gate_checks.gate_physics, "gate_electrical_bench": gate_checks.gate_electrical_bench,
        "gate_firmware_bench": gate_checks.gate_firmware_bench,
-       "gate_mechanical_bench": gate_checks.gate_mechanical_bench}
+       "gate_mechanical_bench": gate_checks.gate_mechanical_bench, "gate_body": gate_checks.gate_body}
 
 
 def _write_spec(design, ddir, record, _job, db=None):
@@ -205,8 +238,50 @@ def _write_cover(design, ddir, record, job, db=None):
     record("plan", "cover route", result=f"{meta['route']}: {design.rationale}"[:300])
 
 
+def _user_printer(db, user):
+    """The user's printer; a forge with nobody present prints on the owner's (the demo user's)."""
+    from .tray import printers
+    for who in (user, "demo"):
+        pid = ((db.settings.find_one({"_id": who}) or {}) if db is not None else {}).get("printerId")
+        if pid in printers():
+            return printers()[pid]
+    return printers()["generic-220"]
+
+
+def _write_body(design, ddir, record, job, db=None):
+    """Copy what Archie saved in the work folder into the design: the Solidcraft file, one mesh per piece, a STEP
+    beside any mesh that has one, and a picture drawn from the saved design."""
+    from . import solidcraft
+    work, d = body_folder(), ddir / "phase-6"
+    d.mkdir(parents=True, exist_ok=True)
+    for old_file in list(d.glob("*.stl")) + list(d.glob("*.step")) + list(d.glob("*.sc")) + list(d.glob("*.png")):
+        old_file.unlink()
+
+    def bring(name, kinds):
+        if Path(name).name != name or Path(name).suffix.lower() not in kinds:
+            raise ValueError(f"'{name}' must be a file name ending in {' or '.join(kinds)}, with no folder")
+        src = work / name
+        if not src.is_file():
+            raise ValueError(f"{name} is not in the work folder; save or export it there with Solidcraft first")
+        shutil.copyfile(src, d / name)
+        record("write", f"phase-6/{name}", result=f"{src.stat().st_size} bytes")
+
+    bring(design.source, (".sc",))
+    for piece in design.pieces:
+        bring(piece.file, (".stl",))
+        step = Path(piece.file).with_suffix(".step").name
+        if (work / step).is_file():
+            bring(step, (".step",))
+    data = design.model_dump()
+    data["printerId"] = _user_printer(db, job["createdBy"])["printerId"]
+    (d / "body.json").write_text(json.dumps(data, indent=1))
+    record("write", "phase-6/body.json", result=f"{len(data['pieces'])} piece(s), {len(data['openings'])} opening(s); {data['rationale']}"[:400])
+    if solidcraft.picture(d / design.source, d / "body.png"):
+        record("write", "phase-6/body.png")
+
+
 WRITE = {"gate_goal_spec": _write_spec, "gate_physics": _write_physics, "gate_electrical_bench": _write_bench, "gate_firmware_bench": _write_firmware,
-         "gate_mechanical_bench": _write_cover}
+         "gate_mechanical_bench": _write_cover, "gate_body": _write_body}
 
 
 RUBRIC = {
@@ -214,6 +289,9 @@ RUBRIC = {
                   "Is anything a user would obviously expect missing from the interfaces?"],
     "physics_calcs": ["Are the constants real for the named parts, not convenient?",
                       "Would the numbers change if the gadget ran for an hour?"],
+    "body_bench": ["Looking at the picture: would a person know which way up it goes and where to look?",
+                   "Can every part a person meets be reached or seen through its opening, and can the build be put in and taken out?",
+                   "Is the shape made for this gadget's use, or is it a box around the parts?"],
     "firmware_bench": ["Does the sketch do what every acceptance scenario says, and nothing the idea did not ask for?",
                        "Would it behave on a real board: debounced inputs, a known state at power-up, no input missed while an output is busy?",
                        "What did the simulator not prove, and does the result say so?"],
@@ -351,6 +429,50 @@ def brief(db, job_id):
             f"the ceiling clears the tallest obstacle ({prop['tallest']}) by at least the gate's minimum",
             "the cover fits the user's printer bed and the tray's hinge"]
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
+    elif gate["check"] == "gate_body":
+        from . import solidcraft
+        from .gates_body import needs_opening
+        design = json.loads((ddir / "phase-5" / "design.json").read_text())
+        board, breadboard, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
+        printer = _user_printer(db, job["createdBy"])
+        work = body_folder()
+        kept = ddir / "phase-6" / "body.sc"
+        if kept.exists() and not (work / "body.sc").exists():      # a later attempt starts from the design already handed in
+            shutil.copyfile(kept, work / "body.sc")
+        b["task"] = ("Design the printed body for this verified build and model it in Solidcraft with the solidcraft tools. "
+                     "Start with skill_reference {\"skill\": \"solidcraft-modeling\"}. Work the sizes out as numbers first, "
+                     "build in a few batch calls, and check volume and bounding box with measure as you go. Use screenshot "
+                     "to look at what you made. Save the design as body.sc in the work folder and export one STL per "
+                     "printed piece there (and a STEP beside it if you can), then call forge_submit.")
+        b["work_folder"] = str(work)
+        b["solidcraft"] = ("connected" if solidcraft.cli() else
+                           "NOT INSTALLED on this computer: say so with forge_say and stop; do not submit a body")
+        b["the_build"] = {
+            "breadboard": {"name": breadboard["name"], "length_mm": breadboard["dims"]["l"], "width_mm": breadboard["dims"]["d"],
+                           "thickness_mm": "not in the catalogue; 830-point boards are about 8.5 to 10 mm. Leave room for 10."},
+            "board": {"ref": "U1", "name": board["name"], "length_mm": board["dims"]["l"], "width_mm": board["dims"]["d"],
+                      "sits": "plugged into the breadboard; its USB socket is at one short end and the cable must reach it"},
+            "parts": [{"ref": p["ref"], "name": (cat.get(p["partId"]) or {}).get("name"),
+                       "footprint_mm": (cat.get(p["partId"]) or {}).get("footprint_mm"),
+                       "height_mm": (((cat.get(p["partId"]) or {}).get("mech") or {}).get("bbox") or [None, None, None])[2]
+                                    or "not published: leave room and say what you assumed",
+                       "a_person": ((cat.get(p["partId"]) or {}).get("interface") or {}).get("kind") or "does not meet it",
+                       "note": (cat.get(p["partId"]) or {}).get("note")} for p in design.get("parts", [])],
+            "wires": "jumper wires stand about 15 mm above the breadboard; a part on a cable can sit away from the breadboard"}
+        b["needs_an_opening"] = needs_opening(design, cat)
+        b["printer"] = {"name": printer["name"], "bed_mm": printer["bed_mm"], "nozzle_mm": printer.get("nozzle_mm"),
+                        "fit_clearance_mm": printer.get("fit_clearance_mm")}
+        b["rules_the_code_checks"] = [
+            "body.sc and every piece's STL are in the work folder under the file names you submit",
+            "every piece is a closed solid",
+            "the saved design is rebuilt from its own features and must come to the same volume as the pieces you hand in",
+            "every piece fits the printer bed",
+            "the largest piece is at least the breadboard's length and width plus clearance, so the build goes in",
+            "the body is a shell with room inside: plastic fills at most the share of its outer box given in thresholds",
+            "every entry in needs_an_opening has an opening whose for_ref starts with that reference"]
+        b["the_code_cannot_check"] = ["whether each opening lines up with its part", "wall thickness and printing without supports",
+                                      "whether the shape suits the use: the reviewer and the red team judge that from the picture"]
+        b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
     elif gate["check"] == "gate_firmware_bench":
         design = json.loads((ddir / "phase-5" / "design.json").read_text())
         board, _bb, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
@@ -456,8 +578,8 @@ def submit(db, job_id, gate_id, design, lesson=None):
         passed, output, paths = False, f"could not build the artefacts: {type(e).__name__}: {e}"[:600], []
     ledger.record_gate(db, job["_id"], gate_id, gate["check"], attempt, passed, hashes.input_hash(paths), sysh, output, exec_id)
     result = {"accepted": True, "gate": gate_id, "attempt": attempt, "passed": passed, "output": output}
-    checks_file = ddir / "phase-5" / ("firmware/checks.json" if gate["check"] == "gate_firmware_bench" else "checks.json")
-    if gate["check"] in ("gate_electrical_bench", "gate_firmware_bench") and checks_file.exists():
+    checks_file = ddir / {"gate_firmware_bench": "phase-5/firmware/checks.json", "gate_body": "phase-6/checks.json"}.get(gate["check"], "phase-5/checks.json")
+    if gate["check"] in ("gate_electrical_bench", "gate_firmware_bench", "gate_body") and checks_file.exists():
         result["checks"] = json.loads(checks_file.read_text())["checks"]
     if not passed:
         write_learning(db, job["createdBy"], job["ideaSlug"], gate_id, output)
@@ -586,6 +708,11 @@ def evidence(db, job_id, gate_id):
         out["behaviour"] = txt("phase-3/behaviour.json")
         out["firmware"] = txt("phase-5/firmware/firmware.ino")
         out["checks"] = txt("phase-5/firmware/checks.json")
+        out["renders"] = sorted(str(f) for f in (ddir / "phase-5" / "firmware" / "screens").glob("*.png"))
+    elif gate_id == "body_bench":
+        out["body"] = txt("phase-6/body.json")
+        out["checks"] = txt("phase-6/checks.json")
+        out["renders"] = [str(ddir / "phase-6" / "body.png")] if (ddir / "phase-6" / "body.png").exists() else []
     elif gate_id == "mechanical_bench":
         out["cover"] = txt("phase-6/cover.json")
         out["print_md"] = txt("phase-6/print.md")

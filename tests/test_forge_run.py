@@ -54,8 +54,10 @@ def spec_then_need_a_part(d, state, slug, msgs):
 
 def wire_and_code(d, state, slug, msgs):
     assert session.submit(d, state["jid"], "electrical_bench", bench_submission())["passed"]
-    r = session.submit(d, state["jid"], "firmware_bench", {"firmware": BENCH_FW, "rationale": "toggles on a press"})
-    assert r["state"] == "done"
+    assert session.submit(d, state["jid"], "firmware_bench", {"firmware": BENCH_FW, "rationale": "toggles on a press"})["passed"]
+    from bodyhelp import body_submission
+    r = session.submit(d, state["jid"], "body_bench", body_submission())
+    assert r["state"] == "done", r["output"]
 
 
 def test_a_project_is_forged_end_to_end_with_nobody_present(db):
@@ -67,7 +69,7 @@ def test_a_project_is_forged_end_to_end_with_nobody_present(db):
     assert rec["status"] == "done" and rec["turns"] == 3 and rec["slug"] == state["slug"]
     assert rec["idea"] == "Desk indicator. A light I can switch with a button."            # title and description, nothing else
     assert "example.org" not in state["seen"][0][1][0]
-    assert [g["status"] for g in rec["gates"]] == ["verified"] * 4 and rec["gates"][3]["role"] == "Linus"
+    assert [g["status"] for g in rec["gates"]] == ["verified"] * 5 and rec["gates"][3]["role"] == "Linus" and rec["gates"][4]["role"] == "Archie"
     # the test user was asked once, with the conversation, and its answer reached the crew
     assert len(asked) == 1 and "only while you hold the button" in asked[0] and "no electronics background" in asked[0]
     assert rec["questions"] == [{"asked": "Should it stay on after one press, or only while you hold the button?",

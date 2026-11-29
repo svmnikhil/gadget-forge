@@ -331,6 +331,34 @@ def toolchain_report():
     return toolchain.report()
 
 
+@app.post("/toolchain/solidcraft")
+def solidcraft_selftest():
+    """Prove Solidcraft works on this computer: model a box, save it, rebuild it and measure it. The first call
+    downloads Solidcraft's program."""
+    from forge import solidcraft
+    return {**solidcraft.smoke(), "version": solidcraft.version(), "command": solidcraft.cli()}
+
+
+@app.get("/jobs/{job_id}/body")
+def body_design(job_id: str):
+    """The committed printed body: what Archie declared, the gate's checks and the files to print."""
+    decl = json.loads(_design_file(job_id, "phase-6/body.json"))
+    try:
+        checks = json.loads(_design_file(job_id, "phase-6/checks.json"))
+    except HTTPException:
+        checks = None
+    return {**decl, "checks": checks}
+
+
+@app.get("/jobs/{job_id}/body/{name}")
+def body_file(job_id: str, name: str):
+    if not re.fullmatch(r"[A-Za-z0-9_. -]{1,80}\.(png|stl|step|sc)", name) or ".." in name:
+        raise HTTPException(404)
+    media = {"png": "image/png", "stl": "model/stl", "step": "application/step", "sc": "application/octet-stream"}[name.rsplit(".", 1)[1]]
+    return Response(_design_file(job_id, f"phase-6/{name}"), media_type=media,
+                    headers={} if media == "image/png" else {"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.get("/jobs/{job_id}/model.stl")
 def model_stl(job_id: str):
     return Response(_design_file(job_id, "phase-6/enclosure.stl"), media_type="model/stl")

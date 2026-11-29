@@ -47,7 +47,7 @@ def test_a_catalogue_change_marks_verified_work_stale_and_blocks_its_merge(env, 
     from forge import hashes
     monkeypatch.setattr(hashes, "catalogue_hash", lambda: "the-3w-module-was-corrected")
     st = views.job_state(db, job)
-    want = {"electrical_bench", "firmware_bench"} | ({"mechanical_bench"} if has_mechanical(db, jid) else set())
+    want = {"electrical_bench", "firmware_bench", "body_bench"} | ({"mechanical_bench"} if has_mechanical(db, jid) else set())
     assert {s["gate"] for s in st["stale"]} == want                                       # goal spec and physics do not depend on it
     assert not st["canMerge"] and st["label"].startswith("stale")
     r = session.merge(db, jid)
@@ -110,7 +110,7 @@ def test_the_headless_command_can_never_merge_edit_or_use_a_shell(tmp_path):
     allowed = cmd[cmd.index("--allowedTools") + 1].split(",")
     denied = cmd[cmd.index("--disallowedTools") + 1].split(",")
     assert "mcp__gadgetforge__forge_merge" not in allowed and "mcp__gadgetforge__forge_merge" in denied
-    assert all(a.startswith("mcp__gadgetforge__forge_") for a in allowed)
+    assert all(a.startswith(("mcp__gadgetforge__forge_", "mcp__solidcraft__")) for a in allowed)
     assert {"Bash", "Edit", "Write"} <= set(denied)
     assert cmd[cmd.index("--resume") + 1] == "abc" and "--strict-mcp-config" in cmd
     assert "forge_say" in cmd[cmd.index("--append-system-prompt") + 1]
@@ -182,5 +182,5 @@ def test_a_signed_out_claude_code_is_reported_plainly(env, fake_claude):
 
 def test_toolchain_report_names_every_tool_with_a_fix():
     rep = toolchain.report()
-    assert {t["tool"] for t in rep["tools"]} == {"arduino-cli", "node", "avr8js", "claude"}
+    assert {t["tool"] for t in rep["tools"]} == {"arduino-cli", "node", "avr8js", "solidcraft", "claude"}
     assert all(t["ready"] or t["fix"] for t in rep["tools"])

@@ -5,7 +5,8 @@ starts the `claude` command the user installed and signed in to.
 Rules the runner enforces:
 - The API key is removed from the environment, so the run uses the Claude plan, never API billing.
 - Only Gadget Forge's own tools are allowed, and never forge_merge: merging stays a button the user presses.
-  No shell, no file editing, no web.
+  No shell, no file editing, no web. The one other server is Solidcraft, the CAD program the body is modelled
+  in; it is started with a single folder it may read and write (forge/solidcraft.py).
 - One run per idea at a time. Messages that arrive during a run wait, and go into the next turn together.
 - Each idea keeps one Claude Code session, resumed with --resume, so the conversation carries across turns.
 - Claude reports to the user with forge_say; if it asks a question it ends its turn and the reply resumes it.
@@ -22,7 +23,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import ledger, thread, toolchain
+from . import ledger, solidcraft, thread, toolchain
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = ROOT / "data" / "runs"
@@ -92,6 +93,9 @@ def mcp_config(run_id, user):
     cfg = {"mcpServers": {SERVER: {"command": "bash", "args": [str(ROOT / "plugin" / "gadgetforge" / "server-launch.sh")],
                                    "env": {"GADGETFORGE_HOME": str(ROOT), "GF_SOURCE": "headless", "GF_RUN_ID": run_id,
                                            "GF_USER": user}}}}
+    cad = solidcraft.mcp_server(d / "body")        # Archie's CAD: may read and write this turn's body folder, nothing else
+    if cad:
+        cfg["mcpServers"][solidcraft.SERVER] = cad
     p = d / "mcp.json"
     p.write_text(json.dumps(cfg, indent=1))
     return p
@@ -100,7 +104,7 @@ def mcp_config(run_id, user):
 def command(prompt, config_path, session_id=None, claude=None, unattended=False):
     cmd = [claude or claude_bin() or "claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
            "--mcp-config", str(config_path), "--strict-mcp-config",
-           "--allowedTools", ",".join(tool_names(ALLOWED)),
+           "--allowedTools", ",".join(tool_names(ALLOWED) + solidcraft.tool_names()),
            "--disallowedTools", ",".join(DISALLOWED),
            "--append-system-prompt", skill_text() + (UNATTENDED_RULES if unattended else "")]
     if session_id:
@@ -114,7 +118,7 @@ def reader_command(prompt, config_path, claude=None):
     return [claude or claude_bin() or "claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
             "--mcp-config", str(config_path), "--strict-mcp-config",
             "--allowedTools", ",".join(tool_names(READER_ALLOWED) + READER_WEB),
-            "--disallowedTools", ",".join(READER_DISALLOWED + forge_tools),
+            "--disallowedTools", ",".join(READER_DISALLOWED + forge_tools + solidcraft.tool_names()),
             "--append-system-prompt", READER_RULES]
 
 

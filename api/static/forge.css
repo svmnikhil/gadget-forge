@@ -180,3 +180,4 @@ input.measure.saved{border-color:var(--go,#2e7d60)}
    content, which pushed the tab bar and the message box below the fold */
 @media(min-width:901px){.idea{flex:0 0 auto}}
 .screens{display:flex;flex-wrap:wrap;gap:14px;margin:6px 0 16px}.screens figure{margin:0;width:192px}.screens img{width:192px;height:96px;border-radius:6px;display:block;image-rendering:pixelated}.screens figcaption{font-size:13px;margin-top:6px;line-height:1.35}
+.bodypic{display:block;max-width:100%;width:560px;border-radius:8px;margin:4px 0 12px}
