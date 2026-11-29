@@ -181,3 +181,22 @@ input.measure.saved{border-color:var(--go,#2e7d60)}
 @media(min-width:901px){.idea{flex:0 0 auto}}
 .screens{display:flex;flex-wrap:wrap;gap:14px;margin:6px 0 16px}.screens figure{margin:0;width:192px}.screens img{width:192px;height:96px;border-radius:6px;display:block;image-rendering:pixelated}.screens figcaption{font-size:13px;margin-top:6px;line-height:1.35}
 .bodypic{display:block;max-width:100%;width:560px;border-radius:8px;margin:4px 0 12px}
+
+/* the product page: one model, a dock under it, one drawer that slides over the bottom of the stage */
+.dock{position:absolute;left:14px;right:14px;bottom:14px;z-index:40;display:flex;align-items:flex-end;justify-content:space-between;gap:12px;pointer-events:none}.dock>*{pointer-events:auto}
+.plays{display:flex;flex-direction:column;gap:8px;align-items:flex-start}.plays>div{display:flex;gap:6px;flex-wrap:wrap}
+.plays button{border:1px solid var(--rule);background:var(--surface);border-radius:999px;padding:6px 13px;font:inherit;font-size:13px;color:var(--pencil);cursor:pointer}
+.plays button.on{background:var(--ink);border-color:var(--ink);color:var(--paper)}.plays img{width:192px;height:96px;border-radius:8px;image-rendering:pixelated;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.drawer{position:absolute;left:14px;right:14px;bottom:62px;z-index:39;max-height:52%;overflow:auto;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:16px 44px 16px 18px;box-shadow:0 6px 24px rgba(0,0,0,.12);font-size:14px}
+.drawer[data-kind="code"]{max-height:70%}.drawerx{position:absolute;right:10px;top:8px;border:0;background:transparent;font-size:22px;line-height:1;color:var(--pencil);cursor:pointer}
+.stepper{display:flex;align-items:center;gap:16px}.stepmain{flex:1;min-width:0}.stepk{font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--pencil)}.stepk span{letter-spacing:0;text-transform:none}
+.stept{font-family:var(--display);font-size:20px;line-height:1.25;margin:2px 0}.stept .sw{display:inline-block;width:22px;height:10px;border-radius:5px;margin-right:9px;border:1px solid rgba(0,0,0,.15)}.stepd{color:var(--pencil);font:13px var(--mono)}
+.stepper .measure{margin-top:8px}.stepdots{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px}.stepdots span{display:flex;align-items:center;gap:4px}.stepdots em{font-style:normal;font-size:12px;color:var(--pencil);margin-right:4px}
+.stepdots button{width:9px;height:9px;border-radius:50%;border:1px solid var(--pencil);background:transparent;padding:0;cursor:pointer}.stepdots button.done{background:var(--pencil)}.stepdots button.on{background:var(--ink);border-color:var(--ink);transform:scale(1.35)}
+.proofrow{display:grid;grid-template-columns:92px 1fr;gap:10px;align-items:start;margin:6px 0}.proofrow>div{display:flex;flex-wrap:wrap;gap:6px}
+.pf{border:1px solid var(--rule);background:var(--surface);border-radius:999px;padding:4px 11px 4px 9px;font:inherit;font-size:13px;cursor:pointer}.pf::before{content:"✓";margin-right:6px;color:var(--add)}
+.pf.bad{border-color:#c0392b}.pf.bad::before{content:"✕";color:#c0392b}.pf.warn::before{content:"?";color:#b7791f}.pf.on{box-shadow:0 0 0 1.5px var(--ink);border-color:var(--ink)}
+.pfd{margin:2px 0 10px 102px;color:var(--pencil);font-size:13.5px}.pfd b{color:var(--ink);font-weight:500}.pfd ul{margin:0;padding-left:18px}
+.partlist{width:100%;border-collapse:collapse}.partlist td{padding:7px 8px;border-bottom:1px solid var(--sunk)}.partlist tr{cursor:pointer}.partlist tr:hover td{background:var(--sunk)}.partlist .r{text-align:right}.partlist .tot td{font-weight:600;border-bottom:0;cursor:default}
+.codehead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.drawer pre.code{margin:0;font:12.5px/1.5 var(--mono);background:var(--ink);color:#e6ece9;border-radius:10px;padding:14px 16px;overflow:auto;white-space:pre}
+.selinfo .fact{display:grid;grid-template-columns:74px 1fr;gap:8px;margin:3px 0}.selinfo .fact span{color:var(--pencil)}.selinfo .fact b{font-weight:500}.selinfo .fact i{color:var(--pencil);font-style:normal}

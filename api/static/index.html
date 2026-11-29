@@ -29,18 +29,12 @@
 <section class="idea" id="idea" hidden>
   <div class="stage">
     <div id="view3d" class="pane"></div>
-    <div id="selinfo" class="selinfo" hidden></div><div id="netchips" class="netchips"></div>
-    <div id="viewwire" class="pane doc" hidden></div>
-    <div id="viewchk" class="pane doc" hidden></div>
-    <div id="viewpwr" class="pane doc" hidden></div>
-    <div id="viewbring" class="pane doc" hidden></div>
-    <div id="viewfw" class="pane doc" hidden></div>
-    <div id="viewbody" class="pane doc" hidden></div>
-    <div id="viewbom" class="pane bom" hidden></div>
+    <div id="selinfo" class="selinfo" hidden></div>
     <div class="nosim" id="nosim"><div><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><p>Appears when its gate verifies.</p></div></div>
     <div class="readouts" id="readouts"></div>
-    <div class="steps"><div class="seg" id="tabs">
-      <button aria-pressed="true" onclick="tab('3d')">Assembly</button><button aria-pressed="false" onclick="tab('wire')">Wiring</button><button aria-pressed="false" onclick="tab('chk')">Checks</button><button aria-pressed="false" onclick="tab('pwr')">Power &amp; pins</button><button aria-pressed="false" onclick="tab('bring')">Bring-up</button><button aria-pressed="false" onclick="tab('fw')">Firmware</button><button aria-pressed="false" onclick="tab('body')">Body</button><button aria-pressed="false" onclick="tab('bom')">Parts</button></div></div>
+    <div class="drawer" id="drawer" hidden><button class="drawerx" onclick="drawer(null)" aria-label="Close">&times;</button><div id="drawerbody"></div></div>
+    <div class="dock"><div class="plays" id="plays"></div><div class="seg" id="tabs">
+      <button aria-pressed="false" onclick="drawer('build')">Build</button><button aria-pressed="false" onclick="drawer('proof')">Proof</button><button aria-pressed="false" onclick="drawer('parts')">Parts</button><button aria-pressed="false" onclick="drawer('code')">Code</button></div></div>
   </div>
   <aside class="side">
     <div class="pin" id="pin"></div>
@@ -63,19 +57,17 @@ const GATE={goal_spec:['Spec','Goal spec','Testable requirements, interfaces and
   merge_review:['Merge','Merge review','You approve the change onto main'],electrical_drc:['KiCad','Electrical','KiCad rule check'],mechanical_fit:['3D','3D model','Enclosure fits the parts']};
 const gname=g=>(GATE[g]||[g,g])[1], gshort=g=>(GATE[g]||[g])[0];
 const SRC={viewer:'You',desktop:'Claude · desktop app',headless:'Claude · viewer',system:'Gadget Forge'};
-const KEY={'3d':'asm',wire:'asm',chk:'asm',pwr:'asm',bring:'asm',fw:'asm',body:'body',bom:'bom'};const TABS=[['3d','view3d'],['wire','viewwire'],['chk','viewchk'],['pwr','viewpwr'],['bring','viewbring'],['fw','viewfw'],['body','viewbody'],['bom','viewbom']];
-let slug=null, open=new Set(), lastHtml='', lastPin='', shown={asm:null,bom:null,body:null}, curTab='3d', T=null, sumCache={}, revCache={};
+const DRAWERS=['build','proof','parts','code'];
+let slug=null, open=new Set(), lastHtml='', lastPin='', shown={asm:null,bom:null,body:null}, curDrawer=null, T=null, sumCache={}, revCache={};
 const post=async(u,b,method='POST')=>{const r=await fetch(u,{method,headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null});let d={};try{d=await r.json()}catch(e){}
   if(!r.ok||d.error)toast(d.error||d.detail||d.reason||`request failed (${r.status})`);return {ok:r.ok,...d}};
 window.goHome=()=>{if(SWARM&&!location.hash)location.href='/';else location.hash=''};
 window.toast=m=>{let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t)}t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),6000)};
 window.act=async(id,a)=>{if(a==='cancel'&&!confirm('Discard this change? Main stays as it is.'))return;await post(`/jobs/${id}/${a}`);sumCache={};tick()};
-window.tab=t=>{curTab=t;for(const [k,el] of TABS)$(el).hidden=k!==t;$('netchips').hidden=t!=='3d';$('readouts').hidden=t!=='3d';if(t!=='3d')$('selinfo').hidden=true;
-  [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',TABS[i][0]===t));$('nosim').hidden=!!shown[KEY[t]]};
 window.tog=(k,el)=>{el.open?open.add(k):open.delete(k);if(el.open&&k.endsWith('rev'))loadReviews(el.dataset.job,el.dataset.gate,el)};
 function route(){if(SWARM)$('composer').hidden=true;
   const m=location.hash.match(/^#\/idea\/(.+)$/);slug=m?decodeURIComponent(m[1]):null;$('home').hidden=!!slug;$('idea').hidden=!slug;
-  $('title').textContent='';$('rail').innerHTML='';lastHtml='';lastPin='';$('chat').innerHTML='';$('pin').innerHTML='';shown={asm:null,bom:null,body:null};clearAsm();$('viewbom').innerHTML='';$('viewbody').innerHTML='';$('readouts').innerHTML='';window._facts=null;$('nosim').hidden=false;tick()}
+  $('title').textContent='';$('rail').innerHTML='';lastHtml='';lastPin='';$('chat').innerHTML='';$('pin').innerHTML='';shown={asm:null,bom:null,body:null};clearAsm();$('readouts').innerHTML='';window._facts=null;$('nosim').hidden=false;tick()}
 addEventListener('hashchange',route);
 const mark=s=>s==='verified'?'done':s==='running'?'open':s==='failed'?'fail':'';
 const toDate=ts=>new Date(String(ts).replace(' ','T')+(/Z|[+-]\d\d:?\d\d$/.test(String(ts))?'':'Z'));
@@ -151,7 +143,7 @@ async function render(s){
   const has=gate=>[...J].reverse().find(t=>t.actions.some(a=>a.gateId===gate&&a.kind==='commit'&&a.status==='verified'));
   const e=has('electrical_bench');if(e){window._roJob=e;if(shown.asm!==e.job._id){shown.asm=e.job._id;shown.bom=e.job._id;loadBench(e.job._id);loadBom(e.job._id)}}
   const bd=has('body_bench');if(bd&&shown.body!==bd.job._id){shown.body=bd.job._id;loadBody(bd.job._id)}
-  $('nosim').hidden=!!shown[KEY[curTab]];renderReadouts();
+  $('nosim').hidden=!!shown.asm;renderReadouts();
 }
 function runPill(R){const p=$('runpill');if(!p||!R)return;p.className='pill '+(R.signedOut?'dead':R.enabled&&R.claude?'alive':'');
   p.querySelector('span').textContent=R.signedOut?'Claude Code signed out':R.enabled&&R.claude?((R.active||[]).length?'Claude is working':'conversations on'):'conversations off';
@@ -165,7 +157,7 @@ window.renderReadouts=()=>{const f=window._facts;if(!f)return;const F=f.F,e=wind
   const feed=Object.entries(F.psu_mA||{})[0],led=Object.entries(F.led_mA||{}).sort((a,b)=>b[1]-a[1])[0];
   if(feed)rows.push([Math.round(feed[1]),'mA',`drawn from ${feed[0]} (its own supply)`]);else if(led&&led[1]>40)rows.push([Math.round(led[1]),'mA',`through ${led[0]}, from its own supply`]);
   if(F.lumens_est!=null)rows.push([Math.round(F.lumens_est),'lm','estimated light output']);
-  rows.push([f.wires,'','jumper wires']);if(F.cost_parts!=null)rows.push(['$'+F.cost_parts.toFixed(2),'','parts, board not counted']);
+  if(f.size)rows.push([f.size.map(v=>Math.round(v)).join(' × '),'mm','the finished product, outside']);rows.push([f.wires,'','jumper wires']);if(F.cost_parts!=null)rows.push(['$'+F.cost_parts.toFixed(2),'','parts, board not counted']);
   const stale=e&&e.state&&(e.state.stale||[]).length;
   $('readouts').innerHTML=rows.map(([v,u,l])=>`<div class="ro"><span class="v">${v}<small>${u}</small></span><span class="l"><i></i>${esc(l)}</span></div>`).join('')+
     (e?`<div class="rorun ${stale?'warn':''}">from the ${e.job.kind==='evolve'?'change':'design'} of ${when(e.job.createdAt)}${stale?' · stale':''}</div>`:'')};
@@ -174,49 +166,57 @@ window.sendMsg=async ev=>{ev&&ev.preventDefault&&ev.preventDefault();const t=$('
 window.stopRun=async()=>{await post(`/runs/${encodeURIComponent(slug)}/stop`);tick()};
 window.askNew=async ev=>{ev&&ev.preventDefault&&ev.preventDefault();const t=$('asktext').value.trim();if(!t)return false;$('asktext').value='';
   const r=await post('/messages',{user:USER,slug:null,text:t});if(r.ok)toast(r.runnerEnabled?'Sent to Claude Code. The idea appears below once it starts.':'Saved. Turn conversations on in Bench settings to start it.');home();return false};
-let asm=null;
-function clearAsm(){if(asm){asm.dispose();asm=null}for(const k of ['view3d','viewwire','viewchk','viewpwr','viewbring','viewfw','netchips'])$(k).innerHTML='';$('selinfo').hidden=true}
-window.pickNet=n=>asm&&asm.select(n?{kind:'net',net:n}:null);
-function mdTable(md){let h='',open=false;for(const line of md.split('\n')){
-    if(line.startsWith('|')){const c=line.split('|').slice(1,-1).map(x=>x.trim());if(c.every(x=>/^-+$/.test(x)))continue;
-      if(!open){h+='<table><tr>'+c.map(x=>`<th>${esc(x)}</th>`).join('')+'</tr>';open=true}
-      else h+='<tr>'+c.map(x=>/^#[0-9a-f]{6}$/i.test(x)?`<td><i class="sw" style="background:${x}"></i></td>`:`<td>${esc(x)}</td>`).join('')+'</tr>'}
-    else{if(open){h+='</table>';open=false}if(line.startsWith('## '))h+=`<h3>${esc(line.slice(3))}</h3>`}}
-  return h+(open?'</table>':'')}
-async function loadBody(id){try{const b=await (await fetch(`/jobs/${id}/body?t=${Date.now()}`)).json(),C=b.checks||{checks:[],not_checked:[]};
-  $('viewbody').innerHTML=`<div class="sheet"><div class="sheethead"><h2>Body</h2><span class="dim">${b.pieces.length} printed piece${b.pieces.length>1?'s':''} · modelled in Solidcraft</span></div>
-    <img class="bodypic" src="/jobs/${id}/body/body.png?t=${Date.now()}" alt="" onerror="this.remove()">
-    <p>${esc(b.rationale)}</p>
-    <h3>Print</h3><table>${b.pieces.map(p=>`<tr><td><b>${esc(p.name)}</b><br><span class="dim">${esc(p.purpose)}</span></td><td><a href="/jobs/${id}/body/${encodeURIComponent(p.file)}">STL</a></td></tr>`).join('')}<tr><td><b>The design</b><br><span class="dim">opens in Solidcraft, with every size as a parameter</span></td><td><a href="/jobs/${id}/body/${encodeURIComponent(b.source)}">${esc(b.source)}</a></td></tr></table>
-    <h3>Openings</h3><table>${b.openings.map(o=>`<tr><td><b>${esc(o.for_ref)}</b></td><td>${esc(o.why)}</td><td class="dim">${o.size_mm.map(x=>+x).join(' × ')} mm, in the ${esc(o.piece)}</td></tr>`).join('')}</table>
-    <h3>Putting it together</h3><ol>${b.how_it_goes_together.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>
-    <h3>Checks</h3><table>${C.checks.map(c=>`<tr><td><span class="tag ${c.ok?'verified':'failed'}">${c.ok?'pass':'fail'}</span></td><td><b>${esc(c.title)}</b><br><span class="dim">${esc(c.detail)}</span></td></tr>`).join('')}</table>
-    ${C.not_checked&&C.not_checked.length?`<h3>Not checked yet</h3><ul>${C.not_checked.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}</div>`}catch(e){shown.body=null}}
-async function loadBench(id){try{const d=await (await fetch(`/jobs/${id}/bench?t=${Date.now()}`)).json();clearAsm();
-  asm=mountAssembly($('view3d'),d,(sel,nets)=>{const b=$('selinfo');b.hidden=!sel||curTab!=='3d';b.innerHTML=sel?describe(sel,nets,d)+'<button class="btn sm ghost" onclick="pickNet(null)">Clear</button>':'';
-    [...$('netchips').children].forEach(c=>c.classList.toggle('on',nets.some(n=>n.name===c.dataset.net)&&!!sel))});
-  $('netchips').innerHTML=d.connections.nets.map(n=>`<button data-net="${esc(n.name)}" onclick="pickNet('${esc(n.name)}')" title="${esc(n.purpose)}"><i style="background:${esc(n.colour)}"></i>${esc(n.name)}</button>`).join('');
-  $('viewwire').innerHTML=`<div class="sheet"><div class="sheethead"><h2>Wiring</h2><button class="btn sm ghost" onclick="print()">Print</button></div>${mdTable(d.wiring_md)}</div>`;
-  const C=d.checks||{checks:[],not_checked:[]};
-  $('viewchk').innerHTML=`<div class="sheet"><h2>Pre-power checks</h2><table>${C.checks.map(c=>`<tr><td><span class="tag ${c.ok?'verified':'failed'}">${c.ok?'pass':'fail'}</span></td><td><b>${esc(c.title)}</b><br><span class="dim">${esc(c.detail)}</span></td></tr>`).join('')}</table>`+
-    (C.not_checked&&C.not_checked.length?`<h3>Not checked yet</h3><ul>${C.not_checked.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'')+
-    ((d.connections.bringup||[]).length?`<h3>Bring-up on the bench</h3><table><tr><th>Step</th><th>Measure</th><th>Expect</th></tr>${d.connections.bringup.map(b=>`<tr><td>${esc(b.step)}</td><td>${esc(b.measure)}</td><td>${esc(b.expect)}</td></tr>`).join('')}</table>`:'')+
-    (d.design.rationale?`<h3>Why this design</h3><p>${esc(d.design.rationale)}</p>`:'')+`</div>`;
-  const fwc=(C.checks||[]).find(c=>c.id==='fw_compile'),fwb=(C.checks||[]).find(c=>c.id==='fw_behaviour');
-  $('viewfw').innerHTML=`<div class="sheet"><div class="sheethead"><h2>Firmware</h2><span class="dim">${fwb&&fwb.ok?'compiled · every scenario simulated':fwc&&fwc.ok?'compiled · not simulated':'Arduino sketch · not compiled yet'}</span></div>${(C.screens||[]).length?`<div class="screens">${C.screens.map(x=>`<figure><img src="/jobs/${id}/screens/${esc(x.file)}" alt=""><figcaption><b>${esc(x.scenario)}</b><br><span class="dim">should show: ${esc(x.expect||'')}</span></figcaption></figure>`).join('')}</div>`:''}<pre class="code">${esc(d.firmware)}</pre></div>`;
-  const F0=C.facts||{},lim={pin:20,rail:400};
-  $('viewpwr').innerHTML=`<div class="sheet"><h2>Power &amp; pins</h2>
-    <h3>Board pins in use</h3><table><tr><th>Pin</th><th>Mode</th><th>Purpose</th><th class="r">Worst current</th><th class="r">Limit</th></tr>${(d.design.pin_modes||[]).map(p=>{const v=(F0.pin_mA||{})[p.pin];return `<tr><td class="mono">${esc(p.pin)}</td><td class="mono dim">${esc(p.mode)}</td><td>${esc(p.purpose)}</td><td class="r mono">${v!=null?v.toFixed(1)+' mA':'—'}</td><td class="r mono dim">${lim.pin} mA</td></tr>`}).join('')}</table>
-    <h3>Supplies</h3><table><tr><th>Rail</th><th class="r">Worst draw</th><th class="r">Budget</th></tr><tr><td>Board 5 V rail</td><td class="r mono">${F0.rail5_mA!=null?F0.rail5_mA+' mA':'—'}</td><td class="r mono dim">${lim.rail} mA</td></tr>${Object.entries(F0.psu_mA||{}).map(([r,v])=>`<tr><td>${esc(r)} (own feed)</td><td class="r mono">${v.toFixed(0)} mA</td><td class="r mono dim">see part</td></tr>`).join('')}</table>
-    ${F0.lumens_est!=null?`<h3>Light</h3><p>Estimated output <b>~${F0.lumens_est} lm</b> at the solved operating point.</p>`:''}
-    <p class="dim">Worst case across every solved state (button pressed or not, knob ends, light and dark).</p></div>`;
-  const M=d.measured||{};window._bringSave=async(i,el)=>{await fetch(`/jobs/${id}/bringup`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({idx:i,value:el.value})});el.classList.add('saved');setTimeout(()=>el.classList.remove('saved'),900)};
-  $('viewbring').innerHTML=`<div class="sheet"><div class="sheethead"><h2>Bring-up</h2><span class="dim">write what the meter reads; it is stored with the job for bench verification</span></div>
-    <table><tr><th>Step</th><th>Measure</th><th>Expect</th><th>Measured</th></tr>${(d.connections.bringup||[]).map((b,i)=>`<tr><td>${esc(b.step)}</td><td>${esc(b.measure)}</td><td>${esc(b.expect)}</td><td><input class="measure" value="${esc((M[i]||{}).value||'')}" placeholder="…" onchange="_bringSave(${i},this)"></td></tr>`).join('')}</table></div>`;
-  window._facts={F:C.facts||{},wires:d.connections.wires.length};renderReadouts();
-  tab(curTab)}catch(e){console.log('bench load failed',e)}}
-async function loadBom(id){try{const b=await (await fetch(`/jobs/${id}/bom`)).json();
-  $('viewbom').innerHTML=`<table><tr><th>Part</th><th>Vendor</th><th>Qty</th><th class="r">Cost</th></tr>`+b.lines.map(l=>`<tr><td>${l.ref?`<span class="mono dim">${esc(l.ref)}</span> `:''}${esc(l.name)}${l.reusable?' <span class="tag pending">reusable</span>':''}</td><td>${esc(l.vendor)}</td><td>${l.qty}</td><td class="r mono">$${l.cost.toFixed(2)}</td></tr>`).join('')+`<tr class="tot"><td colspan="3">Total, off-the-shelf parts only</td><td class="r mono">$${b.total.toFixed(2)}</td></tr></table>`}catch(e){}}
+let asm=null, D=null, B=null, BOM=null, step=0, play=null, proofOpen=null;
+function clearAsm(){if(asm){asm.dispose();asm=null}D=B=BOM=null;step=0;play=null;proofOpen=null;$('view3d').innerHTML='';$('plays').innerHTML='';$('selinfo').hidden=true;drawer(null)}
+const SHORT={module_pins:'Module pins',sourced:'Sourced parts',parts:'Catalogue parts',nets:'Connections',pin_modes:'Pin jobs',shorts:'No shorts',wiring:'Jumpers match',current:'Current',leds:'LEDs',inputs:'No floating inputs',sense_pins:'Sensor pins',firmware:'Pins in code',fw_compile:'Compiles',fw_behaviour:'Scenarios',closed:'Closed solid',source:'From the design',bed:'Fits printer',holds:'Holds breadboard',hollow:'Shell',seat:'Breadboard seat',openings:'Openings'};
+const swatch=c=>`<i class="sw" style="background:${esc(c)}"></i>`;
+// every step of building it, in order: place each part, run each wire, put it in the body, then measure
+function buildSteps(){if(!D)return [];const c=D.connections,S=[];
+  for(const p of c.parts)S.push({k:'Place',t:`${p.ref} · ${p.name}`,d:Object.entries(p.pins).map(([n,h])=>`${n} → ${h.join(', ')}`).join('   '),sel:{kind:'part',ref:p.ref}});
+  c.wires.forEach((w,i)=>S.push({k:'Wire',t:`${swatch(w.colour)}${esc(w.from)} → ${esc(w.to)}`,raw:true,d:w.net,sel:{kind:'wire',net:w.net,id:w.id}}));
+  if(B)B.how_it_goes_together.forEach(x=>S.push({k:'Body',t:x,sel:{kind:'body'}}));
+  (c.bringup||[]).forEach((x,i)=>S.push({k:'Test',t:x.step,d:`${x.measure} → ${x.expect}`,measure:i}));
+  return S}
+window.goStep=i=>{const S=buildSteps();if(!S.length)return;step=Math.max(0,Math.min(S.length-1,i));if(asm&&S[step].sel)asm.select(S[step].sel);paintDrawer()};
+function drawBuild(){const S=buildSteps();if(!S.length)return '';const x=S[step],M=(D.measured||{}),kinds=[...new Set(S.map(q=>q.k))];
+  return `<div class="stepper"><button class="btn sm ghost" onclick="goStep(${step-1})" ${step?'':'disabled'}>Back</button>
+    <div class="stepmain"><div class="stepk">${x.k} <span>${S.slice(0,step+1).filter(q=>q.k===x.k).length} of ${S.filter(q=>q.k===x.k).length}</span></div>
+      <div class="stept">${x.raw?x.t:esc(x.t)}</div>${x.d?`<div class="stepd">${esc(x.d)}</div>`:''}
+      ${x.measure!=null?`<input class="measure" value="${esc((M[x.measure]||{}).value||'')}" placeholder="what the meter reads" onchange="_bringSave(${x.measure},this)">`:''}</div>
+    <button class="btn sm" onclick="goStep(${step+1})" ${step<S.length-1?'':'disabled'}>Next</button></div>
+    <div class="stepdots">${kinds.map(k=>`<span><em>${k}</em>${S.map((q,i)=>q.k===k?`<button class="${i===step?'on':i<step?'done':''}" onclick="goStep(${i})" aria-label="${k} step"></button>`:'').join('')}</span>`).join('')}</div>`}
+window.proof=k=>{proofOpen=proofOpen===k?null:k;paintDrawer()};
+function drawProof(){if(!D)return '';const C=D.checks||{checks:[],not_checked:[]},fw=C.checks.filter(c=>c.id.startsWith('fw_')||c.id==='firmware'),wi=C.checks.filter(c=>!fw.includes(c)),bo=B&&B.checks?B.checks.checks:[];
+  const not=[...(C.not_checked||[]),...(B&&B.checks?B.checks.not_checked||[]:[])];
+  const group=(name,list,key)=>list.length?`<div class="proofrow"><b>${name}</b><div>${list.map((c,i)=>`<button class="pf ${c.ok?'ok':'bad'} ${proofOpen===key+i?'on':''}" onclick="proof('${key+i}')">${esc(SHORT[c.id]||c.title.split(' ').slice(0,3).join(' '))}</button>`).join('')}</div></div>${list.map((c,i)=>proofOpen===key+i?`<div class="pfd"><b>${esc(c.title)}</b><br>${esc(c.detail)}</div>`:'').join('')}`:'';
+  return group('Wiring',wi,'w')+group('Firmware',fw,'f')+group('Body',bo,'b')+
+    (not.length?`<div class="proofrow"><b>Not proven</b><div><button class="pf warn ${proofOpen==='not'?'on':''}" onclick="proof('not')">${not.length} thing${not.length>1?'s':''}</button></div></div>${proofOpen==='not'?`<div class="pfd"><ul>${not.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}`:'')}
+window.pickPart=ref=>asm&&asm.select(ref==='U1'?{kind:'board'}:ref==='BODY'?{kind:'body'}:{kind:'part',ref});
+function drawParts(){if(!BOM)return '';const id=shown.asm;
+  return `<table class="partlist">${BOM.lines.map(l=>`<tr onclick="pickPart('${esc(l.ref)}')"><td class="mono dim">${esc(l.ref)}</td><td>${esc(l.name)}${l.reusable?' <span class="tag pending">yours already</span>':''}</td><td class="dim">${esc(l.vendor)}</td><td class="r mono">$${l.cost.toFixed(2)}</td></tr>`).join('')}
+    ${B?B.pieces.map(p=>`<tr onclick="pickPart('BODY')"><td class="mono dim">print</td><td>${esc(p.name)}</td><td class="dim"><a href="/jobs/${shown.body}/body/${encodeURIComponent(p.file)}" onclick="event.stopPropagation()">STL</a></td><td></td></tr>`).join(''):''}
+    <tr class="tot"><td></td><td colspan="2">To buy</td><td class="r mono">$${BOM.total.toFixed(2)}</td></tr></table>`}
+function drawCode(){if(!D)return '';const C=D.checks||{checks:[]},fwc=C.checks.find(c=>c.id==='fw_compile'),fwb=C.checks.find(c=>c.id==='fw_behaviour');
+  return `<div class="codehead"><span class="tag ${fwb&&fwb.ok?'verified':'pending'}">${fwb&&fwb.ok?'compiled · simulated':fwc&&fwc.ok?'compiled · not simulated':'not compiled'}</span><button class="btn sm ghost" onclick="copyCode()">Copy</button></div><pre class="code">${esc(D.firmware)}</pre>`}
+window.copyCode=()=>navigator.clipboard.writeText(D.firmware).then(()=>toast('Copied'));
+function paintDrawer(){if(!curDrawer)return;$('drawerbody').innerHTML={build:drawBuild,proof:drawProof,parts:drawParts,code:drawCode}[curDrawer]()||'<p class="dim">Nothing here yet.</p>'}
+window.drawer=name=>{curDrawer=curDrawer===name?null:name;$('drawer').hidden=!curDrawer;$('drawer').dataset.kind=curDrawer||'';
+  [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',DRAWERS[i]===curDrawer));
+  if(curDrawer==='build')goStep(step);else{paintDrawer();if(asm&&!curDrawer)asm.select(null)}};
+// what it does: each scenario the firmware was simulated in puts its screen on the display
+window.playScene=i=>{const sc=((D.checks||{}).screens||[])[i];play=play===i?null:i;const url=play==null?null:`/jobs/${shown.asm}/screens/${sc.file}`;if(asm)asm.showScreen(url);paintPlays()};
+function paintPlays(){const sc=(D&&(D.checks||{}).screens)||[];
+  $('plays').innerHTML=sc.length?(play!=null?`<img src="/jobs/${shown.asm}/screens/${esc(sc[play].file)}" alt="${esc(sc[play].expect||'')}">`:'')+`<div>${sc.map((x,i)=>`<button class="${play===i?'on':''}" onclick="playScene(${i})" title="should show: ${esc(x.expect||'')}">${esc(x.scenario)}</button>`).join('')}</div>`:''}
+async function attachBody(){if(!asm||!B||!B.breadboard_seat||B._on)return;B._on=true;
+  try{const r=await asm.setBody(B.pieces.map(p=>`/jobs/${shown.body}/body/${encodeURIComponent(p.file)}`),B.breadboard_seat);if(r){B.size_mm=r.size_mm;if(window._facts){window._facts.size=r.size_mm;renderReadouts()}}}catch(e){console.log('body load failed',e)}}
+async function loadBody(id){try{B=await (await fetch(`/jobs/${id}/body?t=${Date.now()}`)).json();B.files=`/jobs/${id}/body`;if(D)D.body=B;attachBody();paintDrawer()}catch(e){shown.body=null}}
+async function loadBench(id){try{const d=await (await fetch(`/jobs/${id}/bench?t=${Date.now()}`)).json();clearAsm();D=d;if(B){D.body=B;B._on=false}
+  asm=mountAssembly($('view3d'),d,(sel,nets)=>{const b=$('selinfo');b.hidden=!sel;b.innerHTML=sel?describe(sel,nets,D)+'<button class="btn sm ghost" onclick="asm_clear()">Close</button>':''});
+  window.asm_clear=()=>asm&&asm.select(null);
+  window._bringSave=async(i,el)=>{await fetch(`/jobs/${id}/bringup`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({idx:i,value:el.value})});(D.measured=D.measured||{})[i]={value:el.value};el.classList.add('saved');setTimeout(()=>el.classList.remove('saved'),900)};
+  window._facts={F:(d.checks||{}).facts||{},wires:d.connections.wires.length};renderReadouts();paintPlays();attachBody();
+  }catch(e){console.log('bench load failed',e)}}
+async function loadBom(id){try{BOM=await (await fetch(`/jobs/${id}/bom`)).json();paintDrawer()}catch(e){}}
 const go=(s,u)=>u?`location.href='/?user=${u}#/idea/${encodeURIComponent(s)}'`:`location.hash='#/idea/${encodeURIComponent(s)}'`;
 async function home(){if(SWARM){location.replace('/');return}
   try{const [L,P,R]=await Promise.all([Promise.all([fetch('/ideas?user='+USER).then(r=>r.json()),fetch('/ideas?user='+SWARM_USER).then(r=>r.json()).then(a=>a.map(i=>({...i,own:SWARM_USER}))).catch(()=>[])]).then(([a,b])=>a.concat(b).sort((x,y)=>String(y.updated).localeCompare(String(x.updated)))),fetch('/messages/pending?user='+USER).then(r=>r.json()),fetch('/runner?user='+USER).then(r=>r.json())]);

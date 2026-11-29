@@ -1,7 +1,9 @@
-// 3D bench assembly: breadboard, dev board, parts and jumper wires, built from connections.json.
+// The finished product in 3D: the printed body, breadboard, dev board, parts and jumper wires, each drawn at its real
+// size and place in millimetres (connections.json, as /jobs/<id>/bench returns it, and the body's own files).
 // Click a part, a wire or a board pin (or a net chip) to see what it connects to.
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {STLLoader} from 'three/addons/loaders/STLLoader.js';
 
 const P = 2.54, ROWY = {'T+': 0, 'T-': 1, a: 3.5, b: 4.5, c: 5.5, d: 6.5, e: 7.5, f: 10.5, g: 11.5, h: 12.5, i: 13.5, j: 14.5, 'B-': 17, 'B+': 18};
 const BB_H = 8.5, MARGIN = 4;
@@ -23,7 +25,16 @@ function labelTexture(lines, w, h, opts = {}) {
   const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-function partMesh(p) {
+// The lit area of a display, worked out from the diagonal and pixel count in its name. null when the name gives neither.
+export function screenSize(name) {
+  const d = /(\d+(?:\.\d+)?)\s*(?:"|''|in\b|inch)/i.exec(name || ''), px = /(\d{2,4})\s*[x×]\s*(\d{2,4})/i.exec(name || '');
+  if (!d || !px) return null;
+  const w = +px[1], h = +px[2], k = +d[1] * 25.4 / Math.hypot(w, h);
+  return [Math.round(w * k * 10) / 10, Math.round(h * k * 10) / 10];
+}
+const DRAWN = ['led5', 'axial', 'button', 'pot', 'ldr', 'buzzer'];
+
+function partMesh(p, ctx) {
   const s = p.shape3d || {type: 'box'}, g = new THREE.Group(), col = s.colour || '#888';
   const pts = Object.values(p.pins).flat().map(holeXY), cx = pts.reduce((a, q) => a + q[0], 0) / pts.length, cz = pts.reduce((a, q) => a + q[1], 0) / pts.length;
   const leg = mat('#b9bdc1', {metalness: .7, roughness: .3});
@@ -51,6 +62,29 @@ function partMesh(p) {
   } else if (s.type === 'buzzer') {
     const b = cyl(6, 9.5, mat(col)); b.position.y = 8; g.add(b);
     const hole = cyl(1, .2, mat('#555')); hole.position.y = 12.8; g.add(hole);
+  } else if (p.size_mm && !DRAWN.includes(s.type)) {
+    // a module, at the size its record gives: the longer side along its row of pins
+    const L = Math.max(p.size_mm[0], p.size_mm[1]), Wd = Math.min(p.size_mm[0], p.size_mm[1]), h = p.size_mm[2];
+    const plugW = Math.max(span + P, 5);
+    if (p.on_cable) {
+      // its plug is in the holes; the part itself lies on the desk beside the breadboard, at the end of its cable
+      const plug = box(plugW, 6, P, mat('#222')); plug.position.y = 3; g.add(plug);
+      const th = h || 1.6, off = (ctx.D - cz) + ctx.mz + 16 + Wd / 2;
+      const pcb = box(L, th, Wd, mat(col)); pcb.position.set(0, -BB_H + th / 2, off); g.add(pcb);
+      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 6, 0), new THREE.Vector3(0, 13, off * .3),
+        new THREE.Vector3(0, 3, off * .65), new THREE.Vector3(0, -BB_H + th, off - Wd / 2 + 2)]);
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 30, .9, 8), mat('#3a3a3a')));
+    } else {
+      // pins along one edge, the board lying flat over the breadboard towards its nearer long edge
+      const dir = cz < ctx.D / 2 ? -1 : 1, zc = dir * (Wd / 2 - P / 2), top = 2.5 + 1.6;
+      const hdr = box(plugW, 2.5, P, mat('#1b1b1b')); hdr.position.y = 1.25; g.add(hdr);
+      const pcb = box(L, 1.6, Wd, mat(col)); pcb.position.set(0, 2.5 + .8, zc); g.add(pcb);
+      const scr = p.meets_a_person === 'display' ? screenSize(p.name) : null;
+      if (scr && scr[0] <= L && scr[1] <= Wd) {
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(scr[0], .8, scr[1]), new THREE.MeshBasicMaterial({color: '#0c0c0c'}));
+        glass.position.set(0, top + .4, zc); g.add(glass); g.screen = glass; p.screen_mm = scr;
+      }
+    }
   } else { const b = box(Math.max(span, 4), 5, 5, mat(col)); b.position.y = 5; g.add(b); }
   g.position.set(cx, BB_H, cz);
   g.traverse(o => { o.userData = {kind: 'part', ref: p.ref}; });
@@ -132,6 +166,8 @@ function addLayerStack(el, items) {
 }
 
 const ICONS = {
+  eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  cube: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg>',
   wire: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17c4-9 7 4 10-5 1.6-4.4 4-4 6-3"/><circle cx="4" cy="17" r="1.6" fill="currentColor"/><circle cx="20" cy="9" r="1.6" fill="currentColor"/></svg>',
   tag: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12l-8 8-9-9V4h7l10 8z"/><circle cx="7.5" cy="7.5" r="1.4" fill="currentColor"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>',
@@ -166,9 +202,11 @@ export function mountAssembly(el, data, onSelect) {
   const sun = new THREE.DirectionalLight(0xffffff, 1.3); sun.position.set(80, 220, 160); scene.add(sun);
   const root = new THREE.Group(); root.position.set(-W / 2, 0, -D / 2); scene.add(root);
 
-  // breadboard body, holes and rail stripes
-  const body = box(W + 2 * MARGIN, BB_H, D + 2 * MARGIN, mat('#f1efe8')); body.position.set(W / 2, BB_H / 2, D / 2); root.add(body);
-  const gap = box(W + 2 * MARGIN, .6, 2.2, mat('#d9d6cc')); gap.position.set(W / 2, BB_H - .25, 9 * P); root.add(gap);
+  // breadboard at its real size, holes and rail stripes
+  const real = conn.breadboard.size_mm || [], MX = real[0] ? (real[0] - W) / 2 : MARGIN, MZ = real[1] ? (real[1] - D) / 2 : MARGIN;
+  const ctx = {D, mz: MZ};
+  const body = box(W + 2 * MX, BB_H, D + 2 * MZ, mat('#f1efe8')); body.position.set(W / 2, BB_H / 2, D / 2); body.userData = {kind: 'breadboard'}; root.add(body);
+  const gap = box(W + 2 * MX, .6, 2.2, mat('#d9d6cc')); gap.position.set(W / 2, BB_H - .25, 9 * P); root.add(gap);
   for (const [r, c] of [['T+', '#d22f27'], ['T-', '#2f6fd0'], ['B-', '#2f6fd0'], ['B+', '#d22f27']]) {
     const s = box(W, .1, .35, mat(c)); s.position.set(W / 2, BB_H + .03, (ROWY[r] + (r[1] === '+' ? -.55 : .55)) * P); root.add(s);
   }
@@ -195,7 +233,7 @@ export function mountAssembly(el, data, onSelect) {
   }
 
   // parts and wires
-  const partGroups = conn.parts.map(p => { const g = partMesh(p); root.add(g); return g; });
+  const partGroups = conn.parts.map(p => { const g = partMesh(p, ctx); root.add(g); return g; });
   const wireMeshes = conn.wires.map(w => {
     const [ax, az] = holeXY(w.from), [bx2, bz2] = holeXY(w.to), d = Math.hypot(bx2 - ax, bz2 - az), lift = 6 + Math.min(d * .28, 8);
     const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(ax, BB_H - 1, az), new THREE.Vector3(ax, BB_H + lift * .6, az),
@@ -232,10 +270,43 @@ export function mountAssembly(el, data, onSelect) {
   // orientation cube + vertical layer stack, CAD style
   const hud = document.createElement('div'); hud.className = 'vizhud'; el.appendChild(hud);
   const cubeTick = addViewCube(hud, cam, ctl, home);
-  addLayerStack(hud, [
+  const layersEl = addLayerStack(hud, [
     {label: 'Wires', icon: ICONS.wire, set: on => { for (const w of wireMeshes) w.visible = on; }},
     {label: 'Pins', icon: ICONS.tag, set: on => { pinsLayer = on; }},
   ]);
+  const layerChip = (label, icon, set, on = true) => { const b = document.createElement('button'); b.className = 'layer' + (on ? ' on' : ''); b.innerHTML = icon + `<span>${label}</span>`;
+    b.onclick = () => { const v = !b.classList.contains('on'); b.classList.toggle('on', v); set(v); }; layersEl.insertBefore(b, layersEl.firstChild); return b; };
+
+  // the printed body, brought into the breadboard's frame from where Archie says the breadboard sits in it. With a
+  // body the whole product is turned to stand the way the body was modelled (its +z up).
+  const AX = {'+x': [1, 0, 0], '-x': [-1, 0, 0], '+y': [0, 1, 0], '-y': [0, -1, 0], '+z': [0, 0, 1], '-z': [0, 0, -1]};
+  const bodyMat = mat('#d9d2c2', {transparent: true, opacity: .34, side: THREE.DoubleSide, depthWrite: false, roughness: .85});
+  let bodyGroup = null, bodyMeshes = [];
+  const bodyLook = (shown, ghost) => { if (!bodyGroup) return; bodyGroup.visible = shown; bodyMat.opacity = ghost ? .34 : 1; bodyMat.transparent = ghost; bodyMat.depthWrite = !ghost; bodyMat.needsUpdate = true; };
+  async function setBody(urls, seat) {
+    if (bodyGroup || !seat || !AX[seat.usb_end] || !AX[seat.top_faces]) return false;
+    const ex = new THREE.Vector3(...AX[seat.usb_end]).negate(), ey = new THREE.Vector3(...AX[seat.top_faces]), ez = new THREE.Vector3().crossVectors(ex, ey);
+    const R = new THREE.Matrix4().makeBasis(ex, ey, ez);                                  // breadboard frame -> body frame
+    const cb = seat.min_mm.map((v, i) => (v + seat.max_mm[i]) / 2);
+    const toBody = new THREE.Matrix4().makeTranslation(cb[0], cb[1], cb[2]).multiply(R).multiply(new THREE.Matrix4().makeTranslation(-W / 2, -BB_H / 2, -D / 2));
+    const fromBody = toBody.clone().invert();
+    const geos = await Promise.all(urls.map(u => new STLLoader().loadAsync(u)));
+    bodyGroup = new THREE.Group();
+    for (const geo of geos) { geo.computeVertexNormals(); const m = new THREE.Mesh(geo, bodyMat); m.applyMatrix4(fromBody); m.userData = {kind: 'body'}; bodyGroup.add(m); bodyMeshes.push(m); }
+    root.add(bodyGroup);
+    const up = new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0));   // body z -> screen up
+    const box3 = new THREE.Box3(); for (const geo of geos) { geo.computeBoundingBox(); box3.union(geo.boundingBox); }
+    const c = box3.getCenter(new THREE.Vector3());
+    root.position.set(0, 0, 0); root.matrixAutoUpdate = false;
+    root.matrix.copy(up).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -box3.min.z)).multiply(toBody); root.matrixWorldNeedsUpdate = true;
+    let ghost = true, shown = true;
+    layerChip('See inside', ICONS.eye, v => { ghost = v; bodyLook(shown, ghost); });
+    layerChip('Body', ICONS.cube, v => { shown = v; bodyLook(shown, ghost); });
+    ctl.maxPolarAngle = Math.PI; if (!touched) frameHome();
+    return {size_mm: box3.getSize(new THREE.Vector3()).toArray().map(v => Math.round(v * 10) / 10)};
+  }
+  const tex = new THREE.TextureLoader(), screens = partGroups.map(g => g.screen).filter(Boolean);
+  function showScreen(url) { for (const g of screens) { g.material.map = url ? tex.load(url) : null; g.material.color.set(url ? '#ffffff' : '#0c0c0c'); g.material.needsUpdate = true; } }
   const hb = document.createElement('button'); hb.className = 'layer homebtn on'; hb.innerHTML = ICONS.home + '<span>Home</span>';
   hb.onclick = home; hud.querySelector('.layers').appendChild(hb);
 
@@ -250,15 +321,16 @@ export function mountAssembly(el, data, onSelect) {
   const netOf = pin => conn.nets.find(nt => nt.pins.includes(pin));
   function select(sel) {
     let nets = [];
-    if (sel?.kind === 'net') nets = conn.nets.filter(nt => nt.name === sel.net);
+    if (sel?.kind === 'net' || sel?.kind === 'wire') nets = conn.nets.filter(nt => nt.name === sel.net);
     else if (sel?.kind === 'pin') nets = [netOf(sel.pin)].filter(Boolean);
     else if (sel?.kind === 'part') nets = conn.nets.filter(nt => nt.pins.some(p => p.startsWith(sel.ref + '.')));
     else if (sel?.kind === 'board') nets = conn.nets.filter(nt => nt.pins.some(p => p.startsWith(conn.board.ref + '.')));
     const names = new Set(nets.map(nt => nt.name)), pinsOn = new Set(nets.flatMap(nt => nt.pins)), any = !!sel;
     selPins = any ? new Set([...pinsOn, ...(sel.kind === 'part' ? markers.map(m => m.userData.pin).filter(p => p.startsWith(sel.ref + '.')) : [])]) : null;
-    for (const w of wireMeshes) { const on = !any || names.has(w.userData.net); w.material.opacity = on ? 1 : .12; w.scale.setScalar(1); }
+    const quiet = sel?.kind === 'body' || sel?.kind === 'breadboard';
+    for (const w of wireMeshes) { const on = !any || quiet || (sel.kind === 'wire' && sel.id != null ? w.userData.id === sel.id : names.has(w.userData.net)); w.material.opacity = on ? 1 : .12; w.scale.setScalar(1); }
     for (const pm of pinMeshes) { const on = any && pinsOn.has(pm.userData.pin); pm.material.emissive.set(on ? '#ffb300' : '#000'); pm.material.emissiveIntensity = on ? .9 : 0; }
-    partGroups.forEach((g, i) => { const ref = conn.parts[i].ref, on = !any || [...pinsOn].some(p => p.startsWith(ref + '.'));
+    partGroups.forEach((g, i) => { const ref = conn.parts[i].ref, on = !any || quiet || [...pinsOn].some(p => p.startsWith(ref + '.'));
       g.traverse(o => { if (o.material) { o.material.transparent = true; o.material.opacity = on ? (o.material.userData.o ?? (o.material.userData.o = o.material.opacity)) : .18; } }); });
     onSelect(sel, nets);
   }
@@ -268,10 +340,12 @@ export function mountAssembly(el, data, onSelect) {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const b = ren.domElement.getBoundingClientRect(); v.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1);
     ray.setFromCamera(v, cam);
-    const hit = ray.intersectObjects([...pinMeshes, ...wireMeshes, ...partGroups, pcb], true).find(h => h.object.userData.kind);
+    const hits = ray.intersectObjects([...pinMeshes, ...wireMeshes, ...partGroups, pcb, body, ...(bodyGroup && bodyGroup.visible ? bodyMeshes : [])], true).filter(h => h.object.userData.kind);
+    const inner = hits.find(h => h.object.userData.kind !== 'body' && h.object.userData.kind !== 'breadboard');   // what is inside wins over the shell around it
+    const hit = inner || hits.find(h => h.object.userData.kind === 'body') || hits[0];
     select(hit ? hit.object.userData : null);
   });
-  return {select, dispose() { alive = false; ren.dispose(); }};
+  return {select, setBody, showScreen, hasScreen: screens.length > 0, dispose() { alive = false; ren.dispose(); }};
 }
 
 // side panel text for a selection
@@ -280,13 +354,27 @@ export function describe(sel, nets, data) {
   const part = Object.fromEntries(conn.parts.map(p => [p.ref, p]));
   const pinLabel = p => { const [ref, name] = p.split('.'); if (ref === conn.board.ref) return `<b>${esc(name)}</b> on the board`; const q = part[ref]; return `<b>${esc(ref)}</b> pin ${esc(name)}${q ? ` · ${esc(q.name)}${q.value ? ' ' + esc(q.value) : ''}` : ''}`; };
   if (!sel) return '';
-  let title = '', sub = '';
+  let title = '', sub = '', facts2 = [];
+  const mm = v => v == null ? '?' : (+v).toFixed(1).replace(/\.0$/, ''), size = sz => sz ? `${mm(sz[0])} × ${mm(sz[1])} × ${mm(sz[2])} mm` : null;
+  const row = (k, v) => v ? `<div class="fact"><span>${k}</span><b>${v}</b></div>` : '';
   if (sel.kind === 'part') { const q = part[sel.ref]; title = `${sel.ref} · ${q.name}${q.value ? ' ' + q.value : ''}`; sub = Object.entries(q.pins).map(([k, hs]) => `pin ${k} in ${hs.join(' and ')}`).join('; ');
-    if (facts.led_mA && facts.led_mA[sel.ref] != null) sub += ` · up to ${facts.led_mA[sel.ref]} mA`; }
+    if (facts.led_mA && facts.led_mA[sel.ref] != null) sub += ` · up to ${facts.led_mA[sel.ref]} mA`;
+    const src = q.source || {};
+    facts2 = [row('Size', size(q.size_mm) + (q.size_mm && q.size_mm[2] == null ? ' <i>height not published</i>' : '')),
+      row('Screen', q.screen_mm ? `${mm(q.screen_mm[0])} × ${mm(q.screen_mm[1])} mm lit area` : ''),
+      row('Place', q.on_cable ? `on a cable${q.cable ? ` (${esc(q.cable)})` : ''}; plug at x ${mm(q.at_mm[0])}, y ${mm(q.at_mm[1])}` : q.at_mm ? `x ${mm(q.at_mm[0])}, y ${mm(q.at_mm[1])}, z ${mm(q.at_mm[2])} mm` : ''),
+      row('Price', src.price != null ? `$${(+src.price).toFixed(2)}${src.vendor ? ' · ' + (src.url ? `<a href="${esc(src.url)}" target="_blank" rel="noopener">${esc(src.vendor)}</a>` : esc(src.vendor)) : ''}` : ''),
+      row('Datasheet', src.datasheet ? `<a href="${esc(src.datasheet)}" target="_blank" rel="noopener">open</a>${src.held ? '' : ' · <i>nobody has held this part</i>'}` : '')]; }
+  else if (sel.kind === 'body' && data.body) { const b = data.body; title = 'Printed body'; sub = b.pieces.map(p => p.name).join(', ');
+    facts2 = [row('Size', size(b.size_mm)), row('Print', b.pieces.map(p => `<a href="${b.files}/${encodeURIComponent(p.file)}">${esc(p.name)}.stl</a>`).join(' · ')),
+      row('Design', `<a href="${b.files}/${encodeURIComponent(b.source)}">${esc(b.source)}</a>`),
+      ...b.openings.map(o => row(esc(o.for_ref), `${o.size_mm.map(mm).join(' × ')} mm · ${esc(o.why)}`))]; }
+  else if (sel.kind === 'breadboard') { title = conn.breadboard.name; facts2 = [row('Size', size(conn.breadboard.size_mm)), row('Origin', 'x, y and z are measured from its corner beside hole column 1')]; }
   else if (sel.kind === 'pin') { const name = sel.pin.split('.')[1], m = modes[name]; title = `Board pin ${name}`; sub = m ? `${m.mode} · ${m.purpose || ''}` : 'power pin';
     if (facts.pin_mA && facts.pin_mA[name] != null) sub += ` · up to ${facts.pin_mA[name]} mA`; }
   else if (sel.kind === 'net' || sel.kind === 'wire') { title = `Net ${sel.net}`; }
-  else if (sel.kind === 'board') { title = conn.board.name; sub = 'every connection that starts at the board'; }
+  else if (sel.kind === 'board') { title = conn.board.name; sub = 'every connection that starts at the board';
+    facts2 = [row('Size', conn.board.size_mm ? `${mm(conn.board.size_mm[0])} × ${mm(conn.board.size_mm[1])} mm` : ''), row('Place', conn.board.at_mm ? `x ${mm(conn.board.at_mm[0])}, y ${mm(conn.board.at_mm[1])}, z ${mm(conn.board.at_mm[2])} mm` : '')]; }
   const list = nets.map(nt => `<div class="cn"><i style="background:${esc(nt.colour)}"></i><div><b>${esc(nt.name)}</b> <span>${esc(nt.purpose || '')}</span><ul>${nt.pins.map(p => `<li>${pinLabel(p)}</li>`).join('')}</ul></div></div>`).join('');
-  return `<h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}${list}`;
+  return `<h3>${esc(title)}</h3>${sub ? `<p>${esc(sub)}</p>` : ''}${facts2.join('')}${list}`;
 }

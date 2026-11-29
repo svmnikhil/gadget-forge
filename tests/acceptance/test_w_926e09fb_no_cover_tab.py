@@ -35,7 +35,7 @@ for _p in (TESTS, ROOT):
         sys.path.insert(0, str(_p))
 
 GIT_ID = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
-KEPT_TABS = ["Assembly", "Wiring", "Checks", "Power &amp; pins", "Bring-up", "Firmware", "Parts"]
+KEPT_TABS = ["Build", "Proof", "Parts", "Code"]      # the four drawers under the one model
 PAIR = re.compile(r"""\[\s*['"](\w+)['"]\s*,\s*['"](\w+)['"]\s*\]""")
 
 
@@ -82,20 +82,16 @@ def test_the_idea_page_has_no_cover_tab_and_keeps_the_others(viewer):
         assert want in labels, f"the {want} tab went missing: {labels}"
 
 
-def test_the_cover_panel_is_gone_and_every_tab_still_opens_its_own_panel(viewer):
+def test_the_cover_panel_is_gone_and_the_page_is_one_model_with_drawers(viewer):
     client, _, _ = viewer
     html = _page(client)
-    for gone in ('id="viewcov"', 'id="cov3d"', 'id="covinfo"'):
-        assert gone not in html, f"the cover panel is still on the page: {gone}"
-    keys = re.findall(r"""tab\(\s*['"](\w+)['"]\s*\)""", _tab_bar(html))
-    assert keys and "cov" not in keys, f"a tab button still opens the cover panel: {keys}"
-    listed = re.search(r"\bTABS\s*=([^\n]*)", html)
-    if listed:                                   # the page finds a tab's panel by the button's position in this list
-        pairs = PAIR.findall(listed.group(1))
-        assert pairs, "could not read the page's list of tabs and panels"
-        assert [k for k, _ in pairs] == keys, f"tab buttons {keys} and the panels they open {pairs} are out of step"
-        for _, pane in pairs:
-            assert f'id="{pane}"' in html, f"the tab list names a panel that is not on the page: {pane}"
+    for gone in ('id="viewcov"', 'id="cov3d"', 'id="covinfo"', 'id="viewwire"', 'id="viewchk"', 'id="viewpwr"', 'id="viewbody"'):
+        assert gone not in html, f"a page beside the model is still there: {gone}"
+    keys = re.findall(r"""drawer\(\s*['"](\w+)['"]\s*\)""", _tab_bar(html))
+    assert keys == ["build", "proof", "parts", "code"], f"the dock's buttons open {keys}"
+    listed = re.search(r"\bDRAWERS\s*=\s*\[([^\]]*)\]", html)
+    assert listed and re.findall(r"'(\w+)'", listed.group(1)) == keys, "the dock's buttons and the list of drawers are out of step"
+    assert html.count('id="view3d"') == 1 and 'id="drawer"' in html and 'id="plays"' in html
 
 
 def test_the_idea_page_and_its_script_say_nothing_of_a_cover_or_a_tray(viewer):
