@@ -32,9 +32,9 @@
     <div id="selinfo" class="selinfo" hidden></div>
     <div class="nosim" id="nosim"><div><svg viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><p>Appears when its gate verifies.</p></div></div>
     <div class="readouts" id="readouts"></div>
-    <div class="drawer" id="drawer" hidden><button class="drawerx" onclick="drawer(null)" aria-label="Close">&times;</button><div id="drawerbody"></div></div>
+    <div class="bottom"><div class="drawer" id="drawer" hidden><button class="drawerx" onclick="drawer(null)" aria-label="Close">&times;</button><div id="drawerbody"></div></div>
     <div class="dock"><div class="plays" id="plays"></div><div class="seg" id="tabs">
-      <button aria-pressed="false" onclick="drawer('build')">Build</button><button aria-pressed="false" onclick="drawer('proof')">Proof</button><button aria-pressed="false" onclick="drawer('parts')">Parts</button><button aria-pressed="false" onclick="drawer('code')">Code</button></div></div>
+      <button aria-pressed="false" onclick="drawer('build')">Build</button><button aria-pressed="false" onclick="drawer('proof')">Proof</button><button aria-pressed="false" onclick="drawer('parts')">Parts</button><button aria-pressed="false" onclick="drawer('code')">Code</button></div></div></div>
   </div>
   <aside class="side">
     <div class="pin" id="pin"></div>
@@ -157,10 +157,10 @@ window.renderReadouts=()=>{const f=window._facts;if(!f)return;const F=f.F,e=wind
   const feed=Object.entries(F.psu_mA||{})[0],led=Object.entries(F.led_mA||{}).sort((a,b)=>b[1]-a[1])[0];
   if(feed)rows.push([Math.round(feed[1]),'mA',`drawn from ${feed[0]} (its own supply)`]);else if(led&&led[1]>40)rows.push([Math.round(led[1]),'mA',`through ${led[0]}, from its own supply`]);
   if(F.lumens_est!=null)rows.push([Math.round(F.lumens_est),'lm','estimated light output']);
-  if(f.size)rows.push([f.size.map(v=>Math.round(v)).join(' × '),'mm','the finished product, outside']);rows.push([f.wires,'','jumper wires']);if(F.cost_parts!=null)rows.push(['$'+F.cost_parts.toFixed(2),'','parts, board not counted']);
+  if(f.size)rows.push([f.size.map(v=>Math.round(v)).join(' × '),'mm','the finished product, outside']);rows.push([f.wires,'wires','jumper wires']);if(F.cost_parts!=null)rows.push(['$'+F.cost_parts.toFixed(2),'','parts, board not counted']);
   const stale=e&&e.state&&(e.state.stale||[]).length;
-  $('readouts').innerHTML=rows.map(([v,u,l])=>`<div class="ro"><span class="v">${v}<small>${u}</small></span><span class="l"><i></i>${esc(l)}</span></div>`).join('')+
-    (e?`<div class="rorun ${stale?'warn':''}">from the ${e.job.kind==='evolve'?'change':'design'} of ${when(e.job.createdAt)}${stale?' · stale':''}</div>`:'')};
+  $('readouts').innerHTML=rows.map(([v,u,l])=>`<div class="ro" title="${esc(l)}"><span class="v">${v}<small>${u}</small></span></div>`).join('')+
+    (stale?`<div class="rorun warn">stale</div>`:'')};
 window.sendMsg=async ev=>{ev&&ev.preventDefault&&ev.preventDefault();const t=$('msgtext').value.trim();if(!t)return false;$('msgtext').value='';
   const r=await post('/messages',{user:USER,slug,text:t});if(r.ok&&!r.runnerEnabled)toast('Saved. Conversations are off, so it waits until you turn them on in Bench settings.');tick();return false};
 window.stopRun=async()=>{await post(`/runs/${encodeURIComponent(slug)}/stop`);tick()};
@@ -172,7 +172,7 @@ const SHORT={module_pins:'Module pins',sourced:'Sourced parts',parts:'Catalogue 
 const swatch=c=>`<i class="sw" style="background:${esc(c)}"></i>`;
 // every step of building it, in order: place each part, run each wire, put it in the body, then measure
 function buildSteps(){if(!D)return [];const c=D.connections,S=[];
-  for(const p of c.parts)S.push({k:'Place',t:`${p.ref} · ${p.name}`,d:Object.entries(p.pins).map(([n,h])=>`${n} → ${h.join(', ')}`).join('   '),sel:{kind:'part',ref:p.ref}});
+  for(const p of c.parts)S.push({k:'Place',t:`${p.ref} · ${String(p.name).split(/[,(]/)[0]}`,d:Object.entries(p.pins).map(([n,h])=>`${n} → ${h.join(', ')}`).join('   '),sel:{kind:'part',ref:p.ref}});
   c.wires.forEach((w,i)=>S.push({k:'Wire',t:`${swatch(w.colour)}${esc(w.from)} → ${esc(w.to)}`,raw:true,d:w.net,sel:{kind:'wire',net:w.net,id:w.id}}));
   if(B)B.how_it_goes_together.forEach(x=>S.push({k:'Body',t:x,sel:{kind:'body'}}));
   (c.bringup||[]).forEach((x,i)=>S.push({k:'Test',t:x.step,d:`${x.measure} → ${x.expect}`,measure:i}));
@@ -202,11 +202,11 @@ window.copyCode=()=>navigator.clipboard.writeText(D.firmware).then(()=>toast('Co
 function paintDrawer(){if(!curDrawer)return;$('drawerbody').innerHTML={build:drawBuild,proof:drawProof,parts:drawParts,code:drawCode}[curDrawer]()||'<p class="dim">Nothing here yet.</p>'}
 window.drawer=name=>{curDrawer=curDrawer===name?null:name;$('drawer').hidden=!curDrawer;$('drawer').dataset.kind=curDrawer||'';
   [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',DRAWERS[i]===curDrawer));
-  if(curDrawer==='build')goStep(step);else{paintDrawer();if(asm&&!curDrawer)asm.select(null)}};
+  if(curDrawer==='build')goStep(step);else{paintDrawer();if(asm&&!curDrawer)asm.select(null)}paintPlays()};
 // what it does: each scenario the firmware was simulated in puts its screen on the display
 window.playScene=i=>{const sc=((D.checks||{}).screens||[])[i];play=play===i?null:i;const url=play==null?null:`/jobs/${shown.asm}/screens/${sc.file}`;if(asm)asm.showScreen(url);paintPlays()};
 function paintPlays(){const sc=(D&&(D.checks||{}).screens)||[];
-  $('plays').innerHTML=sc.length?(play!=null?`<img src="/jobs/${shown.asm}/screens/${esc(sc[play].file)}" alt="${esc(sc[play].expect||'')}">`:'')+`<div>${sc.map((x,i)=>`<button class="${play===i?'on':''}" onclick="playScene(${i})" title="should show: ${esc(x.expect||'')}">${esc(x.scenario)}</button>`).join('')}</div>`:''}
+  $('plays').innerHTML=sc.length?(play!=null&&!curDrawer?`<img src="/jobs/${shown.asm}/screens/${esc(sc[play].file)}" alt="${esc(sc[play].expect||'')}">`:'')+`<div>${sc.map((x,i)=>`<button class="${play===i?'on':''}" onclick="playScene(${i})" title="should show: ${esc(x.expect||'')}">${esc(x.scenario)}</button>`).join('')}</div>`:''}
 async function attachBody(){if(!asm||!B||!B.breadboard_seat||B._on)return;B._on=true;
   try{const r=await asm.setBody(B.pieces.map(p=>`/jobs/${shown.body}/body/${encodeURIComponent(p.file)}`),B.breadboard_seat);if(r){B.size_mm=r.size_mm;if(window._facts){window._facts.size=r.size_mm;renderReadouts()}}}catch(e){console.log('body load failed',e)}}
 async function loadBody(id){try{B=await (await fetch(`/jobs/${id}/body?t=${Date.now()}`)).json();B.files=`/jobs/${id}/body`;if(D)D.body=B;attachBody();paintDrawer()}catch(e){shown.body=null}}

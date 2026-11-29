@@ -200,3 +200,7 @@ input.measure.saved{border-color:var(--go,#2e7d60)}
 .partlist{width:100%;border-collapse:collapse}.partlist td{padding:7px 8px;border-bottom:1px solid var(--sunk)}.partlist tr{cursor:pointer}.partlist tr:hover td{background:var(--sunk)}.partlist .r{text-align:right}.partlist .tot td{font-weight:600;border-bottom:0;cursor:default}
 .codehead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.drawer pre.code{margin:0;font:12.5px/1.5 var(--mono);background:var(--ink);color:#e6ece9;border-radius:10px;padding:14px 16px;overflow:auto;white-space:pre}
 .selinfo .fact{display:grid;grid-template-columns:74px 1fr;gap:8px;margin:3px 0}.selinfo .fact span{color:var(--pencil)}.selinfo .fact b{font-weight:500}.selinfo .fact i{color:var(--pencil);font-style:normal}
+
+.bottom{position:absolute;left:14px;right:14px;bottom:14px;z-index:40;display:flex;flex-direction:column;gap:10px;max-height:calc(100% - 28px);pointer-events:none}.bottom>*{pointer-events:auto}
+.bottom .dock{position:static;flex-wrap:wrap-reverse}.bottom .drawer{position:static;max-height:46vh}.bottom .drawer[data-kind="code"]{max-height:62vh}.dock .seg{margin-left:auto;flex:none}
+.readouts{display:flex;flex-direction:column;gap:4px;align-items:flex-end;pointer-events:auto}.ro .v{font-size:19px}.ro .v small{font-size:12px}.ro{cursor:default}

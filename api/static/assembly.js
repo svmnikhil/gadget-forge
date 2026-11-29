@@ -352,12 +352,13 @@ export function mountAssembly(el, data, onSelect) {
 export function describe(sel, nets, data) {
   const conn = data.connections, facts = (data.checks || {}).facts || {}, modes = Object.fromEntries((conn.pinModes || []).map(m => [m.pin, m]));
   const part = Object.fromEntries(conn.parts.map(p => [p.ref, p]));
-  const pinLabel = p => { const [ref, name] = p.split('.'); if (ref === conn.board.ref) return `<b>${esc(name)}</b> on the board`; const q = part[ref]; return `<b>${esc(ref)}</b> pin ${esc(name)}${q ? ` · ${esc(q.name)}${q.value ? ' ' + esc(q.value) : ''}` : ''}`; };
+  const brief = n => { const t = String(n || '').split(/[,(]/)[0].trim(); return t.length > 34 ? t.slice(0, 32) + '…' : t; };
+  const pinLabel = p => { const [ref, name] = p.split('.'); if (ref === conn.board.ref) return `<b>${esc(name)}</b> on the board`; const q = part[ref]; return `<b>${esc(ref)}</b> ${esc(name)}${q ? ` · ${esc(brief(q.name))}${q.value ? ' ' + esc(q.value) : ''}` : ''}`; };
   if (!sel) return '';
   let title = '', sub = '', facts2 = [];
   const mm = v => v == null ? '?' : (+v).toFixed(1).replace(/\.0$/, ''), size = sz => sz ? `${mm(sz[0])} × ${mm(sz[1])} × ${mm(sz[2])} mm` : null;
   const row = (k, v) => v ? `<div class="fact"><span>${k}</span><b>${v}</b></div>` : '';
-  if (sel.kind === 'part') { const q = part[sel.ref]; title = `${sel.ref} · ${q.name}${q.value ? ' ' + q.value : ''}`; sub = Object.entries(q.pins).map(([k, hs]) => `pin ${k} in ${hs.join(' and ')}`).join('; ');
+  if (sel.kind === 'part') { const q = part[sel.ref]; title = `${sel.ref} · ${brief(q.name)}${q.value ? ' ' + q.value : ''}`; sub = Object.entries(q.pins).map(([k, hs]) => `${k} ${hs.join(', ')}`).join(' · ');
     if (facts.led_mA && facts.led_mA[sel.ref] != null) sub += ` · up to ${facts.led_mA[sel.ref]} mA`;
     const src = q.source || {};
     facts2 = [row('Size', size(q.size_mm) + (q.size_mm && q.size_mm[2] == null ? ' <i>height not published</i>' : '')),
