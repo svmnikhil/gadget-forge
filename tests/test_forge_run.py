@@ -172,10 +172,12 @@ def test_a_forge_that_keeps_moving_but_never_finishes_ends_at_the_turn_cap(db):
     assert all(p["status"] == "not_found" for p in rec["parts"])                         # nothing is left waiting
 
 
-def test_the_home_page_lists_swarm_forges_as_projects_and_opens_them_read_only():
+def test_the_crews_own_forges_sit_in_the_one_project_list_with_no_section_of_their_own():
     from pathlib import Path
     page = (Path(forge_run.ROOT) / "api" / "static" / "index.html").read_text()
-    assert "SWARM_USER='test-user'" in page and "URLSearchParams(location.search).get('user')||'demo'" in page
-    assert 'id="swarmlib"' in page and "Forged by the swarm" in page and "/ideas?user='+SWARM_USER" in page
-    assert 'id="composer"' in page and "$('composer').hidden=true" in page and "read-only" in page
-    assert forge_run.TEST_USER == "test-user"                              # the page and the runs agree on whose they are
+    assert "/ideas?user='+SWARM_USER" in page and "SWARM_USER='test-user'" in page
+    assert page.count('class="lib"') == 1 and "swarmlib" not in page and "Forged by the swarm" not in page
+    assert "$('composer').hidden=true" in page                              # a crew forge cannot be steered from the page
+    assert forge_run.TEST_USER == "test-user"
+    steve = (Path(forge_run.ROOT) / "roles" / "Steve.md").read_text()
+    assert "does not get a new section" in steve

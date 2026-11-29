@@ -179,5 +179,3 @@ input.measure.saved{border-color:var(--go,#2e7d60)}
 /* the idea screen is exactly one viewport tall: with flex:1 inside an auto-height column it grew to its
    content, which pushed the tab bar and the message box below the fold */
 @media(min-width:901px){.idea{flex:0 0 auto}}
-
-.swarmhead{margin-top:36px;display:grid;gap:4px}.swarmhead h2{font-size:20px}.swarmhead+.lib{margin-top:12px}
