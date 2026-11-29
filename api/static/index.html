@@ -167,7 +167,7 @@ window.stopRun=async()=>{await post(`/runs/${encodeURIComponent(slug)}/stop`);ti
 window.askNew=async ev=>{ev&&ev.preventDefault&&ev.preventDefault();const t=$('asktext').value.trim();if(!t)return false;$('asktext').value='';
   const r=await post('/messages',{user:USER,slug:null,text:t});if(r.ok)toast(r.runnerEnabled?'Sent to Claude Code. The idea appears below once it starts.':'Saved. Turn conversations on in Bench settings to start it.');home();return false};
 let asm=null, D=null, B=null, BOM=null, step=0, play=null, proofOpen=null;
-function clearAsm(){if(asm){asm.dispose();asm=null}D=B=BOM=null;step=0;play=null;proofOpen=null;$('view3d').innerHTML='';$('plays').innerHTML='';$('selinfo').hidden=true;drawer(null)}
+function clearAsm(keep){if(asm){asm.dispose();asm=null}D=null;if(!keep)B=BOM=null;step=0;play=null;proofOpen=null;$('view3d').innerHTML='';$('plays').innerHTML='';$('selinfo').hidden=true;drawer(null)}
 const SHORT={module_pins:'Module pins',sourced:'Sourced parts',parts:'Catalogue parts',nets:'Connections',pin_modes:'Pin jobs',shorts:'No shorts',wiring:'Jumpers match',current:'Current',leds:'LEDs',inputs:'No floating inputs',sense_pins:'Sensor pins',firmware:'Pins in code',fw_compile:'Compiles',fw_behaviour:'Scenarios',closed:'Closed solid',source:'From the design',bed:'Fits printer',holds:'Holds breadboard',hollow:'Shell',seat:'Breadboard seat',openings:'Openings'};
 const swatch=c=>`<i class="sw" style="background:${esc(c)}"></i>`;
 // every step of building it, in order: place each part, run each wire, put it in the body, then measure
@@ -210,7 +210,7 @@ function paintPlays(){const sc=(D&&(D.checks||{}).screens)||[];
 async function attachBody(){if(!asm||!B||!B.breadboard_seat||B._on)return;B._on=true;
   try{const r=await asm.setBody(B.pieces.map(p=>`/jobs/${shown.body}/body/${encodeURIComponent(p.file)}`),B.breadboard_seat);if(r){B.size_mm=r.size_mm;if(window._facts){window._facts.size=r.size_mm;renderReadouts()}}}catch(e){console.log('body load failed',e)}}
 async function loadBody(id){try{B=await (await fetch(`/jobs/${id}/body?t=${Date.now()}`)).json();B.files=`/jobs/${id}/body`;if(D)D.body=B;attachBody();paintDrawer()}catch(e){shown.body=null}}
-async function loadBench(id){try{const d=await (await fetch(`/jobs/${id}/bench?t=${Date.now()}`)).json();clearAsm();D=d;if(B){D.body=B;B._on=false}
+async function loadBench(id){try{const d=await (await fetch(`/jobs/${id}/bench?t=${Date.now()}`)).json();clearAsm(true);D=d;if(B){D.body=B;B._on=false}
   asm=mountAssembly($('view3d'),d,(sel,nets)=>{const b=$('selinfo');b.hidden=!sel;b.innerHTML=sel?describe(sel,nets,D)+'<button class="btn sm ghost" onclick="asm_clear()">Close</button>':''});
   window.asm_clear=()=>asm&&asm.select(null);
   window._bringSave=async(i,el)=>{await fetch(`/jobs/${id}/bringup`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({idx:i,value:el.value})});(D.measured=D.measured||{})[i]={value:el.value};el.classList.add('saved');setTimeout(()=>el.classList.remove('saved'),900)};
