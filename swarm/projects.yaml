@@ -17,3 +17,13 @@ projects:
     rival:
       site: Blueprint
       url: https://www.blueprint.io/s/toRZV0c2J3v9xj0oIZyZ3l1dtwho3uMPcxXkAo6Kenc
+  - id: pong-handheld
+    title: Handheld Pong Console
+    description: >-
+      A pocket game console you hold in one hand that plays Pong on a small screen, with two buttons to move
+      your paddle and simple sound effects.
+    # held fixed so epochs compare like with like
+    picks: {power: usb}
+    reference:
+      site: Hackaday.io
+      url: https://hackaday.io/project/28416-handheld-arduino-pong-console
