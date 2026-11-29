@@ -73,7 +73,8 @@ function partMesh(p, ctx) {
       const pcb = box(L, th, Wd, mat(col)); pcb.position.set(0, -BB_H + th / 2, off); g.add(pcb);
       const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 6, 0), new THREE.Vector3(0, 13, off * .3),
         new THREE.Vector3(0, 3, off * .65), new THREE.Vector3(0, -BB_H + th, off - Wd / 2 + 2)]);
-      g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 30, .9, 8), mat('#3a3a3a')));
+      const lead = new THREE.Mesh(new THREE.TubeGeometry(curve, 30, .9, 8), mat('#3a3a3a')); g.add(lead);
+      g.away = {meshes: [pcb, lead], L, Wd, th, col};
     } else {
       // pins along one edge, the board lying flat over the breadboard towards its nearer long edge
       const dir = cz < ctx.D / 2 ? -1 : 1, zc = dir * (Wd / 2 - P / 2), top = 2.5 + 1.6;
@@ -88,6 +89,7 @@ function partMesh(p, ctx) {
   } else { const b = box(Math.max(span, 4), 5, 5, mat(col)); b.position.y = 5; g.add(b); }
   g.position.set(cx, BB_H, cz);
   g.traverse(o => { o.userData = {kind: 'part', ref: p.ref}; });
+  g.ref = p.ref;
   return g;
 }
 
@@ -245,7 +247,7 @@ export function mountAssembly(el, data, onSelect) {
   const ctl = new OrbitControls(cam, ren.domElement); ctl.enableDamping = true; ctl.maxPolarAngle = Math.PI / 2.05;
   const HOME = [-.1, .72, .9];
   let touched = false, homeD = 1; ctl.addEventListener('start', () => { touched = true; });
-  const frameHome = () => { frameScene(cam, ctl, root, HOME); homeD = cam.position.distanceTo(ctl.target); };
+  const frameHome = () => { frameScene(cam, ctl, scene, HOME); homeD = cam.position.distanceTo(ctl.target); };
   const home = () => { touched = false; frameHome(); };
   const fit = () => { const w = el.clientWidth || 600, h = el.clientHeight || 400; ren.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
     if (!touched) frameHome(); };
@@ -281,7 +283,7 @@ export function mountAssembly(el, data, onSelect) {
   // body the whole product is turned to stand the way the body was modelled (its +z up).
   const AX = {'+x': [1, 0, 0], '-x': [-1, 0, 0], '+y': [0, 1, 0], '-y': [0, -1, 0], '+z': [0, 0, 1], '-z': [0, 0, -1]};
   const bodyMat = mat('#d9d2c2', {transparent: true, opacity: .34, side: THREE.DoubleSide, depthWrite: false, roughness: .85});
-  let bodyGroup = null, bodyMeshes = [];
+  let bodyGroup = null, bodyMeshes = [], awayMeshes = [];
   const bodyLook = (shown, ghost) => { if (!bodyGroup) return; bodyGroup.visible = shown; bodyMat.opacity = ghost ? .34 : 1; bodyMat.transparent = ghost; bodyMat.depthWrite = !ghost; bodyMat.needsUpdate = true; };
   async function setBody(urls, seat) {
     if (bodyGroup || !seat || !AX[seat.usb_end] || !AX[seat.top_faces]) return false;
@@ -299,6 +301,17 @@ export function mountAssembly(el, data, onSelect) {
     const c = box3.getCenter(new THREE.Vector3());
     root.position.set(0, 0, 0); root.matrixAutoUpdate = false;
     root.matrix.copy(up).multiply(new THREE.Matrix4().makeTranslation(-c.x, -c.y, -box3.min.z)).multiply(toBody); root.matrixWorldNeedsUpdate = true;
+    // a part on a cable lies on the desk in front of the finished product, its cable running from its plug
+    root.updateMatrixWorld(true);
+    const front = new THREE.Box3().setFromObject(bodyGroup).max.z;
+    let slot = 0;
+    for (const g of partGroups) { if (!g.away) continue;
+      for (const m of g.away.meshes) g.remove(m);
+      const {L, Wd, th, col} = g.away, plug = g.localToWorld(new THREE.Vector3(0, 6, 0)), z = front + 16 + Wd / 2 + slot++ * (Wd + 8);
+      const pcb = box(L, th, Wd, mat(col)); pcb.position.set(plug.x, th / 2, z);
+      const curve = new THREE.CatmullRomCurve3([plug, new THREE.Vector3(plug.x, Math.max(plug.y * .5, 4), front + 5), new THREE.Vector3(plug.x, 2, front + 10), new THREE.Vector3(plug.x, th, z - Wd / 2 + 2)]);
+      const lead = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, .9, 8), mat('#3a3a3a'));
+      for (const m of [pcb, lead]) { m.userData = {kind: 'part', ref: g.ref}; scene.add(m); awayMeshes.push(m); } }
     let ghost = true, shown = true;
     layerChip('See inside', ICONS.eye, v => { ghost = v; bodyLook(shown, ghost); });
     layerChip('Body', ICONS.cube, v => { shown = v; bodyLook(shown, ghost); });
@@ -340,7 +353,7 @@ export function mountAssembly(el, data, onSelect) {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
     const b = ren.domElement.getBoundingClientRect(); v.set((e.clientX - b.left) / b.width * 2 - 1, -(e.clientY - b.top) / b.height * 2 + 1);
     ray.setFromCamera(v, cam);
-    const hits = ray.intersectObjects([...pinMeshes, ...wireMeshes, ...partGroups, pcb, body, ...(bodyGroup && bodyGroup.visible ? bodyMeshes : [])], true).filter(h => h.object.userData.kind);
+    const hits = ray.intersectObjects([...pinMeshes, ...wireMeshes, ...partGroups, ...awayMeshes, pcb, body, ...(bodyGroup && bodyGroup.visible ? bodyMeshes : [])], true).filter(h => h.object.userData.kind);
     const inner = hits.find(h => h.object.userData.kind !== 'body' && h.object.userData.kind !== 'breadboard');   // what is inside wins over the shell around it
     const hit = inner || hits.find(h => h.object.userData.kind === 'body') || hits[0];
     select(hit ? hit.object.userData : null);
