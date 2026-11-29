@@ -181,13 +181,47 @@ def bench_design(job_id: str):
     try:                                           # the firmware gate's checks join the wiring gate's
         fw = json.loads(_design_file(job_id, "phase-5/firmware/checks.json"))
         out["checks"] = {**(out["checks"] or {}), "checks": (out["checks"] or {}).get("checks", []) + fw.get("checks", []),
-                         "not_checked": (out["checks"] or {}).get("not_checked", []) + fw.get("not_checked", [])}
+                         "not_checked": (out["checks"] or {}).get("not_checked", []) + fw.get("not_checked", []),
+                         "screens": fw.get("screens", [])}
     except HTTPException:
         if out["checks"] is not None:
             out["checks"]["not_checked"] = out["checks"].get("not_checked", []) + ["the firmware: not written or checked yet"]
     j = db().jobs.find_one({"_id": ObjectId(job_id)}, {"bringup_measured": 1}) or {}
     out["measured"] = j.get("bringup_measured") or {}
     return out
+
+
+@app.get("/jobs/{job_id}/screens/{name}")
+def screen_picture(job_id: str, name: str):
+    """What the simulated display showed in one scenario, as the firmware gate saved it."""
+    if not re.fullmatch(r"[a-z0-9-]{1,60}\.png", name):
+        raise HTTPException(404)
+    return Response(_design_file(job_id, f"phase-5/firmware/screens/{name}"), media_type="image/png")
+
+
+@app.post("/jobs/{job_id}/recheck")
+def recheck_firmware(job_id: str):
+    """Run the firmware gate's code again on the committed design, with the tools installed now. No model runs and
+    the committed design and its recorded gate result are not changed: the answer is returned and nothing kept."""
+    import base64
+    import tempfile
+    from forge.gates_firmware import gate_firmware_bench
+    with tempfile.TemporaryDirectory(prefix="gf-recheck-") as tmp:
+        for rel in ("phase-5/design.json", "phase-5/firmware/firmware.ino", "phase-3/behaviour.json"):
+            try:
+                data = _design_file(job_id, rel)
+            except HTTPException:
+                continue
+            p = Path(tmp) / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+        passed, output, _ = gate_firmware_bench(tmp)
+        cf = Path(tmp) / "phase-5" / "firmware" / "checks.json"
+        result = json.loads(cf.read_text()) if cf.exists() else {"checks": [], "not_checked": [], "screens": []}
+        for shot in result.get("screens", []):
+            png = Path(tmp) / "phase-5" / "firmware" / "screens" / shot["file"]
+            shot["png"] = "data:image/png;base64," + base64.b64encode(png.read_bytes()).decode()
+    return {"passed": passed, "output": output, **result}
 
 
 class Measured(BaseModel):

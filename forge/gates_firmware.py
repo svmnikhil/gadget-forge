@@ -25,12 +25,19 @@ def gate_firmware_bench(design_dir):
     behaviour = json.loads(behfile.read_text()) if behfile.exists() else []
     board, _breadboard, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
 
-    checks, not_checked, note = [bench.firmware_check(design, firmware, board)], [], ""
+    checks, not_checked, note, shots = [bench.firmware_check(design, firmware, board)], [], "", []
     if checks[0]["ok"]:
         modes = design.get("pin_modes", [])
         btn = next((p["pin"] for p in modes if p["mode"] == "din_pullup"), None)
         led = next((p["pin"] for p in modes if p["mode"] in ("dout", "pwm")), None)
-        sense = {m["reads"]: m["pin"] for m in modes if m.get("reads")}
+        sense, assumed = {}, []
+        for m in modes:
+            if m.get("reads"):
+                if m.get("volts_at_0") is None or m.get("volts_at_1") is None:
+                    assumed.append(m["reads"])
+                    sense[m["reads"]] = {"pin": m["pin"], "v0": 0.0, "v1": float(board["logic_v"])}
+                else:
+                    sense[m["reads"]] = {"pin": m["pin"], "v0": float(m["volts_at_0"]), "v1": float(m["volts_at_1"])}
         display = any(((cat.get(p["partId"]) or {}).get("interface") or {}).get("kind") == "display"
                       for p in design.get("parts", []))
         can_drive = (btn and led) or sense or display
@@ -50,7 +57,14 @@ def gate_firmware_bench(design_dir):
                     not_checked.append(f"behaviour not simulated: {fwmod.sim_hint()}")
                     note = "Compiles; simulator not installed."
                 else:
-                    res, slog = fwmod.simulate(hexf, behaviour, btn, led, sense, display)
+                    screens = d / "firmware" / "screens"
+                    if screens.exists():
+                        for old_png in screens.glob("*.png"):
+                            old_png.unlink()
+                    res, slog = fwmod.simulate(hexf, behaviour, btn, led, sense, display, screens=screens if display else None)
+                    if assumed:
+                        not_checked.append(f"the sensor's real voltages ({', '.join(assumed)}): the wiring does not state them, so the "
+                                           f"simulator assumed 0 V at a reading of 0 and {board['logic_v']} V at 1")
                     title = "The firmware passes every acceptance scenario on a simulated MCU"
                     if res is None:
                         checks.append({"id": "fw_behaviour", "title": title, "ok": False, "detail": f"simulator error: {slog[-400:]}"})
@@ -67,14 +81,19 @@ def gate_firmware_bench(design_dir):
                         if res.get("not_simulated"):
                             not_checked.append("scenarios not simulated (knob or light stimulus not modelled yet, or no pin to drive): "
                                                f"{', '.join(res['not_simulated'])}")
+                        shots = [{"scenario": x["name"], "expect": x.get("show"), "file": x["screen"], "lit_pixels": x.get("lit_pixels")}
+                                 for x in res["scenarios"] if x.get("screen")]
                         if any("display_hash" in x for x in res["scenarios"]):
-                            not_checked.append("what the display shows: the simulator checks only that the display is written to and that "
+                            not_checked.append("what the display shows: each scenario's screen is saved as a picture, but no code compares "
+                                               "the picture with what the scenario expects" if shots else
+                                               "what the display shows: the simulator checks only that the display is written to and that "
                                                "scenarios expecting different things send it different bytes")
                         note = "Compiled and simulated." if not fails else ""
 
-    out_file.write_text(json.dumps({"checks": checks, "not_checked": not_checked}, indent=1))
+    out_file.write_text(json.dumps({"checks": checks, "not_checked": not_checked, "screens": shots}, indent=1))
     bad = [c for c in checks if not c["ok"]]
     if bad:
         return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files + [out_file]
+    files = files + sorted((d / "firmware" / "screens").glob("*.png")) if (d / "firmware" / "screens").exists() else files
     unproven = f" Not proven: {'; '.join(not_checked)}." if not_checked else ""
     return True, (f"ok: {len(checks)} checks passed on the {board['name']}. {note}{unproven}")[:900], files + [out_file]

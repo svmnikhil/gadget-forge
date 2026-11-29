@@ -84,9 +84,11 @@ def compile_sketch(firmware: str, workdir: Path | None = None):
     return hexf, "compiled with avr-gcc + minimal core shim"
 
 
-def simulate(hex_path: Path, behaviour: list, btn_pin=None, led_pin=None, sense=None, display=False):
-    """Run every scenario. `sense` maps a scenario's sense name to the ADC pin that reads it; `display` says a
-    display hangs on the I2C bus. Returns (result_dict, log) or (None, hint/log)."""
+def simulate(hex_path: Path, behaviour: list, btn_pin=None, led_pin=None, sense=None, display=False, screens=None):
+    """Run every scenario. `sense` maps a scenario's sense name to the ADC pin that reads it, either as the pin
+    name or as {pin, v0, v1}: the volts on the pin at a reading of 0.0 and of 1.0. `display` says a display hangs
+    on the I2C bus; `screens` is a folder to save each scenario's screen in as a picture.
+    Returns (result_dict, log) or (None, hint/log)."""
     hint = sim_hint()
     if hint:
         return None, hint
@@ -94,7 +96,8 @@ def simulate(hex_path: Path, behaviour: list, btn_pin=None, led_pin=None, sense=
         json.dump(behaviour, f)
         beh = f.name
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-        json.dump({"btn": btn_pin, "led": led_pin, "sense": sense or {}, "display": bool(display)}, f)
+        json.dump({"btn": btn_pin, "led": led_pin, "sense": sense or {}, "display": bool(display),
+                   "screens": str(screens) if screens else None}, f)
         pins = f.name
     code, out = _run(["node", str(SIM / "run_avr.mjs"), str(hex_path), beh, pins], cwd=SIM)
     if code != 0:

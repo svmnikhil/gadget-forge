@@ -122,6 +122,14 @@ def gate_electrical_bench(design_dir):
         sp += [f"'{n}' is read by {len(ms)} pins" for n, ms in reads.items() if len(ms) > 1]
         sp += [f"{ms[0]['pin']} reads '{n}' but is not in adc mode" for n, ms in reads.items() if ms[0]["mode"] != "adc"]
         sp += [f"{ms[0]['pin']} reads '{n}', which no scenario names" for n, ms in reads.items() if n not in named]
+        for n, ms in reads.items():
+            v0, v1 = ms[0].get("volts_at_0"), ms[0].get("volts_at_1")
+            if v0 is None or v1 is None:
+                sp.append(f"{ms[0]['pin']} reads '{n}' but does not say what voltage the sensor gives (volts_at_0, volts_at_1)")
+            elif not (0 <= v0 <= board["logic_v"] and 0 <= v1 <= board["logic_v"]):
+                sp.append(f"{ms[0]['pin']} reads '{n}' at {v0} to {v1} V, outside the board's 0 to {board['logic_v']} V")
+            elif abs(v0 - v1) < 0.3:
+                sp.append(f"{ms[0]['pin']} reads '{n}' over only {abs(v0 - v1):.2f} V; the board cannot tell the readings apart")
         checks.append({"id": "sense_pins", "title": "Every sensor a scenario names is read by one analogue pin",
                        "ok": not sp, "detail": "; ".join(sp) or f"{len(named)} sensor reading(s) mapped to pins"})
 

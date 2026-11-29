@@ -58,7 +58,7 @@ def design(oled, soil, firmware=SKETCH, reads="moisture"):
                      {"name": "SOIL", "pins": ["U1.A0", "S1.AOUT"], "purpose": "probe voltage"},
                      {"name": "GND", "pins": ["U1.GND", "DS1.GND", "S1.GND"], "purpose": "common return"}],
             "pin_modes": [{"pin": "A4", "mode": "i2c", "purpose": "screen data"}, {"pin": "A5", "mode": "i2c", "purpose": "screen clock"},
-                          {"pin": "A0", "mode": "adc", "purpose": "probe", **({"reads": reads} if reads else {})}],
+                          {"pin": "A0", "mode": "adc", "purpose": "probe", **({"reads": reads, "volts_at_0": 0.0, "volts_at_1": 5.0} if reads else {})}],
             "firmware": firmware,
             "bringup": [{"step": "power", "measure": "5V to GND", "expect": "5 V"},
                         {"step": "probe in air", "measure": "A0 to GND", "expect": "about 2.5 V"},

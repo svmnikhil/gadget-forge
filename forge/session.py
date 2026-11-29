@@ -87,6 +87,10 @@ class PinMode(BaseModel):
     mode: str = Field(description="one of dout, pwm, din, din_pullup, adc, i2c (a bus pin wired to a module's SDA or SCL)")
     purpose: str
     reads: Optional[str] = Field(None, description="for an adc pin wired to a sensor: the scenario sense name it reads, e.g. 'moisture'; else null")
+    volts_at_0: Optional[float] = Field(None, description="for a pin that reads a sensor: the volts on this pin when the scenario reading is 0.0, "
+                                        "from the sensor's datasheet (e.g. bone dry); else null")
+    volts_at_1: Optional[float] = Field(None, description="the volts on this pin when the scenario reading is 1.0 (e.g. in water). Lower than "
+                                        "volts_at_0 for a sensor whose output falls as the reading rises")
 
 
 class BringUp(BaseModel):
@@ -366,8 +370,10 @@ def brief(db, job_id):
             "pins in i2c mode are driven through the Wire library, not named in the sketch",
             "the sketch compiles for the board",
             "a pressed button is simulated with 4 ms of contact bounce, and a held press must count once",
-            "a pin that reads a sensor is set to each scenario's reading, as that fraction of 5 V, before the sketch runs",
-            "a display must be written to, and scenarios that expect different things on it must not send it the same bytes"]
+            "a pin that reads a sensor is set, before the sketch runs, to the volts the wiring gives for each scenario's reading: "
+            "volts_at_0 at a reading of 0.0, volts_at_1 at 1.0, a straight line between (see pins)",
+            "a display must be written to and show something, and scenarios that expect different things on it must not send it the same bytes",
+            "each scenario's screen is saved as a picture for the reviewer; draw it so a person can tell the scenarios apart at a glance"]
         b["behaviour_to_implement"] = json.loads(beh.read_text()) if beh.exists() else []
     else:
         board_id, bb_id = _bench_ids(db, job["createdBy"])
@@ -404,6 +410,7 @@ def brief(db, job_id):
             "every battery or supply + lead runs through a ptc-fuse (hold >= 1.3x worst-case draw); 6 or 9 V packs feed VIN, never the 5 V pin",
             "when the spec states a lumen requirement, the lit emitters must reach it; if no bench part can, say which part the user must order instead of substituting a weaker one",
             "a button input uses din_pullup (button to GND) or has its own resistor to a rail; no input floats",
+            "a pin that reads a sensor states volts_at_0 and volts_at_1 from the sensor's datasheet, both within the board's analogue range and at least 0.3 V apart",
             "the parts cost at most the budget the goal spec states; without one, the default in thresholds applies",
             "use only partIds from bench_parts; add no part the idea does not need"]
         b["behaviour_to_implement"] = json.loads(beh.read_text()) if beh.exists() else []
