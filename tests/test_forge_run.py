@@ -170,3 +170,12 @@ def test_a_forge_that_keeps_moving_but_never_finishes_ends_at_the_turn_cap(db):
     rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: "ok", max_turns=5)
     assert rec["status"] == "stalled" and rec["turns"] == 5
     assert all(p["status"] == "not_found" for p in rec["parts"])                         # nothing is left waiting
+
+
+def test_the_home_page_lists_swarm_forges_as_projects_and_opens_them_read_only():
+    from pathlib import Path
+    page = (Path(forge_run.ROOT) / "api" / "static" / "index.html").read_text()
+    assert "SWARM_USER='test-user'" in page and "URLSearchParams(location.search).get('user')||'demo'" in page
+    assert 'id="swarmlib"' in page and "Forged by the swarm" in page and "/ideas?user='+SWARM_USER" in page
+    assert 'id="composer"' in page and "$('composer').hidden=true" in page and "read-only" in page
+    assert forge_run.TEST_USER == "test-user"                              # the page and the runs agree on whose they are

@@ -6,7 +6,7 @@
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}</script>
 </head><body>
 <header class="bar">
-  <button class="brand" onclick="location.hash=''"><i></i>Gadget Forge</button>
+  <button class="brand" onclick="goHome()"><i></i>Gadget Forge</button>
   <span class="title" id="title"></span>
   <div class="rail" id="rail"></div>
   <span class="grow"></span>
@@ -25,6 +25,8 @@
   <div class="note" id="note"></div>
   <a class="benchcard" id="benchcard" href="/bench.html" hidden></a>
   <div class="lib" id="lib"></div>
+  <div id="swarmhead" class="swarmhead" hidden><h2>Forged by the swarm</h2><p class="dim">Test projects the crew forges on its own, from a title and a description. Open one to see what it built.</p></div>
+  <div class="lib" id="swarmlib"></div>
 </section>
 <section class="idea" id="idea" hidden>
   <div class="stage">
@@ -45,7 +47,8 @@
     <div class="pin" id="pin"></div>
     <div class="log" id="chat"></div>
     <div class="workingbar" id="workingbar" hidden></div>
-    <form class="composer" onsubmit="return sendMsg(event)">
+    <p class="dim" id="swarmnote" hidden>A swarm run: the crew forged this on its own, and a test user answered its questions. It is read-only.</p>
+    <form class="composer" id="composer" onsubmit="return sendMsg(event)">
       <textarea id="msgtext" rows="1" placeholder="Ask or change something about this idea" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMsg(event)}"></textarea>
       <button class="btn send" title="Send" aria-label="Send"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
     </form>
@@ -55,7 +58,7 @@
 </main>
 <script type="module">
 import {mountAssembly, describe} from '/assembly.js';
-const $=id=>document.getElementById(id), USER='demo';
+const $=id=>document.getElementById(id), SWARM_USER='test-user', USER=new URLSearchParams(location.search).get('user')||'demo', SWARM=USER===SWARM_USER;
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const GATE={goal_spec:['Spec','Goal spec','Testable requirements, interfaces and acceptance before any design'],physics_calcs:['Physics','Physics','Calculations pass their tests'],
   electrical_bench:['Electrical','Electrical','Dev board wiring passes the pre-power checks'],firmware_bench:['Firmware','Firmware','The sketch compiles and behaves as specified in simulation'],mechanical_bench:['Mech','Mechanical','Mechanical checks pass'],
@@ -66,12 +69,14 @@ const KEY={'3d':'asm',wire:'asm',chk:'asm',pwr:'asm',bring:'asm',fw:'asm',bom:'b
 let slug=null, open=new Set(), lastHtml='', lastPin='', shown={asm:null,bom:null}, curTab='3d', T=null, sumCache={}, revCache={};
 const post=async(u,b,method='POST')=>{const r=await fetch(u,{method,headers:{'content-type':'application/json'},body:b?JSON.stringify(b):null});let d={};try{d=await r.json()}catch(e){}
   if(!r.ok||d.error)toast(d.error||d.detail||d.reason||`request failed (${r.status})`);return {ok:r.ok,...d}};
+window.goHome=()=>{if(SWARM&&!location.hash)location.href='/';else location.hash=''};
 window.toast=m=>{let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t)}t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),6000)};
 window.act=async(id,a)=>{if(a==='cancel'&&!confirm('Discard this change? Main stays as it is.'))return;await post(`/jobs/${id}/${a}`);sumCache={};tick()};
 window.tab=t=>{curTab=t;for(const [k,el] of TABS)$(el).hidden=k!==t;$('netchips').hidden=t!=='3d';$('readouts').hidden=t!=='3d';if(t!=='3d')$('selinfo').hidden=true;
   [...$('tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',TABS[i][0]===t));$('nosim').hidden=!!shown[KEY[t]]};
 window.tog=(k,el)=>{el.open?open.add(k):open.delete(k);if(el.open&&k.endsWith('rev'))loadReviews(el.dataset.job,el.dataset.gate,el)};
-function route(){const m=location.hash.match(/^#\/idea\/(.+)$/);slug=m?decodeURIComponent(m[1]):null;$('home').hidden=!!slug;$('idea').hidden=!slug;
+function route(){if(SWARM){$('composer').hidden=true;$('swarmnote').hidden=false}
+  const m=location.hash.match(/^#\/idea\/(.+)$/);slug=m?decodeURIComponent(m[1]):null;$('home').hidden=!!slug;$('idea').hidden=!slug;
   $('title').textContent='';$('rail').innerHTML='';lastHtml='';lastPin='';$('chat').innerHTML='';$('pin').innerHTML='';shown={asm:null,bom:null};clearAsm();$('viewbom').innerHTML='';$('readouts').innerHTML='';window._facts=null;$('nosim').hidden=false;tick()}
 addEventListener('hashchange',route);
 const mark=s=>s==='verified'?'done':s==='running'?'open':s==='failed'?'fail':'';
@@ -204,7 +209,17 @@ async function loadBench(id){try{const d=await (await fetch(`/jobs/${id}/bench?t
   tab(curTab)}catch(e){console.log('bench load failed',e)}}
 async function loadBom(id){try{const b=await (await fetch(`/jobs/${id}/bom`)).json();
   $('viewbom').innerHTML=`<table><tr><th>Part</th><th>Vendor</th><th>Qty</th><th class="r">Cost</th></tr>`+b.lines.map(l=>`<tr><td>${l.ref?`<span class="mono dim">${esc(l.ref)}</span> `:''}${esc(l.name)}${l.reusable?' <span class="tag pending">reusable</span>':''}</td><td>${esc(l.vendor)}</td><td>${l.qty}</td><td class="r mono">$${l.cost.toFixed(2)}</td></tr>`).join('')+`<tr class="tot"><td colspan="3">Total, off-the-shelf parts only</td><td class="r mono">$${b.total.toFixed(2)}</td></tr></table>`}catch(e){}}
-async function home(){try{const [L,P,R]=await Promise.all([fetch('/ideas?user='+USER).then(r=>r.json()),fetch('/messages/pending?user='+USER).then(r=>r.json()),fetch('/runner?user='+USER).then(r=>r.json())]);
+const go=(s,u)=>u?`location.href='/?user=${u}#/idea/${encodeURIComponent(s)}'`:`location.hash='#/idea/${encodeURIComponent(s)}'`;
+function swarmTile(i,busy){const g=i.gates||[],ok=g.filter(x=>x==='verified').length,done=i.onMain;
+  const line=busy?'<span class="ln act">The crew is working</span>':done?`<span class="ln ok">All ${g.length} gates passed</span>`:`<span class="ln ${ok?'':'warn'}">Stopped after ${ok} of ${g.length} gates</span>`;
+  return `<button class="tile" onclick="${go(i.slug,SWARM?null:SWARM_USER)}"><svg class="i cube" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><span class="tt"><b>${esc(i.title)}</b><span class="lines">${line}</span></span><span class="st">swarm run</span></button>`}
+async function swarmList(el){try{const [L,S]=await Promise.all([fetch('/ideas?user='+SWARM_USER).then(r=>r.json()),fetch('/swarm/runs').then(r=>r.json())]);
+  const working=S.running&&S.running[0]==='swarm';
+  $('swarmhead').hidden=SWARM||!L.length;
+  $(el).innerHTML=L.map((i,n)=>swarmTile(i,working&&n===0&&!i.onMain&&i.pending)).join('')}catch(e){console.log(e)}}
+async function home(){if(SWARM){$('askform').hidden=true;$('askmeta').hidden=true;document.querySelector('#home h1').textContent='Forged by the swarm';return swarmList('lib')}
+  swarmList('swarmlib');
+  try{const [L,P,R]=await Promise.all([fetch('/ideas?user='+USER).then(r=>r.json()),fetch('/messages/pending?user='+USER).then(r=>r.json()),fetch('/runner?user='+USER).then(r=>r.json())]);
   runPill(R);
   $('askmeta').innerHTML=!R.claude?'Claude Code is not installed on this computer yet; you can still forge from the Claude desktop app. <a href="/bench.html#conversations">Setup</a>':
     !R.enabled?'Conversations are off: what you type is kept until you turn them on in <a href="/bench.html#conversations">Bench settings</a>. You can also ask in the Claude desktop app.':'Claude Code designs it on your Claude plan; Gadget Forge checks every step and shows it here.';
@@ -213,7 +228,7 @@ async function home(){try{const [L,P,R]=await Promise.all([fetch('/ideas?user='+
   $('lib').innerHTML=L.map(i=>{const main=i.onMain?`<span class="ln ${i.main&&i.main.stale?'warn':'ok'}">${i.main&&i.main.stale?'On main · stale':'On main · verified'}</span>`:'<span class="ln">Not on main yet</span>';
     const p=i.pending,pend=p?`<span class="ln ${p.stale?'warn':p.status==='awaiting_merge'?'act':''}">${p.status==='awaiting_merge'?(p.stale?'1 change · stale, re-run before merging':'1 change waiting for you'):'1 change in progress'}</span>`:'';
     const stl=i.stalled?`<span class="ln warn">${i.stalled} stalled</span>`:'';
-    return `<button class="tile" onclick="location.hash='#/idea/${encodeURIComponent(i.slug)}'"><svg class="i cube" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><span class="tt"><b>${esc(i.title)}</b><span class="lines">${main}${pend}${stl}${busy.has(i.slug)?'<span class="ln act">Claude is working</span>':''}</span></span><span class="st">${i.jobs} run${i.jobs>1?'s':''}</span></button>`}).join('')}catch(e){console.log(e)}}
+    return `<button class="tile" onclick="${go(i.slug)}"><svg class="i cube" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><span class="tt"><b>${esc(i.title)}</b><span class="lines">${main}${pend}${stl}${busy.has(i.slug)?'<span class="ln act">Claude is working</span>':''}</span></span><span class="st">${i.jobs} run${i.jobs>1?'s':''}</span></button>`}).join('')}catch(e){console.log(e)}}
 async function tick(){try{if(slug){await render(await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}`)).json())}
   else home()}catch(e){console.log(e)}}
 
