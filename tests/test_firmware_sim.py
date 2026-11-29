@@ -11,12 +11,13 @@ from forge import gates_electrical
 SKETCH = (Path(__file__).parent / "data" / "face.ino")
 BEH = [{"name": "Dry soil", "sense": {"moisture": 0.1}, "expect_show": "sad face"},
        {"name": "Wet soil", "sense": {"moisture": 0.9}, "expect_show": "happy face"}]
-needs_tools = pytest.mark.skipif(bool(fw.compile_hint() or fw.sim_hint()) or (not shutil.which("arduino-cli") and not shutil.which("avr-gcc")),
+needs_tools = pytest.mark.skipif(bool(fw.sim_hint()) or (not shutil.which("arduino-cli") and not shutil.which("avr-gcc")),
                                  reason="no firmware compiler or simulator on this machine")
 
 
-@pytest.fixture(scope="module")
-def hexfile():
+@pytest.fixture
+def hexfile(monkeypatch):
+    monkeypatch.delenv("GF_FW_OFF", raising=False)
     hexf, log = fw.compile_sketch(SKETCH.read_text())
     assert hexf, log
     return hexf
