@@ -34,17 +34,6 @@
   <p class="sub">When this is on, what you type in the viewer goes to Claude Code on this computer, signed in with your own Claude plan. Gadget Forge never sees your login, removes any API key before starting Claude Code, and never lets it merge: merging stays a button you press.</p>
   <div class="convo" id="convo"></div>
 
-  <h2 id="hugging-face">Hugging Face</h2>
-  <p class="sub">A Hugging Face token lets Gadget Forge call models on your account. It is kept in a file on this computer that only the server reads, and it is never shown again after you save it.</p>
-  <div class="convo">
-    <div id="hf-status">Checking…</div>
-    <div class="row"><input id="hf-token" type="password" autocomplete="off" spellcheck="false" placeholder="hf_..." style="font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:8px 10px;flex:1;min-width:220px"><button class="btn go2 sm" id="hf-save">Save</button><button class="btn ghost sm" id="hf-remove">Remove</button></div>
-    <div class="dim" id="hf-msg"></div>
-    <div class="row"><button class="btn ghost sm" id="space-test-run" disabled>Run the Space test</button><span class="dim" id="space-test-why">Save a Hugging Face token first: the Space test calls the Spaces with it.</span></div>
-    <div id="space-test-state"></div>
-    <div id="space-test-results"></div>
-  </div>
-
   <h2>Part vendors</h2>
   <p class="dim">Where Gadget Forge points you for parts and datasheets. Edit to match where you actually buy.</p>
   <div class="vendors" id="vendors"></div>
@@ -79,42 +68,5 @@ window.setRunner=async(on,go)=>{if(on&&!go&&!confirm('The spike has not confirme
   await fetch('/runner',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,enabled:on})});convo()};
 $('save').onclick=async()=>{const r=await fetch('/bench',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,printerId:$('printer').value,boardId:$('board').value||null,breadboardId:$('bb').value||null})});
   if(r.ok){render(await r.json());$('saved').textContent='Saved.'}else{$('saved').textContent='Could not save: '+(await r.text()).slice(0,120)}};
-const HF='/secrets/hf-token';
-function hfPaint(set){$('hf-status').innerHTML=set?'<b>A token is set.</b>':'<b>No token is set.</b>';$('hf-remove').disabled=!set;hfSet=!!set;stButton()}
-async function hf(method,body){$('hf-msg').textContent='';
-  try{const r=await fetch(HF,{method,headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined}),d=await r.json().catch(()=>({}));
-    if(!r.ok){$('hf-msg').textContent=typeof d.detail==='string'?d.detail:'That did not work. Nothing was changed.';return false}
-    hfPaint(d.set);return true}
-  catch(e){$('hf-msg').textContent='Could not reach Gadget Forge. Nothing was changed.';return false}}
-$('hf-save').onclick=async()=>{if(await hf('PUT',{token:$('hf-token').value})){$('hf-token').value='';$('hf-msg').textContent='Saved.'}};
-$('hf-remove').onclick=async()=>{if(await hf('DELETE')){$('hf-token').value='';$('hf-msg').textContent='Removed.'}};
-$('hf-token').onkeydown=e=>{if(e.key==='Enter')$('hf-save').click()};
-let hfSet=false,stRunning=false,stTimer=null;
-const num=(v,n)=>typeof v==='number'&&isFinite(v)?v.toFixed(n):'–';
-function stButton(){$('space-test-run').disabled=!hfSet||stRunning;const why=$('space-test-why');
-  why.textContent=hfSet?'':'Save a Hugging Face token first: the Space test calls the Spaces with it.';why.hidden=hfSet}
-function stTable(d){const errs={};
-  for(const r of d.rows||[])if(!r.call_ok&&(r.call_error||r.error))(errs[r.space]=errs[r.space]||[]).push(r.call_error||r.error);
-  return `<table class="dim" style="border-collapse:collapse;font-size:13.5px"><thead><tr><th align="left">Space</th><th>Proportion error %</th><th>Outline overlap</th><th>Seconds per picture</th><th>Calls that worked</th><th align="left">Failed calls</th></tr></thead><tbody>`+
-    (d.spaces||[]).map(s=>`<tr><td><code>${esc(s.space)}</code></td><td align="center">${num(s.mean_proportion_error_pct,1)}</td><td align="center">${num(s.mean_outline_overlap,2)}</td><td align="center">${num(s.mean_seconds,1)}</td><td align="center">${esc(s.calls_ok??0)} of ${esc(s.calls??0)}</td><td>${(errs[s.space]||[]).map(esc).join(', ')||'–'}</td></tr>`).join('')+'</tbody></table>'}
-function stPaint(d){stRunning=d.state==='running';stButton();clearTimeout(stTimer);
-  const state=$('space-test-state'),out=$('space-test-results');
-  if(stRunning){state.textContent='The Space test is running. This page will show the results when it is over.';stTimer=setTimeout(st,2000)}
-  else if(d.state==='finished'){state.textContent='Last Space test:';
-    out.innerHTML=`<img src="/space-test/contact_sheet.png?t=${Date.now()}" alt="Contact sheet of the Space test" style="max-width:100%;border:1px solid var(--rule);border-radius:8px">`+stTable(d);return}
-  else if(d.state==='failed'){state.textContent='The last Space test failed: '+(d.error||'unknown error')+'.';
-    if(typeof d.module==='string'&&d.module){
-      out.innerHTML=`<p class="dim">The Python package <code>${esc(d.module)}</code> is not installed where Gadget Forge runs. Restart Gadget Forge with the restart script in the scripts folder, <code>scripts/restart_viewer.command</code>: it installs what is missing. Then press Run the Space test again.</p>`;return}}
-  else state.textContent='The Space test has not been run yet.';
-  out.innerHTML=''}
-async function st(){try{stPaint(await (await fetch('/space-test')).json())}
-  catch(e){$('space-test-state').textContent='Could not reach Gadget Forge to ask about the Space test.'}}
-$('space-test-run').onclick=async()=>{$('space-test-run').disabled=true;
-  try{const r=await fetch('/space-test/run',{method:'POST'}),d=await r.json().catch(()=>({}));
-    if(!r.ok){$('space-test-state').textContent=typeof d.detail==='string'?d.detail:'The Space test did not start.';stButton();return}
-    stPaint(d)}
-  catch(e){$('space-test-state').textContent='Could not reach Gadget Forge. The Space test did not start.';stButton()}};
-hf('GET');
-st();
 load();
 </script></body></html>
