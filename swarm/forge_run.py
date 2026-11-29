@@ -68,7 +68,8 @@ def choices_prompt(persona, idea, off):
     rows = []
     for d in off["decisions"]:
         rows.append(f"{d['id']}: {d['question']}")
-        rows += [f"  - {o['id']}: {o['name']}. {o['line']} (+${o.get('extra_cost_cad', 0):.2f}, size {o.get('size', 'same')})" for o in d["options"]]
+        cost = lambda o: "cost unknown" if o.get("extra_cost_cad") is None else f"+${o['extra_cost_cad']:.2f}"
+        rows += [f"  - {o['id']}: {o['name']}. {o['line']} ({cost(o)}, size {o.get('size', 'same')})" for o in d["options"]]
     return (f"{persona}\n\nYou asked for this gadget:\n{idea}\n\nThe designers offer you these choices. Pick one option for each, as "
             "you would for yourself.\n\n" + "\n".join(rows) + "\n\nAnswer with JSON only, mapping each decision id to the option id "
             'you pick, for example {"power": "usb"}.')
@@ -220,6 +221,15 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
             parts.give_up(db, r["_id"], "the forge ended before this part was looked for")
         record = _save(run_id, db, project, slug, job, status, turns, asked, started)
         if job and job["status"] not in ENDED:                                  # an unfinished job is not left open
+            from forge import session
+            session.cancel(db, str(job["_id"]))
+        return record
+    except Exception as e:                       # a broken run is still a result: saved, with why, and its job closed
+        import traceback
+        asked.append({"asked": "the forge loop stopped", "answered": f"{type(e).__name__}: {e}"[:600],
+                      "where": traceback.format_exc()[-1200:]})
+        record = _save(run_id, db, project, slug, job, "error", turns, asked, started)
+        if job and job["status"] not in ENDED:
             from forge import session
             session.cancel(db, str(job["_id"]))
         return record

@@ -143,7 +143,7 @@ def test_the_viewer_starts_a_forge_lists_runs_and_refuses_while_busy(db, monkeyp
     started = []
     monkeypatch.setattr(forge_run, "run", lambda d, project: started.append(project["id"]))
     c = TestClient(api_app.app)
-    assert [p["id"] for p in c.get("/swarm/projects").json()] == ["plant-buddy"]
+    assert [p["id"] for p in c.get("/swarm/projects").json()] == ["plant-buddy", "pong-handheld"]
     assert c.post("/swarm/forge/nope").status_code == 404
     assert c.post("/swarm/forge/plant-buddy").json() == {"started": True, "project": "plant-buddy"}
     for _ in range(200):

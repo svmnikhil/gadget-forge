@@ -97,6 +97,8 @@ def test_the_crew_cannot_choose_and_a_change_does_not_ask_again(db, tmp_path):
 def test_the_test_user_picks_and_a_bad_answer_falls_back_to_the_recommended():
     off = {"decisions": CHOICES["decisions"], "recommended": choices.recommended(CHOICES)}
     prompt = forge_run.choices_prompt("You are a hobbyist.", "A light.", off)
+    unknown = {**off, "decisions": [{**off["decisions"][1], "options": [{**o, "extra_cost_cad": None} for o in off["decisions"][1]["options"]]}]}
+    assert "cost unknown" in forge_run.choices_prompt("p", "i", unknown)
     assert "power: How is it powered?" in prompt and "- cells: AA batteries." in prompt and "+$4.50" in prompt
     assert forge_run._parse_picks('Sure: {"place": "shelf", "power": "cells"}', off) == ({"place": "shelf", "power": "cells"}, [])
     assert forge_run._parse_picks('{"place": "moon"}', off) == ({"place": "desk", "power": "usb"}, ["place", "power"])
