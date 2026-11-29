@@ -26,6 +26,8 @@ def create_job(db, idea_slug, prompt, user, scope=None, steps_override=None, evo
     gates, steps = plan_gates(scope)
     if not evolve:
         gates = [g for g in gates if g["check"] != "human"]
+    else:
+        gates = [g for g in gates if g["check"] != "gate_choices"]      # a change keeps the choices the idea was made with
     if steps_override:
         steps.update(steps_override)
     job = {"ideaSlug": idea_slug, "branch": None, "prompt": prompt, "createdBy": user,

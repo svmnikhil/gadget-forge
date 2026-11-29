@@ -62,6 +62,31 @@ def test_user_prompt(persona, idea, messages):
             "decide. If it asked nothing, reply only: Carry on. Write the reply and nothing else.")
 
 
+def choices_prompt(persona, idea, off):
+    """What the test user is asked when the crew offers design choices."""
+    rows = []
+    for d in off["decisions"]:
+        rows.append(f"{d['id']}: {d['question']}")
+        rows += [f"  - {o['id']}: {o['name']}. {o['line']} (+${o.get('extra_cost_cad', 0):.2f}, size {o.get('size', 'same')})" for o in d["options"]]
+    return (f"{persona}\n\nYou asked for this gadget:\n{idea}\n\nThe designers offer you these choices. Pick one option for each, as "
+            "you would for yourself.\n\n" + "\n".join(rows) + "\n\nAnswer with JSON only, mapping each decision id to the option id "
+            'you pick, for example {"power": "usb"}.')
+
+
+def _parse_picks(answer, off):
+    """The test user's picks from its answer; any decision it did not answer validly gets the recommended option."""
+    import re
+    got = {}
+    m = re.search(r"\{.*\}", answer or "", re.S)
+    if m:
+        try:
+            got = {str(k): str(v) for k, v in json.loads(m.group(0)).items()}
+        except ValueError:
+            got = {}
+    return {d["id"]: got[d["id"]] if got.get(d["id"]) in [o["id"] for o in d["options"]] else off["recommended"][d["id"]]
+            for d in off["decisions"]}
+
+
 def _progress(db, job, slug):
     """A fingerprint of everything a turn can move: gate tries and results, and the parts asked for."""
     tries = db.actions.count_documents({"jobId": job["_id"], "kind": "gate", "status": {"$in": ["verified", "failed"]}})
@@ -153,6 +178,13 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
             if last_run and last_run.get("status") == "error":
                 status = "error"
                 break
+            if job["status"] == "awaiting_choices":                 # the crew offered options: the test user picks
+                from forge import session
+                off = session.offered_choices(db, str(job["_id"]))
+                picked = _parse_picks(ask_user(choices_prompt(persona, idea, off)), off)
+                session.choose(db, str(job["_id"]), picked, "the test user")
+                asked.append({"asked": "; ".join(d["question"] for d in off["decisions"])[:600],
+                              "answered": "; ".join(f"{k}: {v}" for k, v in picked.items())[:600]})
             pending = _mine(db, slug)                               # for example: a part was found, carry on
             if not pending:
                 said = thread.messages(db, TEST_USER, slug)

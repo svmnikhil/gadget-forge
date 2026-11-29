@@ -1,6 +1,16 @@
 # The method decides WHAT must be proven. Deterministic; no model reads or writes this at run time.
 v1_rule: "Benchtop build from off-the-shelf parts (catalogue v1Allowed): a programmable dev board on a breadboard or perfboard. No custom PCB before V2."
 gates:
+  - gateId: design_choices
+    role: Steve
+    with: [Tesla, Archie, Linus]
+    check: gate_choices
+    dependsOn: [method]
+    # Before anything is designed: the few decisions that shape the gadget most, offered as options. The user
+    # picks; the picks bind every later gate. The idea itself is never changed here.
+    thresholds: {}
+    steps:
+      - {kind: write, label: "phase-0/choices.json"}
   - gateId: goal_spec
     role: Steve
     check: gate_goal_spec

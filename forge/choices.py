@@ -1,0 +1,159 @@
+"""The user's design choices: a few decisions the crew offers before anything is designed, each a row of tiles.
+
+The brief is the user's and is never changed here. A decision is about how the gadget is made, never what it is.
+The crew proposes the decisions and their options once, code checks their shape, the user picks, and the picks
+bind every later gate. Two decisions are always asked: where the gadget lives (Steve) and how it is powered
+(Tesla). The crew cannot pick for the user.
+
+Files, in the idea's folder: phase-0/choices.json (what was offered) and phase-0/picks.json (what was chosen).
+"""
+import json
+from pathlib import Path
+from typing import Optional
+
+from pydantic import BaseModel, Field
+
+CREW = ("Steve", "Tesla", "Archie", "Linus")
+REQUIRED = {"place": "Steve", "power": "Tesla"}      # decision id -> who owns it; asked for every gadget
+POWER = ("usb", "battery", "rechargeable")
+MAX_DECISIONS, MAX_WORDS = 5, {"question": 10, "name": 4, "line": 14}
+
+
+class Sets(BaseModel):
+    """What an option fixes for the code. Every field is optional."""
+    power: Optional[str] = Field(None, description="for the power decision: usb, battery (cells the user replaces) or rechargeable")
+    breadboardId: Optional[str] = Field(None, description="a breadboard partId from the brief, when the option changes the breadboard the build is made on")
+    place: Optional[str] = Field(None, description="for the place decision: where it lives, in two or three words, e.g. 'desk, by the pot'")
+    seen_from: Optional[str] = Field(None, description="for the place decision: front, above or side: where the person's eyes are")
+
+
+class Option(BaseModel):
+    id: str = Field(description="short id, unique in its decision, e.g. usb")
+    name: str = Field(description="the tile's name, at most 4 words")
+    line: str = Field(description="what choosing it means for the user, one line, at most 14 words")
+    extra_cost_cad: float = Field(ge=0, description="what this option adds to the parts cost, from catalogue prices; 0 if nothing")
+    size: str = Field("same", description="what it does to the finished size: smaller, same or larger")
+    sets: Sets = Field(default_factory=Sets)
+    recommended: bool = Field(False, description="true on exactly one option of each decision: the one you would pick")
+
+
+class Decision(BaseModel):
+    id: str = Field(description="short id, unique; 'place' and 'power' are required")
+    owner: str = Field(description="whose decision this is: Steve, Tesla, Archie or Linus")
+    question: str = Field(description="what the user is choosing, at most 10 words, about how it is made and never what it is")
+    options: list[Option] = Field(min_length=2, max_length=4)
+
+
+class ChoiceSet(BaseModel):
+    decisions: list[Decision] = Field(min_length=2, max_length=MAX_DECISIONS,
+                                      description="2 to 5 decisions in all. Offer one only when its options would make gadgets "
+                                                  "the user could tell apart or pay differently for.")
+
+
+def files(ddir):
+    d = Path(ddir) / "phase-0"
+    return d / "choices.json", d / "picks.json"
+
+
+def offered(ddir):
+    f = files(ddir)[0]
+    return json.loads(f.read_text()) if f.exists() else None
+
+
+def picks(ddir):
+    f = files(ddir)[1]
+    return json.loads(f.read_text()) if f.exists() else None
+
+
+def chosen(ddir):
+    """The picked option of every decision, as [{id, owner, question, name, line, sets, extra_cost_cad}], or []."""
+    off, got = offered(ddir), picks(ddir)
+    if not off or not got:
+        return []
+    out = []
+    for d in off["decisions"]:
+        o = next((o for o in d["options"] if o["id"] == got["picks"].get(d["id"])), None)
+        if o:
+            out.append({"id": d["id"], "owner": d["owner"], "question": d["question"], "name": o["name"], "line": o["line"],
+                        "sets": {k: v for k, v in o.get("sets", {}).items() if v}, "extra_cost_cad": o.get("extra_cost_cad", 0)})
+    return out
+
+
+def setting(ddir, key):
+    """What the user's picks fix for `key` (power, breadboardId, place, seen_from), or None."""
+    return next((c["sets"][key] for c in chosen(ddir) if c["sets"].get(key)), None)
+
+
+def problems(data, breadboards):
+    """What is wrong with an offered set of decisions. `breadboards` is the set of breadboard partIds that exist."""
+    out, ids = [], [d["id"] for d in data["decisions"]]
+    if len(set(ids)) != len(ids):
+        out.append("decision ids are not unique")
+    for need, owner in REQUIRED.items():
+        d = next((d for d in data["decisions"] if d["id"] == need), None)
+        if not d:
+            out.append(f"the '{need}' decision is missing; it is asked for every gadget")
+        elif d["owner"] != owner:
+            out.append(f"the '{need}' decision is {owner}'s")
+    for d in data["decisions"]:
+        where = f"decision '{d['id']}'"
+        if d["owner"] not in CREW:
+            out.append(f"{where}: owner must be one of {', '.join(CREW)}")
+        if len(d["question"].split()) > MAX_WORDS["question"]:
+            out.append(f"{where}: the question is over {MAX_WORDS['question']} words")
+        oids = [o["id"] for o in d["options"]]
+        if len(set(oids)) != len(oids) or len({o["name"].strip().lower() for o in d["options"]}) != len(oids):
+            out.append(f"{where}: two options share an id or a name")
+        if sum(1 for o in d["options"] if o.get("recommended")) != 1:
+            out.append(f"{where}: exactly one option is recommended")
+        for o in d["options"]:
+            for field in ("name", "line"):
+                if len(o[field].split()) > MAX_WORDS[field]:
+                    out.append(f"{where}, option '{o['id']}': {field} is over {MAX_WORDS[field]} words")
+            if o.get("size", "same") not in ("smaller", "same", "larger"):
+                out.append(f"{where}, option '{o['id']}': size is smaller, same or larger")
+            s = o.get("sets") or {}
+            if s.get("power") and s["power"] not in POWER:
+                out.append(f"{where}, option '{o['id']}': power is one of {', '.join(POWER)}")
+            if s.get("breadboardId") and s["breadboardId"] not in breadboards:
+                out.append(f"{where}, option '{o['id']}': {s['breadboardId']} is not a breadboard in the catalogue")
+            if s.get("seen_from") and s["seen_from"] not in ("front", "above", "side"):
+                out.append(f"{where}, option '{o['id']}': seen_from is front, above or side")
+        if d["id"] == "power" and any(not (o.get("sets") or {}).get("power") for o in d["options"]):
+            out.append("every option of the power decision sets power")
+        if d["id"] == "place" and any(not (o.get("sets") or {}).get("place") or not (o.get("sets") or {}).get("seen_from") for o in d["options"]):
+            out.append("every option of the place decision sets place and seen_from")
+    return out
+
+
+def gate_choices(design_dir):
+    """The offered decisions have the right shape. Gates are code. Returns (passed, output, input_paths)."""
+    from .tray import bench_parts
+    f = files(design_dir)[0]
+    if not f.exists():
+        return False, "missing choices.json", [f]
+    data = json.loads(f.read_text())
+    bad = problems(data, {k for k, p in bench_parts().items() if p.get("category") == "breadboard"})
+    if bad:
+        return False, "; ".join(bad)[:900], [f]
+    n = sum(len(d["options"]) for d in data["decisions"])
+    return True, f"ok: {len(data['decisions'])} decisions, {n} options; waiting for the user to choose", [f]
+
+
+def recommended(data):
+    return {d["id"]: next(o["id"] for o in d["options"] if o.get("recommended")) for d in data["decisions"]}
+
+
+def choose(ddir, picked, by):
+    """Record the user's picks. Every decision must be answered with one of its options. Returns the picks file's content."""
+    off = offered(ddir)
+    if not off:
+        raise ValueError("no choices have been offered for this idea yet")
+    if picks(ddir):
+        raise ValueError("the choices for this idea are already made")
+    for d in off["decisions"]:
+        if picked.get(d["id"]) not in [o["id"] for o in d["options"]]:
+            raise ValueError(f"'{d['id']}' needs one of: {', '.join(o['id'] for o in d['options'])}")
+    data = {"picks": {d["id"]: picked[d["id"]] for d in off["decisions"]}, "by": by}
+    files(ddir)[1].write_text(json.dumps(data, indent=1))
+    return data

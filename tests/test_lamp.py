@@ -139,7 +139,7 @@ def test_every_status_session_writes_is_legal_in_the_validator():
     v = copy.deepcopy(M.VALIDATORS["jobs"])  # apply v3 on top
     class _Fake:  # collMod capture
         def command(self, _c, _n, validator): self.v = validator
-    f = _Fake(); M._v3_cancelled_status(f)
+    f = _Fake(); M._v10_awaiting_choices(f)
     allowed = set(f.v["$jsonSchema"]["properties"]["status"]["enum"])
     gate_allowed = {"pending", "running", "verified", "failed"}
     job_statuses = written - gate_allowed

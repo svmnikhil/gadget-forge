@@ -101,6 +101,23 @@ def merge(job_id: str):
     return _j(r)
 
 
+class Picks(BaseModel):
+    picks: dict[str, str]
+
+
+@app.get("/jobs/{job_id}/choices")
+def choices_offered(job_id: str):
+    return session.offered_choices(db(), job_id)
+
+
+@app.post("/jobs/{job_id}/choices")
+def choices_made(job_id: str, body: Picks):
+    r = session.choose(db(), job_id, body.picks, "user, in the viewer")
+    if not r.get("chosen"):
+        raise HTTPException(409, r.get("reason", "the choices could not be recorded"))
+    return r
+
+
 @app.get("/jobs/{job_id}/summary")
 def change_summary(job_id: str):
     job = db().jobs.find_one({"_id": ObjectId(job_id)})

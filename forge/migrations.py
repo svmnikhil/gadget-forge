@@ -161,6 +161,17 @@ def _v9_swarm_events(db):
     db.swarm_events.create_index([("turn", ASCENDING)], name="turn")
 
 
+JOB_STATUSES = ["queued", "running", "awaiting_choices", "awaiting_merge", "merge_approved", "merging", "done", "failed", "cancel", "cancelled"]
+
+
+def _v10_awaiting_choices(db):
+    """A job waits for the user's design choices: 'awaiting_choices' joins the job statuses the database accepts."""
+    import copy as _copy
+    v = _copy.deepcopy(VALIDATORS["jobs"])
+    v["$jsonSchema"]["properties"]["status"]["enum"] = list(JOB_STATUSES)
+    db.command("collMod", "jobs", validator=v)
+
+
 MIGRATIONS = [
     (1, "collections, validators and indexes", _v1_collections_validators_indexes),
     (2, "reviews collection and review action kind (shadow reviewer)", _v2_reviews_shadow),
@@ -171,6 +182,7 @@ MIGRATIONS = [
     (7, "agent swarm: requests have no files yet", _v7_requests),
     (8, "director page: plain lines and cards on work items (adds fields, rewrites nothing)", _v8_director_page),
     (9, "agent swarm: live feed of interactions, kept seven days", _v9_swarm_events),
+    (10, "jobs can wait for the user's design choices", _v10_awaiting_choices),
 ]
 SCHEMA_VERSION = MIGRATIONS[-1][0]
 

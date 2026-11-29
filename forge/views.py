@@ -12,7 +12,7 @@ from datetime import timedelta
 
 from . import gitops, hashes, ledger
 
-OPEN = ("queued", "running", "awaiting_merge", "merge_approved", "merging")
+OPEN = ("queued", "running", "awaiting_choices", "awaiting_merge", "merge_approved", "merging")
 GATE_NAMES = {"goal_spec": "Goal spec", "physics_calcs": "Physics", "electrical_bench": "Electrical", "firmware_bench": "Firmware",
               "mechanical_bench": "Mechanical", "merge_review": "Merge review"}
 SYSTEM_NAMES = {"catalogue": "the parts catalogue", "method": "the gate rules", "printer": "your printer"}
@@ -71,6 +71,8 @@ def job_state(db, job, cur=None, active_run=False):
         label = "stopped: a gate failed four times"
     elif stalled:
         label = "stalled: no progress since " + last.strftime("%b %d %H:%M UTC")
+    elif st == "awaiting_choices":
+        label = "waiting for your choices"
     elif st == "awaiting_merge":
         label = "stale: re-run before merging" if stale else "waiting for your merge review"
     else:

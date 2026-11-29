@@ -69,7 +69,7 @@ def test_a_project_is_forged_end_to_end_with_nobody_present(db):
     assert rec["status"] == "done" and rec["turns"] == 3 and rec["slug"] == state["slug"]
     assert rec["idea"] == "Desk indicator. A light I can switch with a button."            # title and description, nothing else
     assert "example.org" not in state["seen"][0][1][0]
-    assert [g["status"] for g in rec["gates"]] == ["verified"] * 5 and rec["gates"][3]["role"] == "Linus" and rec["gates"][4]["role"] == "Archie"
+    assert [g["status"] for g in rec["gates"]] == ["verified"] * 6 and rec["gates"][4]["role"] == "Linus" and rec["gates"][5]["role"] == "Archie"
     # the test user was asked once, with the conversation, and its answer reached the crew
     assert len(asked) == 1 and "only while you hold the button" in asked[0] and "no electronics background" in asked[0]
     assert rec["questions"] == [{"asked": "Should it stay on after one press, or only while you hold the button?",
@@ -102,7 +102,7 @@ def test_a_forge_that_stops_moving_ends_as_blocked_and_is_still_saved(db):
     assert rec["questions"][0]["answered"] == "Carry on."                                 # no answer came: it does not wait
     assert rec["lastWord"].startswith("Should it stay on")
     assert db.jobs.find_one({"createdBy": U})["status"] == "cancelled"                    # the unfinished job is closed
-    assert rec["gates"][0]["status"] != "verified" and (forge_run.RUNS / rec["runId"] / "record.json").exists()
+    assert rec["gates"][1]["status"] != "verified" and (forge_run.RUNS / rec["runId"] / "record.json").exists()
     assert GATE.state()["running"] is None
 
 

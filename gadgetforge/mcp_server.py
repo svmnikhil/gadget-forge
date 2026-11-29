@@ -122,6 +122,13 @@ def forge_submit(job_id: str, gate: str, design: dict, lesson: str = "") -> dict
 
 
 @mcp.tool()
+def forge_choose(job_id: str, picks: dict) -> dict:
+    """Record the user's design choices: {decision id: option id} for every decision offered. Call it only with
+    what the user themselves picked, after showing them the options from forge_brief. Never choose for them."""
+    return _quiet(session.choose, db(), job_id, picks, "user, through Claude")
+
+
+@mcp.tool()
 def forge_need_part(job_id: str, what: str, must: list[str]) -> dict:
     """The design needs a part that is not in bench_parts. Say `what` it is in plain words and list what it `must`
     do, with numbers where they matter (supply voltage, size, range, resolution). Never substitute a weaker part

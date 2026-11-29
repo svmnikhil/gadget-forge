@@ -122,7 +122,7 @@ def wire_then_code(db, jid, design, lesson=None):
 def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     db = env
     job = session.start(db, PROMPT, "nikhil")
-    assert job["kind"] == "new" and job["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "body_bench"]
+    assert job["kind"] == "new" and job["gates"] == ["design_choices", "goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "body_bench"]
     jid = job["jobId"]
     assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 21   # planned up front
 
@@ -174,7 +174,7 @@ def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     assert "cover" not in json.dumps(views.summary(db, session._job(db, jid))["notProven"])
 
     j = db.jobs.find_one()
-    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 5
+    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 6
     assert db.ideas.find_one({"slug": j["ideaSlug"]})["mainSha"] == r["commit"]
     assert (gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-5" / "connections.json").exists()
     p6 = gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-6"

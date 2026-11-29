@@ -19,7 +19,7 @@ from typing import Optional
 from bson import ObjectId
 from pydantic import BaseModel, Field, ValidationError
 
-from . import bench, gitops, hashes, ledger
+from . import bench, choices, gitops, hashes, ledger
 from . import gates as gate_checks
 from .learnings import write_learning
 from .plan import gate_defs
@@ -176,11 +176,18 @@ def _role_text(gate):
     return "\n\n".join(f.read_text() for f in files if f.exists())
 
 
-SCHEMAS = {"gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_firmware_bench": FirmwareDesign,
+SCHEMAS = {"gate_choices": choices.ChoiceSet, "gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_firmware_bench": FirmwareDesign,
            "gate_mechanical_bench": CoverDesign, "gate_body": BodyDesign}
-RUN = {"gate_goal_spec": gate_checks.gate_goal_spec, "gate_physics": gate_checks.gate_physics, "gate_electrical_bench": gate_checks.gate_electrical_bench,
+RUN = {"gate_choices": choices.gate_choices, "gate_goal_spec": gate_checks.gate_goal_spec, "gate_physics": gate_checks.gate_physics, "gate_electrical_bench": gate_checks.gate_electrical_bench,
        "gate_firmware_bench": gate_checks.gate_firmware_bench,
        "gate_mechanical_bench": gate_checks.gate_mechanical_bench, "gate_body": gate_checks.gate_body}
+
+
+def _write_choices(design, ddir, record, _job, db=None):
+    f = choices.files(ddir)[0]
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(design.model_dump(), indent=1))
+    record("write", "phase-0/choices.json", result=", ".join(d.question for d in design.decisions)[:400])
 
 
 def _write_spec(design, ddir, record, _job, db=None):
@@ -204,13 +211,15 @@ def _write_physics(design, ddir, record, _job):
     record("write", "phase-3/assumptions.md")
 
 
-def _bench_ids(db, user):
+def _bench_ids(db, user, ddir=None):
+    """The board and breadboard the build is made on: the user's bench, unless a design choice names another breadboard."""
     s = db.settings.find_one({"_id": user}) or {}
-    return s.get("boardId") or "board-nano", s.get("breadboardId") or "bb-830"
+    picked = choices.setting(ddir, "breadboardId") if ddir else None
+    return s.get("boardId") or "board-nano", picked or s.get("breadboardId") or "bb-830"
 
 
 def _write_bench(design, ddir, record, job, db=None):
-    board_id, bb_id = _bench_ids(db, job["createdBy"])
+    board_id, bb_id = _bench_ids(db, job["createdBy"], ddir)
     board, breadboard, cat = bench.load_board(board_id, bb_id)
     data = design.model_dump()
     data.update({"boardId": board_id, "breadboardId": bb_id})
@@ -291,7 +300,7 @@ def _write_body(design, ddir, record, job, db=None):
         record("write", "phase-6/body.png")
 
 
-WRITE = {"gate_goal_spec": _write_spec, "gate_physics": _write_physics, "gate_electrical_bench": _write_bench, "gate_firmware_bench": _write_firmware,
+WRITE = {"gate_choices": _write_choices, "gate_goal_spec": _write_spec, "gate_physics": _write_physics, "gate_electrical_bench": _write_bench, "gate_firmware_bench": _write_firmware,
          "gate_mechanical_bench": _write_cover, "gate_body": _write_body}
 
 
@@ -300,6 +309,9 @@ RUBRIC = {
                   "Is anything a user would obviously expect missing from the interfaces?"],
     "physics_calcs": ["Are the constants real for the named parts, not convenient?",
                       "Would the numbers change if the gadget ran for an hour?"],
+    "design_choices": ["Does any option change what the gadget is or does, instead of how it is made?",
+                       "Would the user notice or pay for the difference between the options of each decision?",
+                       "Is a decision missing that will shape this gadget more than one that was asked?"],
     "body_bench": ["Looking at the picture: would a person know which way up it goes and where to look?",
                    "Can every part a person meets be reached or seen through its opening, and can the build be put in and taken out?",
                    "Is the shape made for this gadget's use, or is it a box around the parts?"],
@@ -399,6 +411,11 @@ def brief(db, job_id):
         ledger.set_job(db, job["_id"], status="failed")
         return {**out, "state": "failed", "reason": f"{gate['gateId']} failed {MAX_ATTEMPTS} times"}
     ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+    if gate["check"] != "gate_choices" and choices.offered(ddir) and not choices.picks(ddir):
+        ledger.set_job(db, job["_id"], status="awaiting_choices")
+        return {**out, "state": "awaiting_choices",
+                "next": "The user is choosing between the options you offered. You cannot choose for them. Say in one "
+                        "line that the choices are ready, and end your turn. You are resumed when they have chosen."}
     last_fail = db.actions.find_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "gate", "passed": False},
                                     sort=[("ts", -1)])
     b = {**out, "state": "design", "gate": gate["gateId"], "role": gate["role"], "attempt": attempt, "max_attempts": MAX_ATTEMPTS,
@@ -410,7 +427,33 @@ def brief(db, job_id):
     specf = ddir / "phase-1" / "goalspec.json"
     if specf.exists():
         b["goal_spec"] = json.loads(specf.read_text())
-    if gate["check"] == "gate_goal_spec":
+    made = choices.chosen(ddir)
+    if made:
+        b["the_user_chose"] = {"choices": [{k: c[k] for k in ("id", "question", "name", "line", "sets")} for c in made],
+                               "rule": "These are the user's decisions. Design to them exactly. If one cannot be built, "
+                                       "say which and why, and stop; never swap it for another option."}
+    if gate["check"] == "gate_choices":
+        from .tray import bench_parts, printers
+        _bid, bb_id = _bench_ids(db, job["createdBy"])
+        cat = bench_parts()
+        b["role_instructions"] = "\n\n".join((ROOT / "roles" / f"{n}.md").read_text() for n in choices.CREW if (ROOT / "roles" / f"{n}.md").exists())
+        b["task"] = ("Before anything is designed, offer the user the few decisions that will shape this gadget most. Each "
+                     "crew member offers at most the decisions that are truly theirs, as two to four options. The user's "
+                     "idea is fixed: an option changes how the gadget is made, never what it is or does. Steve asks where "
+                     "it will live; Tesla asks how it is powered; Archie and Linus ask only if a real choice exists for "
+                     "this gadget. The user sees each option as a tile with its name, one line, what it adds to the cost "
+                     "and what it does to the size. Mark the option you would pick as recommended.")
+        b["the_users_bench"] = {"breadboard": {"partId": bb_id, "name": cat[bb_id]["name"], "size_mm": (cat[bb_id].get("mech") or {}).get("bbox")},
+                                "other_breadboards": [{"partId": k, "name": p["name"], "size_mm": (p.get("mech") or {}).get("bbox"), "cost_cad": p.get("unitCost1")}
+                                                      for k, p in cat.items() if p.get("category") == "breadboard" and k != bb_id],
+                                "note": "the finished product cannot be smaller than the breadboard inside it"}
+        b["rules_the_code_checks"] = [
+            f"2 to {choices.MAX_DECISIONS} decisions; 'place' (Steve's) and 'power' (Tesla's) are always among them",
+            "every decision has 2 to 4 options with different names and exactly one recommended",
+            "a question is at most 10 words, a name 4, a line 14",
+            "every power option sets power (usb, battery or rechargeable); every place option sets place and seen_from (front, above or side)",
+            "an option that changes the breadboard names a breadboard partId from the_users_bench"]
+    elif gate["check"] == "gate_goal_spec":
         b["task"] = ("Write the goal spec: the ideal this gadget is judged against, before anything is designed. "
                      "State only what follows from the user's idea and ordinary expectations; every line must be "
                      "testable. Acceptance scenarios drive the firmware and the simulator later, and interfaces "
@@ -511,7 +554,7 @@ def brief(db, job_id):
             "each scenario's screen is saved as a picture for the reviewer; draw it so a person can tell the scenarios apart at a glance"]
         b["behaviour_to_implement"] = json.loads(beh.read_text()) if beh.exists() else []
     else:
-        board_id, bb_id = _bench_ids(db, job["createdBy"])
+        board_id, bb_id = _bench_ids(db, job["createdBy"], ddir)
         board, breadboard, cat = bench.load_board(board_id, bb_id)
         beh = ddir / "phase-3" / "behaviour.json"
         b["task"] = (f"Design the benchtop circuit on the user's {board['name']} (reference U1, {board['logic_v']} V logic, powered "
@@ -560,6 +603,9 @@ def submit(db, job_id, gate_id, design, lesson=None):
     idx, gate, sysh = _current(db, job)
     if gate is None or gate["gateId"] != gate_id or gate["check"] == "human":
         return {"accepted": False, "reason": f"the gate that needs work now is {gate['gateId'] if gate else 'none'}, not {gate_id}; call forge_brief"}
+    wait_dir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+    if gate["check"] != "gate_choices" and choices.offered(wait_dir) and not choices.picks(wait_dir):
+        return {"accepted": False, "reason": "the user has not chosen yet; nothing is designed before they do. End your turn."}
     attempt = _attempt(db, job, gate)
     if attempt > MAX_ATTEMPTS:
         ledger.set_job(db, job["_id"], status="failed")
@@ -646,6 +692,37 @@ def cancel(db, job_id):
     return {"cancelled": True}
 
 
+def offered_choices(db, job_id):
+    """What the user is asked to choose, their picks if made, and the idea the choices cannot change."""
+    job = _job(db, job_id)
+    ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+    off = choices.offered(ddir)
+    return {"jobId": str(job["_id"]), "idea": _idea_text(job), "status": job["status"], "decisions": (off or {}).get("decisions", []),
+            "picks": (choices.picks(ddir) or {}).get("picks"), "recommended": choices.recommended(off) if off else {}}
+
+
+def choose(db, job_id, picked, by="user"):
+    """The user's picks. Recorded once, committed, and the forge is woken to carry on with them."""
+    from . import thread
+    job = _job(db, job_id)
+    if job["status"] in ("done", "failed", "cancelled"):
+        return {"chosen": False, "reason": f"job is {job['status']}"}
+    ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+    try:
+        choices.choose(ddir, picked, by)
+    except ValueError as e:
+        return {"chosen": False, "reason": str(e)}
+    gitops.commit(f"{job['ideaSlug']}: the user's design choices")
+    ledger.set_job(db, job["_id"], status="running")
+    made = choices.chosen(ddir)
+    db.actions.insert_one({"jobId": job["_id"], "gateId": "design_choices", "kind": "plan", "label": "the user chose", "status": "verified",
+                           "attempt": 1, "planned": False, "ts": ledger.now(), "result": "; ".join(f"{c['question']} {c['name']}" for c in made)[:600]})
+    thread.say(db, job["createdBy"], job["ideaSlug"],
+               "[From Gadget Forge, not the user] The user has chosen: " + "; ".join(f"{c['question']} -> {c['name']}" for c in made)
+               + ". Call forge_brief and carry on with the design, to these choices exactly.", "system", role="user", status="queued")
+    return {"chosen": True, "choices": made}
+
+
 def status(db, job_id):
     job = _job(db, job_id)
     gates = []
@@ -706,7 +783,10 @@ def evidence(db, job_id, gate_id):
         return f.read_text()[:limit] if f.exists() else None
 
     out = {"jobId": str(job["_id"]), "gate": gate_id, "goal_spec": txt("phase-1/goalspec.json"), "renders": []}
-    if gate_id == "goal_spec":
+    if gate_id == "design_choices":
+        out["idea"] = _idea_text(job)
+        out["choices"] = txt("phase-0/choices.json")
+    elif gate_id == "goal_spec":
         out["idea"] = _idea_text(job)
     elif gate_id == "physics_calcs":
         out["calcs_py"] = txt("phase-3/calcs.py")

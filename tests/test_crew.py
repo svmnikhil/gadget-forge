@@ -38,7 +38,7 @@ def test_a_gate_can_bring_a_second_member_and_the_job_keeps_it():
     gate = {"gateId": "x", "role": "Tesla", "with": ["Linus"]}
     text = session._role_text(gate)
     assert text.index("# Tesla") < text.index("# Linus")
-    assert all("with" not in g for g in plan.plan_gates()[0])            # no gate uses it today; the plan would carry it
+    assert [g["gateId"] for g in plan.plan_gates()[0] if "with" in g] == ["design_choices"]   # the whole crew offers the choices
 
 
 def test_the_goal_spec_is_steves():
