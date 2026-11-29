@@ -56,12 +56,7 @@ def connect():
             if localdb.is_local(uri):
                 localdb.ensure_running()
             from pymongo import MongoClient
-            try:                                  # the Swarm page's footer shows the driver's own commands
-                from swarm import events as _events
-                listeners = [_events.listener()]
-            except Exception:
-                listeners = []
-            _client = MongoClient(uri, serverSelectionTimeoutMS=15000, event_listeners=listeners)
+            _client = MongoClient(uri, serverSelectionTimeoutMS=15000)
     db = _client[os.environ.get("MONGODB_DB", "forge")]
     if not _migrated:
         from . import migrations

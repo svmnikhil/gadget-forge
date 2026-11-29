@@ -1,6 +1,6 @@
 """One model session at a time, across everything this process starts.
 
-The viewer's idea conversations (forge/runner.py) and the swarm's turns (swarm/supervisor.py) both pass
+The viewer's idea conversations (forge/runner.py) and the swarm's turns both pass
 through this gate. A person's forging has priority: a swarm turn that is already running finishes, but no
 new swarm turn starts while a person's message is waiting or running.
 

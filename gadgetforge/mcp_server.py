@@ -224,42 +224,6 @@ def forge_cancel(job_id: str) -> dict:
     return session.cancel(db(), job_id)
 
 
-def _swarm_ctx():
-    """The swarm turn this server was started for, set by the supervisor. Empty anywhere else, so the desktop
-    plugin and idea conversations cannot use the swarm's tools."""
-    if SOURCE != "swarm":
-        return {}
-    from swarm import apply as swarm_apply
-    return {"agent": os.environ.get("GF_SWARM_AGENT"), "item": os.environ.get("GF_SWARM_ITEM"),
-            "turn": os.environ.get("GF_SWARM_TURN"), "worktree": os.environ.get("GF_SWARM_WORKTREE"),
-            "capabilities": swarm_apply.capabilities()}
-
-
-@mcp.tool()
-def swarm_brief(agent: str, item: str) -> dict:
-    """Swarm turns only. What this turn must do: the item, the files it may change, its acceptance test,
-    approaches that already failed and earlier attempts. Call it first."""
-    from swarm import tools
-    return tools.brief(db(), agent, item, _swarm_ctx())
-
-
-@mcp.tool()
-def swarm_submit(item: str, kind: str, payload: dict) -> dict:
-    """Swarm turns only. Submit a design, an examined verdict, an approach, a handoff or a release.
-    Code checks it and moves the item; a refusal says why and changes nothing."""
-    from swarm import tools
-    return _quiet(tools.submit, db(), item, kind, payload, _swarm_ctx())
-
-
-@mcp.tool()
-def swarm_run(item: str, check: str) -> dict:
-    """Swarm turns only. Run a check on the work in progress: fast, full, or acceptance_on_base. The conductor
-    may also run `space_test`: Gadget Forge's server runs the live Space test with the saved token and reports.
-    Returns at most 15 lines; the log path is the last one."""
-    from swarm import tools
-    return _quiet(tools.run, db(), item, check, _swarm_ctx())
-
-
 def main():
     _quiet(db)        # local server up and schema current before the first tool call or page load
     start_viewer()

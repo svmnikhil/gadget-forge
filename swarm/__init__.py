@@ -1,4 +1,5 @@
-"""The agent swarm that improves Gadget Forge's own repo. Design: docs/agent-swarm.md (claude.ai project).
+"""The swarm that improves Gadget Forge's crew. Version 2 design: swarm-v2.md (claude.ai project).
 
-Code here decides; agents propose. Nothing in this package calls a model.
+The first swarm was removed on 2026-11-28; its last commit is the tip of branch sw1. What remains from it:
+the one-session-at-a-time gate (gate.py) and the token store (secrets.py).
 """
