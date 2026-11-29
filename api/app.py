@@ -6,6 +6,7 @@ import os
 import re
 import signal
 import subprocess
+import threading
 from pathlib import Path
 
 from bson import ObjectId
@@ -290,6 +291,34 @@ def model_stl(job_id: str):
 @app.get("/jobs/{job_id}/enclosure")
 def enclosure(job_id: str):
     return json.loads(_design_file(job_id, "phase-6/enclosure.json"))
+
+
+# ---- the swarm: unattended forges of the projects in swarm/projects.yaml -----------------------------
+@app.get("/swarm/projects")
+def swarm_projects():
+    from swarm import forge_run
+    return list(forge_run.projects().values())
+
+
+@app.get("/swarm/runs")
+def swarm_runs():
+    from swarm import forge_run
+    from swarm.gate import GATE
+    return {"running": GATE.state()["running"], "runs": forge_run.records()}
+
+
+@app.post("/swarm/forge/{project_id}")
+def swarm_forge(project_id: str):
+    """Start one unattended forge of a project. It runs in this process, so it takes its turn with everything else."""
+    from swarm import forge_run
+    from swarm.gate import GATE
+    project = forge_run.projects().get(project_id)
+    if not project:
+        raise HTTPException(404, "no such project")
+    if GATE.state()["running"] or GATE.state()["peopleWaiting"]:
+        raise HTTPException(409, "another session is running; try again when it has finished")
+    threading.Thread(target=forge_run.run, args=(db(), project), daemon=True, name="gf-swarm-forge").start()
+    return {"started": True, "project": project_id}
 
 
 _stopping = False

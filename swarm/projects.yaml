@@ -1,0 +1,17 @@
+# The projects the crew is forged against, one epoch at a time.
+#
+# The crew is given `title` and `description` and nothing else. `reference` is the build a person made and
+# documented: the red team judges the crew's output against it. `rival` is the same gadget from a rival tool: the
+# red team asks why a person would pick it over ours. Neither is ever shown to the crew.
+projects:
+  - id: plant-buddy
+    title: Robot Plant Buddy
+    description: >-
+      A little desk robot that sits by a plant pot, reads how moist the soil is in real time, and shows how
+      thirsty the plant is with cute faces on a small screen.
+    reference:
+      site: Instructables
+      url: https://www.instructables.com/I-Built-a-Robot-Plant-Buddy-That-Shows-How-Thirsty/
+    rival:
+      site: Blueprint
+      url: https://www.blueprint.io/s/toRZV0c2J3v9xj0oIZyZ3l1dtwho3uMPcxXkAo6Kenc

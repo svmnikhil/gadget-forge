@@ -1,0 +1,152 @@
+"""One unattended forge of one project, saved whole.
+
+This is the first step of an epoch: the crew forges a project from its title and description alone, with a test
+user standing in for the customer, and the swarm only watches. Nothing here changes Gadget Forge.
+
+    run(db, project)  -> the run's record, also written to data/swarm/runs/<runId>/record.json
+
+What is kept is the end result, never the journey: the design's files as the gates left them, what the customer
+was asked and told (that is Steve's output), and one record of how it ended. Tool calls, retries and session
+logs are not copied into the run.
+"""
+import hashlib
+import json
+import shutil
+import uuid
+from pathlib import Path
+
+from forge import gitops, ledger, parts, thread
+from forge.runner import Runner
+
+from .gate import GATE
+
+ROOT = Path(__file__).resolve().parent.parent
+RUNS = ROOT / "data" / "swarm" / "runs"
+TEST_USER = "test-user"                 # the swarm's forges never touch a real user's ideas or settings
+BENCH = {"boardId": "board-nano", "breadboardId": "bb-830", "printerId": "generic-220"}
+MAX_TURNS = 12
+ENDED = ("done", "failed", "cancelled")
+PERSONA = ("You are a hobbyist with no electronics background. You own an Arduino Nano, a full-size solderless "
+           "breadboard, a 3D printer and a USB cable, and you are happy to buy a few inexpensive parts. You want the "
+           "gadget you asked for and nothing more.")
+
+
+def projects():
+    """The projects file, by id."""
+    import yaml
+    return {p["id"]: p for p in yaml.safe_load((ROOT / "swarm" / "projects.yaml").read_text())["projects"]}
+
+
+def records():
+    """Every saved run, newest first, without the file hashes."""
+    out = []
+    for f in sorted(RUNS.glob("*/record.json"), reverse=True) if RUNS.exists() else []:
+        r = json.loads(f.read_text())
+        out.append({k: v for k, v in r.items() if k != "files"} | {"fileCount": len(r.get("files", {}))})
+    return out
+
+
+def idea_text(project):
+    """The whole prompt the crew gets: a title and a description. Nothing about how anyone built it."""
+    title, desc = str(project["title"]).strip(), str(project.get("description") or "").strip()
+    return f"{title}. {desc}".strip() if desc else title
+
+
+def test_user_prompt(persona, idea, messages):
+    said = "\n".join(f"{'You' if m['role'] == 'user' else 'Gadget Forge'}: {m['text']}" for m in messages
+                     if m.get("role") in ("user", "assistant"))[-6000:]
+    return (f"{persona}\n\nYou asked Gadget Forge for this:\n{idea}\n\nThe conversation so far:\n{said}\n\n"
+            "Reply to Gadget Forge's last message as this person would, in one to three plain sentences. If it asks "
+            "you to choose, choose. If it asks something you would not know, say you do not know and that it should "
+            "decide. If it asked nothing, reply only: Carry on. Write the reply and nothing else.")
+
+
+def _mine(db, slug):
+    return [m for m in thread.queued(db) if m["userId"] == TEST_USER and m["slug"] == slug]
+
+
+def _hash(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _save(run_id, db, project, slug, job, status, turns, asked, started):
+    """Copy the design as it stands and write the record. -> the record."""
+    out = RUNS / run_id
+    out.mkdir(parents=True, exist_ok=True)
+    files = {}
+    if slug:
+        src = gitops.design_dir(TEST_USER, slug)
+        if src.exists():
+            shutil.copytree(src, out / "design", dirs_exist_ok=True)
+            files = {str(p.relative_to(out)): _hash(p) for p in sorted((out / "design").rglob("*")) if p.is_file()}
+    said = [{"role": m["role"], "source": m["source"], "text": m["text"]} for m in thread.messages(db, TEST_USER, slug)
+            if m.get("role") in ("user", "assistant")] if slug else []
+    (out / "conversation.json").write_text(json.dumps(said, indent=1))
+    gates = []
+    for g in (job or {}).get("gates", []):
+        tries = db.actions.count_documents({"jobId": job["_id"], "gateId": g["gateId"], "kind": "gate",
+                                            "status": {"$in": ["verified", "failed"]}})
+        last = db.actions.find_one({"jobId": job["_id"], "gateId": g["gateId"], "kind": "gate"}, sort=[("ts", -1)])
+        gates.append({"gate": g["gateId"], "role": g.get("role"), "status": g.get("status"), "attempts": tries,
+                      "output": (last or {}).get("output")})
+    asked_parts = [{"what": r["what"], "status": r["status"], "partId": r.get("partId"), "reason": r.get("reason")}
+                   for r in db.part_requests.find({"userId": TEST_USER, "slug": slug}).sort("ts", 1)] if slug else []
+    cost = sum((r.get("costEstimateUsd") or 0) for r in db.runs.find({"userId": TEST_USER, "startedAt": {"$gte": started}}))
+    record = {"runId": run_id, "project": project, "idea": idea_text(project), "slug": slug,
+              "jobId": str(job["_id"]) if job else None, "status": status, "gates": gates, "turns": turns,
+              "questions": asked, "parts": asked_parts, "costEstimateUsd": round(cost, 2),
+              "startedAt": started.isoformat(), "endedAt": ledger.now().isoformat(), "files": files}
+    (out / "record.json").write_text(json.dumps(record, indent=1))
+    return record
+
+
+def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max_turns=MAX_TURNS):
+    """Forge `project` ({id, title, description, ...}) with nobody present. `turn(db, slug, msgs)` runs one crew
+    turn and `ask_user(prompt)` gets one answer from the test user; tests pass their own."""
+    runner = runner or Runner(lambda: db, user=TEST_USER)
+    turn = turn or (lambda d, slug, msgs: runner._run(d, slug, msgs, unattended=True))
+    ask_user = ask_user or runner.ask_test_user
+    run_id = f"{ledger.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+    if not GATE.try_swarm(f"forge {project.get('id') or project['title']}"):
+        return {"runId": None, "status": "busy", "reason": "another session is running or a person is waiting"}
+    started, slug, job, turns, asked, status = ledger.now(), None, None, 0, [], None
+    try:
+        saved = db.settings.find_one({"_id": TEST_USER}) or {}
+        db.settings.update_one({"_id": TEST_USER}, {"$set": {k: v for k, v in BENCH.items() if not saved.get(k)} or {"_seen": True}},
+                               upsert=True)
+        idea = idea_text(project)
+        thread.queue(db, TEST_USER, thread.NEW_IDEA, idea)
+        pending, at = _mine(db, thread.NEW_IDEA), thread.NEW_IDEA
+        while True:
+            if turns >= max_turns:
+                status = "stalled"
+                break
+            turn(db, at, pending)
+            turns += 1
+            if slug is None:
+                first = db.jobs.find_one({"createdBy": TEST_USER, "createdAt": {"$gte": started}}, sort=[("createdAt", 1)])
+                if not first:
+                    status = "no_job"            # the crew never started a design
+                    break
+                slug, at = first["ideaSlug"], first["ideaSlug"]
+            job = db.jobs.find_one({"createdBy": TEST_USER, "ideaSlug": slug}, sort=[("createdAt", -1)])
+            if job["status"] in ENDED:
+                status = job["status"]
+                break
+            last_run = db.runs.find_one({"userId": TEST_USER, "slug": slug, "kind": {"$ne": "part_fetch"}}, sort=[("startedAt", -1)])
+            if last_run and last_run.get("status") == "error":
+                status = "error"
+                break
+            pending = _mine(db, slug)                               # for example: a part was found, carry on
+            if not pending:
+                said = thread.messages(db, TEST_USER, slug)
+                answer = ask_user(test_user_prompt(persona, idea, said)) or "Carry on."
+                last = next((m["text"] for m in reversed(said) if m.get("role") == "assistant"), "")
+                asked.append({"asked": last[:600], "answered": answer[:600]})
+                thread.queue(db, TEST_USER, slug, answer)
+                pending = _mine(db, slug)
+        for r in parts.open_requests(db, TEST_USER, slug) if slug else []:      # nothing is left waiting
+            parts.give_up(db, r["_id"], "the forge ended before this part was looked for")
+        return _save(run_id, db, project, slug, job, status, turns, asked, started)
+    finally:
+        GATE.release()

@@ -53,6 +53,18 @@ idea's slug, and the job id when there is one). Keep each forge_say short and co
 """
 
 
+UNATTENDED_RULES = """
+No person is present for this forge. A test user stands in for the customer and answers what you ask with
+forge_say.
+- Ask only what the design cannot go on without, one question at a time, then end your turn. The answer resumes you.
+- Never ask whether to continue, and never wait for approval: where an ordinary user's answer would not change
+  the design, decide, say in one line what you assumed, and carry on.
+- When a part is missing, call forge_need_part and end your turn. You are resumed with the result.
+- Finish every gate. If a gate cannot be passed, say plainly why and stop; that is a result too.
+"""
+TEST_USER_TOOLS_OFF = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Read", "Glob", "Grep"]
+
+
 def claude_bin():
     toolchain.extend_path()
     return shutil.which("claude")
@@ -82,12 +94,12 @@ def mcp_config(run_id, user):
     return p
 
 
-def command(prompt, config_path, session_id=None, claude=None):
+def command(prompt, config_path, session_id=None, claude=None, unattended=False):
     cmd = [claude or claude_bin() or "claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
            "--mcp-config", str(config_path), "--strict-mcp-config",
            "--allowedTools", ",".join(tool_names(ALLOWED)),
            "--disallowedTools", ",".join(DISALLOWED),
-           "--append-system-prompt", skill_text()]
+           "--append-system-prompt", skill_text() + (UNATTENDED_RULES if unattended else "")]
     if session_id:
         cmd += ["--resume", session_id]
     return cmd
@@ -101,6 +113,21 @@ def reader_command(prompt, config_path, claude=None):
             "--allowedTools", ",".join(tool_names(READER_ALLOWED) + READER_WEB),
             "--disallowedTools", ",".join(READER_DISALLOWED + forge_tools),
             "--append-system-prompt", READER_RULES]
+
+
+def test_user_command(prompt, config_path, claude=None):
+    """The test user: a session with no tools at all. It reads the conversation and answers as the customer."""
+    return [claude or claude_bin() or "claude", "-p", prompt, "--output-format", "json",
+            "--mcp-config", str(config_path), "--strict-mcp-config",
+            "--disallowedTools", ",".join(TEST_USER_TOOLS_OFF)]
+
+
+def empty_mcp_config(run_id):
+    d = RUNS / run_id
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / "mcp.json"
+    p.write_text(json.dumps({"mcpServers": {}}))
+    return p
 
 
 def clean_env():
@@ -194,7 +221,7 @@ class Runner:
         with GATE.person(slug):
             self._run(db, slug, msgs)
 
-    def _run(self, db, slug, msgs):
+    def _run(self, db, slug, msgs, unattended=False):
         run_id = uuid.uuid4().hex[:10]
         with self.lock:
             self.active.setdefault(slug, {"proc": None, "runId": None})
@@ -209,7 +236,8 @@ class Runner:
         if not claude:
             self._fail(db, slug, run_id, "Claude Code is not installed on this computer. Install it, then run `claude` once in Terminal to sign in.")
             return
-        cmd = command(prompt_for(slug, [m["text"] for m in msgs], is_new), mcp_config(run_id, self.user), sess, claude)
+        cmd = command(prompt_for(slug, [m["text"] for m in msgs], is_new), mcp_config(run_id, self.user), sess, claude,
+                      unattended=unattended)
         log = (RUNS / run_id / "stream.jsonl").open("w")
         result, session_id, said_any, err_tail = None, sess, False, []
         try:
@@ -330,6 +358,19 @@ class Runner:
             killer.start()
             proc.wait()
             killer.cancel()
+
+    def ask_test_user(self, prompt):
+        """One answer from the test user, or None if the session could not be run."""
+        claude = claude_bin()
+        if not claude:
+            return None
+        run_id = uuid.uuid4().hex[:10]
+        try:
+            r = subprocess.run(test_user_command(prompt, empty_mcp_config(run_id), claude), capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, env=clean_env(), cwd=str(RUNS / run_id), timeout=300)
+            return (json.loads(r.stdout).get("result") or "").strip() or None
+        except Exception:
+            return None
 
     def _fail(self, db, slug, run_id, reason):
         db.runs.update_one({"_id": run_id}, {"$set": {"status": "error", "endedAt": ledger.now(), "error": reason}})

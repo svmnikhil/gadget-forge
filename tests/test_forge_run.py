@@ -1,0 +1,158 @@
+"""An unattended forge: a title and a description in, a saved result out, and nobody asked along the way."""
+import json
+
+import pytest
+
+from forge import parts, runner, session, thread, tray
+from swarm import forge_run
+from swarm.gate import GATE
+from test_flow import BENCH_FW, PHYSICS, SPEC, bench_submission, env  # noqa: F401
+from test_parts import OLED
+
+PROJECT = {"id": "ible-plant-buddy", "title": "Desk indicator", "description": "A light I can switch with a button.",
+           "source": "https://example.org/project"}
+U = forge_run.TEST_USER
+
+
+@pytest.fixture()
+def db(env, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setattr(forge_run, "RUNS", tmp_path / "swarm-runs")
+    monkeypatch.setattr(parts, "FETCHED", tmp_path / "fetched.json")
+    monkeypatch.setattr(runner, "RUNS", tmp_path / "runs")
+    for c in ("part_requests", "messages", "runs", "settings"):
+        env[c].delete_many({})
+    return env
+
+
+def crew(db, script):
+    """Stands in for the crew's session: each turn does the next thing in `script`."""
+    state = {"n": 0, "seen": []}
+
+    def turn(d, slug, msgs):
+        state["seen"].append((slug, [m["text"] for m in msgs]))
+        thread.mark(d, [m["_id"] for m in msgs], "sent")
+        step = script[min(state["n"], len(script) - 1)]
+        state["n"] += 1
+        step(d, state, slug, msgs)
+    return turn, state
+
+
+def start_and_ask(d, state, slug, msgs):
+    job = session.start(d, msgs[0]["text"], U)
+    state["jid"], state["slug"] = job["jobId"], job["slug"]
+    d.messages.update_many({"userId": U, "slug": thread.NEW_IDEA}, {"$set": {"slug": job["slug"]}})   # as the runner adopts them
+    thread.say(d, U, job["slug"], "Should it stay on after one press, or only while you hold the button?", "headless")
+
+
+def spec_then_need_a_part(d, state, slug, msgs):
+    assert session.submit(d, state["jid"], "goal_spec", SPEC)["passed"]
+    assert session.submit(d, state["jid"], "physics_calcs", PHYSICS)["passed"]
+    rid = parts.need(d, U, state["slug"], state["jid"], "a small screen", ["runs on 5 V"])["requestId"]
+    # the real runner looks for the part after the turn and wakes the forge
+    runner.Runner(lambda: d, user=U).fetch_parts(d, state["slug"], launch=lambda cmd, run_id: parts.add(d, rid, OLED, tray.bench_parts()))
+
+
+def wire_and_code(d, state, slug, msgs):
+    assert session.submit(d, state["jid"], "electrical_bench", bench_submission())["passed"]
+    r = session.submit(d, state["jid"], "firmware_bench", {"firmware": BENCH_FW, "rationale": "toggles on a press"})
+    assert r["state"] == "done"
+
+
+def test_a_project_is_forged_end_to_end_with_nobody_present(db):
+    db.settings.insert_one({"_id": "demo", "boardId": "someone-elses-board"})
+    turn, state = crew(db, [start_and_ask, spec_then_need_a_part, wire_and_code])
+    asked = []
+    rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: asked.append(p) or "It should stay on after one press.")
+
+    assert rec["status"] == "done" and rec["turns"] == 3 and rec["slug"] == state["slug"]
+    assert rec["idea"] == "Desk indicator. A light I can switch with a button."            # title and description, nothing else
+    assert "example.org" not in state["seen"][0][1][0]
+    assert [g["status"] for g in rec["gates"]] == ["verified"] * 4 and rec["gates"][3]["role"] == "Linus"
+    # the test user was asked once, with the conversation, and its answer reached the crew
+    assert len(asked) == 1 and "only while you hold the button" in asked[0] and "no electronics background" in asked[0]
+    assert rec["questions"] == [{"asked": "Should it stay on after one press, or only while you hold the button?",
+                                 "answered": "It should stay on after one press."}]
+    assert state["seen"][1] == (state["slug"], ["It should stay on after one press."])
+    # the found part woke the crew without the test user being asked again
+    assert "now in the catalogue" in state["seen"][2][1][0]
+    assert rec["parts"][0]["status"] == "filled"
+    # saved whole, with a hash per file
+    out = forge_run.RUNS / rec["runId"]
+    assert json.loads((out / "record.json").read_text())["status"] == "done"
+    assert (out / "design" / "phase-5" / "firmware" / "firmware.ino").read_text() == BENCH_FW
+    assert "design/phase-5/connections.json" in rec["files"] and all(len(h) == 64 for h in rec["files"].values())
+    said = json.loads((out / "conversation.json").read_text())
+    assert [m["role"] for m in said][:3] == ["user", "assistant", "user"]
+    # a real user's bench and ideas were not touched; the test user got a bench of its own
+    assert db.settings.find_one({"_id": "demo"})["boardId"] == "someone-elses-board"
+    assert db.settings.find_one({"_id": U})["boardId"] == "board-nano"
+    assert not db.jobs.find_one({"createdBy": "demo"})
+    assert GATE.state()["running"] is None
+
+
+def test_a_forge_that_goes_nowhere_ends_as_stalled_and_is_still_saved(db):
+    def start_only(d, state, slug, msgs):
+        if "jid" not in state:
+            start_and_ask(d, state, slug, msgs)
+    turn, state = crew(db, [start_only])
+    rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: None, max_turns=4)
+    assert rec["status"] == "stalled" and rec["turns"] == 4
+    assert rec["questions"][0]["answered"] == "Carry on."                                 # no answer came: it does not wait
+    assert rec["gates"][0]["status"] != "verified" and (forge_run.RUNS / rec["runId"] / "record.json").exists()
+    assert GATE.state()["running"] is None
+
+
+def test_a_crew_that_never_starts_a_design_is_recorded_as_such(db):
+    turn, _ = crew(db, [lambda d, state, slug, msgs: None])
+    rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: None)
+    assert rec["status"] == "no_job" and rec["turns"] == 1 and rec["files"] == {}
+
+
+def test_it_does_not_start_while_another_session_runs(db):
+    assert GATE.try_swarm("something else")
+    try:
+        assert forge_run.run(db, PROJECT, turn=lambda *a: None)["status"] == "busy"
+    finally:
+        GATE.release()
+
+
+def test_the_unattended_crew_is_told_nobody_is_there_and_the_test_user_has_no_tools():
+    cmd = runner.command("x", "cfg.json", claude="claude", unattended=True)
+    assert "No person is present" in cmd[cmd.index("--append-system-prompt") + 1]
+    assert "No person is present" not in runner.command("x", "cfg.json", claude="claude")[-1]
+    tu = runner.test_user_command("x", "cfg.json", claude="claude")
+    assert "--allowedTools" not in tu and {"Bash", "WebFetch", "Read", "Edit"} <= set(tu[tu.index("--disallowedTools") + 1].split(","))
+
+
+def test_the_projects_file_gives_the_crew_a_title_and_description_only():
+    p = forge_run.projects()["plant-buddy"]
+    idea = forge_run.idea_text(p)
+    assert idea.startswith("Robot Plant Buddy. ") and "moist" in idea
+    assert "http" not in idea and "Instructables" not in idea and "Blueprint" not in idea
+    assert p["reference"]["url"].startswith("https://www.instructables.com/") and p["rival"]["url"].startswith("https://www.blueprint.io/")
+
+
+def test_the_viewer_starts_a_forge_lists_runs_and_refuses_while_busy(db, monkeypatch):
+    from fastapi.testclient import TestClient
+    from api import app as api_app
+    monkeypatch.setattr(api_app, "db", lambda: db)
+    started = []
+    monkeypatch.setattr(forge_run, "run", lambda d, project: started.append(project["id"]))
+    c = TestClient(api_app.app)
+    assert [p["id"] for p in c.get("/swarm/projects").json()] == ["plant-buddy"]
+    assert c.post("/swarm/forge/nope").status_code == 404
+    assert c.post("/swarm/forge/plant-buddy").json() == {"started": True, "project": "plant-buddy"}
+    for _ in range(200):
+        if started:
+            break
+        __import__("time").sleep(0.01)
+    assert started == ["plant-buddy"]
+    assert GATE.try_swarm("busy")
+    try:
+        assert c.post("/swarm/forge/plant-buddy").status_code == 409
+        assert c.get("/swarm/runs").json()["running"] == ["swarm", "busy"]
+    finally:
+        GATE.release()
+    (forge_run.RUNS / "20261128-000000-abc123").mkdir(parents=True)
+    (forge_run.RUNS / "20261128-000000-abc123" / "record.json").write_text(json.dumps({"runId": "r1", "status": "done", "files": {"a": "b"}}))
+    assert c.get("/swarm/runs").json()["runs"] == [{"runId": "r1", "status": "done", "fileCount": 1}]
