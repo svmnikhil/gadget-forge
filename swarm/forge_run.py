@@ -25,6 +25,7 @@ RUNS = ROOT / "data" / "swarm" / "runs"
 TEST_USER = "test-user"                 # the swarm's forges never touch a real user's ideas or settings
 BENCH = {"boardId": "board-nano", "breadboardId": "bb-830", "printerId": "generic-220"}
 MAX_TURNS = 12
+IDLE_TURNS = 3                          # turns in a row that change nothing before the run is called blocked
 ENDED = ("done", "failed", "cancelled")
 PERSONA = ("You are a hobbyist with no electronics background. You own an Arduino Nano, a full-size solderless "
            "breadboard, a 3D printer and a USB cable, and you are happy to buy a few inexpensive parts. You want the "
@@ -61,6 +62,13 @@ def test_user_prompt(persona, idea, messages):
             "decide. If it asked nothing, reply only: Carry on. Write the reply and nothing else.")
 
 
+def _progress(db, job, slug):
+    """A fingerprint of everything a turn can move: gate tries and results, and the parts asked for."""
+    tries = db.actions.count_documents({"jobId": job["_id"], "kind": "gate", "status": {"$in": ["verified", "failed"]}})
+    asked = db.part_requests.count_documents({"userId": TEST_USER, "slug": slug})
+    return (tuple(g.get("status") for g in job["gates"]), tries, asked, job["status"])
+
+
 def _mine(db, slug):
     return [m for m in thread.queued(db) if m["userId"] == TEST_USER and m["slug"] == slug]
 
@@ -92,7 +100,8 @@ def _save(run_id, db, project, slug, job, status, turns, asked, started):
     asked_parts = [{"what": r["what"], "status": r["status"], "partId": r.get("partId"), "reason": r.get("reason")}
                    for r in db.part_requests.find({"userId": TEST_USER, "slug": slug}).sort("ts", 1)] if slug else []
     cost = sum((r.get("costEstimateUsd") or 0) for r in db.runs.find({"userId": TEST_USER, "startedAt": {"$gte": started}}))
-    record = {"runId": run_id, "project": project, "idea": idea_text(project), "slug": slug,
+    last_word = next((m["text"] for m in reversed(said) if m["role"] == "assistant"), None)
+    record = {"runId": run_id, "project": project, "idea": idea_text(project), "slug": slug, "lastWord": last_word,
               "jobId": str(job["_id"]) if job else None, "status": status, "gates": gates, "turns": turns,
               "questions": asked, "parts": asked_parts, "costEstimateUsd": round(cost, 2),
               "startedAt": started.isoformat(), "endedAt": ledger.now().isoformat(), "files": files}
@@ -110,6 +119,7 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
     if not GATE.try_swarm(f"forge {project.get('id') or project['title']}"):
         return {"runId": None, "status": "busy", "reason": "another session is running or a person is waiting"}
     started, slug, job, turns, asked, status = ledger.now(), None, None, 0, [], None
+    seen, idle = None, 0
     try:
         saved = db.settings.find_one({"_id": TEST_USER}) or {}
         db.settings.update_one({"_id": TEST_USER}, {"$set": {k: v for k, v in BENCH.items() if not saved.get(k)} or {"_seen": True}},
@@ -133,6 +143,12 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
             if job["status"] in ENDED:
                 status = job["status"]
                 break
+            now = _progress(db, job, slug)
+            idle = idle + 1 if now == seen else 0
+            seen = now
+            if idle >= IDLE_TURNS:
+                status = "blocked"               # the crew has stopped moving; more turns would only repeat it
+                break
             last_run = db.runs.find_one({"userId": TEST_USER, "slug": slug, "kind": {"$ne": "part_fetch"}}, sort=[("startedAt", -1)])
             if last_run and last_run.get("status") == "error":
                 status = "error"
@@ -147,6 +163,10 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
                 pending = _mine(db, slug)
         for r in parts.open_requests(db, TEST_USER, slug) if slug else []:      # nothing is left waiting
             parts.give_up(db, r["_id"], "the forge ended before this part was looked for")
-        return _save(run_id, db, project, slug, job, status, turns, asked, started)
+        record = _save(run_id, db, project, slug, job, status, turns, asked, started)
+        if job and job["status"] not in ENDED:                                  # an unfinished job is not left open
+            from forge import session
+            session.cancel(db, str(job["_id"]))
+        return record
     finally:
         GATE.release()

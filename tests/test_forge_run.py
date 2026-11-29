@@ -90,14 +90,16 @@ def test_a_project_is_forged_end_to_end_with_nobody_present(db):
     assert GATE.state()["running"] is None
 
 
-def test_a_forge_that_goes_nowhere_ends_as_stalled_and_is_still_saved(db):
+def test_a_forge_that_stops_moving_ends_as_blocked_and_is_still_saved(db):
     def start_only(d, state, slug, msgs):
         if "jid" not in state:
             start_and_ask(d, state, slug, msgs)
     turn, state = crew(db, [start_only])
-    rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: None, max_turns=4)
-    assert rec["status"] == "stalled" and rec["turns"] == 4
+    rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: None, max_turns=9)
+    assert rec["status"] == "blocked" and rec["turns"] == 4                               # three turns that changed nothing end it
     assert rec["questions"][0]["answered"] == "Carry on."                                 # no answer came: it does not wait
+    assert rec["lastWord"].startswith("Should it stay on")
+    assert db.jobs.find_one({"createdBy": U})["status"] == "cancelled"                    # the unfinished job is closed
     assert rec["gates"][0]["status"] != "verified" and (forge_run.RUNS / rec["runId"] / "record.json").exists()
     assert GATE.state()["running"] is None
 
@@ -156,3 +158,15 @@ def test_the_viewer_starts_a_forge_lists_runs_and_refuses_while_busy(db, monkeyp
     (forge_run.RUNS / "20261128-000000-abc123").mkdir(parents=True)
     (forge_run.RUNS / "20261128-000000-abc123" / "record.json").write_text(json.dumps({"runId": "r1", "status": "done", "files": {"a": "b"}}))
     assert c.get("/swarm/runs").json()["runs"] == [{"runId": "r1", "status": "done", "fileCount": 1}]
+
+
+def test_a_forge_that_keeps_moving_but_never_finishes_ends_at_the_turn_cap(db):
+    def start(d, state, slug, msgs):
+        start_and_ask(d, state, slug, msgs)
+
+    def ask_for_another_part(d, state, slug, msgs):
+        parts.need(d, U, state["slug"], state["jid"], "yet another part", ["runs on 5 V"])
+    turn, _ = crew(db, [start, ask_for_another_part])
+    rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: "ok", max_turns=5)
+    assert rec["status"] == "stalled" and rec["turns"] == 5
+    assert all(p["status"] == "not_found" for p in rec["parts"])                         # nothing is left waiting

@@ -61,6 +61,8 @@ forge_say.
   the design, decide, say in one line what you assumed, and carry on.
 - When a part is missing, call forge_need_part and end your turn. You are resumed with the result.
 - Finish every gate. If a gate cannot be passed, say plainly why and stop; that is a result too.
+- Never ask the customer to buy, measure, test or wait for anything, and never pause for them: nobody will act.
+  When the design truly cannot go on, say why once, in one message, and end. Do not repeat it.
 """
 TEST_USER_TOOLS_OFF = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Read", "Glob", "Grep"]
 
