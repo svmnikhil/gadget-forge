@@ -217,3 +217,33 @@ def test_a_part_with_another_connector_is_taken_with_its_cable_and_an_unpublishe
 def test_length_and_width_are_still_required(db):
     r = parts.add(db, _request(db), {**PROBE, "adapter": CABLE, "size_mm": [98, None, None]}, tray.bench_parts())
     assert not r["ok"] and "size_mm" in r["problems"][0]
+
+
+def test_the_parts_budget_comes_from_the_goal_spec(db):
+    from forge.gates_electrical import parts_budget
+    assert parts_budget({"constraints": [{"id": "C1", "text": "Parts cost under $45, not counting the board"}]}) == 45
+    assert parts_budget({"constraints": [{"id": "C1", "text": "a budget of 40 dollars for parts"}]}) == 40
+    assert parts_budget({"constraints": [{"id": "C1", "text": "runs for 24 hours"}], "functional": [{"id": "F1", "text": "shows 3 faces"}]}) is None
+    pid = parts.add(db, _request(db), {**OLED, "price_cad": 30.0}, tray.bench_parts())["partId"]
+
+    def wire(spec):
+        jid = session.start(db, "a message screen with an indicator", user="demo")["jobId"]
+        assert session.submit(db, jid, "goal_spec", spec)["passed"]
+        assert session.submit(db, jid, "physics_calcs", PHYSICS)["passed"]
+        return session.submit(db, jid, "electrical_bench", design(pid))
+
+    r = wire(SPEC)                                                          # no budget stated: the default limit, and it says so
+    assert not r["passed"] and "states no parts budget" in r["output"]
+    r = wire({**SPEC, "constraints": [{"id": "C1", "text": "parts cost under $45"}]})
+    assert r["passed"], r["output"]
+    r = wire({**SPEC, "constraints": [{"id": "C1", "text": "parts cost under $20"}]})
+    assert not r["passed"] and "budget the goal spec states" in r["output"]
+
+
+def test_no_session_gadget_forge_starts_can_read_the_folder_it_runs_in():
+    crew = runner.command("x", "cfg.json", claude="claude")
+    reader = runner.reader_command("x", "cfg.json", claude="claude")
+    user = runner.test_user_command("x", "cfg.json", claude="claude")
+    for cmd in (crew, reader, user):
+        denied = set(cmd[cmd.index("--disallowedTools") + 1].split(","))
+        assert {"Read", "Glob", "Grep", "Bash", "Edit", "Write"} <= denied

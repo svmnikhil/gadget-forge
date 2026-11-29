@@ -404,6 +404,7 @@ def brief(db, job_id):
             "every battery or supply + lead runs through a ptc-fuse (hold >= 1.3x worst-case draw); 6 or 9 V packs feed VIN, never the 5 V pin",
             "when the spec states a lumen requirement, the lit emitters must reach it; if no bench part can, say which part the user must order instead of substituting a weaker one",
             "a button input uses din_pullup (button to GND) or has its own resistor to a rail; no input floats",
+            "the parts cost at most the budget the goal spec states; without one, the default in thresholds applies",
             "use only partIds from bench_parts; add no part the idea does not need"]
         b["behaviour_to_implement"] = json.loads(beh.read_text()) if beh.exists() else []
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]

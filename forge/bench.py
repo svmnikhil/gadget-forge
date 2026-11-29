@@ -337,7 +337,9 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
             probs.append(f"{p['ref']}: state a value (for example '220' or '10k')")
     cost = sum((catalogue.get(p["partId"]) or {}).get("unitCost1", 0) for p in design["parts"])
     if cost > thresholds["max_parts_cost"]:
-        probs.append(f"parts cost {cost:.2f} exceeds {thresholds['max_parts_cost']:.2f} (board and breadboard not counted)")
+        probs.append(f"parts cost {cost:.2f} exceeds {thresholds['max_parts_cost']:.2f} (board and breadboard not counted)"
+                     + ("; that is the budget the goal spec states" if thresholds.get("budget_from")
+                        else "; the goal spec states no parts budget, so this is the default limit"))
     unsourced = sorted({p["partId"] for p in design["parts"]
                         if not (catalogue.get(p["partId"], {}).get("datasheet") or {}).get("key_constraints")})
     # modules with named pin functions (parts found during a forge carry them): each pin must reach a board

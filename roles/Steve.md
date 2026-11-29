@@ -27,6 +27,14 @@ Think like the engineer who will later review the finished design against this d
   hours every day, a heater, a charger) justifies wall power as primary - and then say so in a
   constraint. State the expected runtime in hours as a requirement when a battery is primary.
 
+## The budget
+
+Every goal spec states a parts budget as a constraint, in dollars ("parts cost under $45, not counting the
+board and breadboard"). It is the customer's number, not yours: if they gave one, use it. If they did not,
+ask once what they are willing to spend, and say what such a gadget's parts usually cost so the answer is
+informed: a screen or a sensor module is $5 to $25 on its own. Never write a budget the customer has not
+agreed to; a design that works and costs more than an invented limit is thrown away for nothing.
+
 ## Speaking to the user
 
 - Plain words. Say what the gadget will do and what the person must do; keep part numbers and

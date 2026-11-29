@@ -64,6 +64,20 @@ def gate_electrical(design_dir, rules):
     return (not problems), ("; ".join(problems) or f"ok: rule check clean{sim_note}, BOM within V1"), paths
 
 
+def parts_budget(spec):
+    """The parts budget a goal spec states, in dollars, or None. Read from a constraint or requirement that speaks
+    of cost, price or budget and carries an amount: 'parts cost under $45', 'a budget of 40 dollars'."""
+    import re
+    found = []
+    for r in spec.get("constraints", []) + spec.get("functional", []):
+        text = r.get("text", "")
+        if not re.search(r"\b(cost|costs|budget|price|priced|spend)\b", text, re.I):
+            continue
+        for m in re.finditer(r"\$\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:dollars|bucks|CAD|USD)\b", text, re.I):
+            found.append(float(m.group(1) or m.group(2)))
+    return max(found) if found else None
+
+
 def gate_electrical_bench(design_dir):
     """Benchtop V1: the committed breadboard wiring must implement the committed design, and the design must
     survive an engineer's pre-power checks. Reads only files on disk; writes checks.json as evidence."""
@@ -84,6 +98,9 @@ def gate_electrical_bench(design_dir):
                for m in [_re.search(r"(\d+(?:\.\d+)?)\s*(?:lm\b|lumen)", r.get("text", ""), _re.I)] if m]
         if lms:
             t = dict(t, min_lumens=max(lms))
+        budget = parts_budget(spec)
+        if budget:                                  # the customer's stated budget replaces the default limit
+            t = dict(t, max_parts_cost=budget, budget_from="the goal spec")
     try:
         board, breadboard, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
         checks, facts = bench.check(design, conn, None, board, breadboard, cat, t)
