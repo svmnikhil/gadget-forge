@@ -59,6 +59,9 @@ const beh = JSON.parse(readFileSync(behPath, 'utf8'));
 const pins = JSON.parse(readFileSync(pinsPath, 'utf8'));
 const BTN = pins.btn ? pinOf(pins.btn) : null, LED = pins.led ? pinOf(pins.led) : null;
 // sense: name -> "A0" (old form) or {pin: "A0", v0: 2.7, v1: 1.3}
+// buttons: name -> "D2" (input with pull-up, pressed = low); sound: the output pin driving a buzzer or speaker
+const BUTTONS = Object.fromEntries(Object.entries(pins.buttons || {}).map(([k, v]) => [k, pinOf(v)]));
+const SOUND = pins.sound ? pinOf(pins.sound) : null;
 const SENSE = Object.fromEntries(Object.entries(pins.sense || {}).map(([k, v]) => {
   const o = typeof v === 'string' ? {pin: v} : v;
   return [k, {ch: channelOf(o.pin), v0: o.v0 ?? 0, v1: o.v1 ?? 5}];
@@ -148,6 +151,14 @@ function boot(sense = {}) {
   };
   const run = ms => { const until = cpu.cycles + ms * (MHZ / 1000); while (cpu.cycles < until) { avrInstruction(cpu); cpu.tick(); } };
   const setBtn = high => { if (BTN) ports[BTN.port].setPin(BTN.bit, high); };
+  for (const b of Object.values(BUTTONS)) ports[b.port].setPin(b.bit, true);
+  const setNamed = (b, high) => ports[b.port].setPin(b.bit, high);
+  const hold = (name, ms) => { const b = BUTTONS[name];
+    for (let i = 0; i < 8; i++) { setNamed(b, rnd() > 0.5); run(0.5); } setNamed(b, false); run(ms);
+    for (let i = 0; i < 8; i++) { setNamed(b, rnd() > 0.5); run(0.5); } setNamed(b, true); run(60); };
+  let soundEdges = 0;
+  if (SOUND) { let last = null; ports[SOUND.port].addListener(() => { const now = ports[SOUND.port].pinState(SOUND.bit) === PinState.High;
+    if (last !== null && now !== last) soundEdges++; last = now; }); }
   // deterministic contact bounce around each edge
   let seed = 7;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
@@ -155,7 +166,7 @@ function boot(sense = {}) {
   const press = (holdMs = 90) => { edge(false); run(holdMs); edge(true); run(90); };
   const led = () => LED ? ports[LED.port].pinState(LED.bit) === PinState.High : null;
   setBtn(true); run(120);                       // power-up, pull-up high, let setup() begin
-  return {run, press, edge, led, setBtn, sent};
+  return {run, press, edge, led, setBtn, sent, hold, sound: () => soundEdges};
 }
 
 const out = {scenarios: [], hold_ok: null, ok: true, not_simulated: []};
@@ -165,12 +176,21 @@ for (const sc of beh) {
   const sense = sc.sense || {};
   const unmapped = Object.keys(sense).filter(k => !(k in SENSE));
   const cannot = sc.light != null || sc.knob != null || unmapped.length
-    || (sc.switch != null && !BTN) || (sc.expect_led != null && !LED) || (sc.expect_show != null && !pins.display);
+    || (sc.switch != null && !BTN) || (sc.expect_led != null && !LED) || (sc.expect_show != null && !pins.display)
+    || Object.keys(sc.press || {}).some(k => !(k in BUTTONS)) || (sc.expect_sound != null && !SOUND);
   if (cannot) { out.not_simulated.push(sc.name); continue; }
   const sim = boot(sense);
   if (sc.switch != null) { const presses = sc.switch === 'on' ? 1 : 2; for (let i = 0; i < presses; i++) sim.press(); }
-  if (sc.expect_show != null || Object.keys(sense).length) sim.run(SETTLE_MS);
+  const presses = Object.entries(sc.press || {});
+  if (sc.expect_show != null || Object.keys(sense).length || presses.length) sim.run(SETTLE_MS);
+  for (const [name, ms] of presses) sim.hold(name, Math.max(30, Math.min(+ms || 300, 5000)));
+  if (presses.length) sim.run(150);
   const row = {name: sc.name, ok: true, problems: []};
+  if (sc.expect_sound != null) {
+    row.sound_edges = sim.sound();
+    const beeped = row.sound_edges > 0;
+    if ((sc.expect_sound === 'beep') !== beeped) { row.ok = false; row.problems.push(sc.expect_sound === 'beep' ? 'no sound: the sound pin never changed' : `sound when silence was expected (${row.sound_edges} changes)`); }
+  }
   if (sc.expect_led != null) {
     row.expect = sc.expect_led;
     row.got = sim.led() ? 'on' : 'off';

@@ -12,8 +12,14 @@ def scenario_problems(acc):
         led, show = a.get("expect_led"), (a.get("expect_show") or "").strip().lower() or None
         if led not in (None, "on", "off"):
             problems.append(f"scenario '{a.get('name')}': expect_led must be 'on' or 'off'")
-        if led is None and show is None:
-            problems.append(f"scenario '{a.get('name')}' expects nothing: say what the light or the display must do")
+        snd = a.get("expect_sound")
+        if snd not in (None, "beep", "silent"):
+            problems.append(f"scenario '{a.get('name')}': expect_sound must be 'beep' or 'silent'")
+        if led is None and show is None and snd is None:
+            problems.append(f"scenario '{a.get('name')}' expects nothing: say what the light, the display or the sound must do")
+        press = a.get("press") or {}
+        if not isinstance(press, dict) or any(not isinstance(v, int) or isinstance(v, bool) or not 30 <= v <= 5000 for v in press.values()):
+            problems.append(f"scenario '{a.get('name')}': each press is held 30 to 5000 ms")
         if a.get("switch") not in (None, "on", "off") or a.get("light") not in (None, "dark", "bright"):
             problems.append(f"scenario '{a.get('name')}' uses an unknown condition")
         sense = a.get("sense") or {}
@@ -21,7 +27,7 @@ def scenario_problems(acc):
             problems.append(f"scenario '{a.get('name')}': each sense reading is a number from 0.0 to 1.0")
         else:
             names |= set(sense)
-        outcomes.add((led, show))
+        outcomes.add((led, show, snd))
     if len(outcomes) < 2:
         problems.append("the scenarios do not expect different things: at least two must expect different things "
                         "(for a light, one on and one off)")
@@ -55,6 +61,10 @@ def gate_goal_spec(design_dir):
     have = {i.get("kind") for i in spec.get("interfaces", [])}
     if any(a.get("expect_show") for a in acc) and "display" not in have:
         problems.append("a scenario expects something on a display but no interface of kind 'display' is listed")
+    if any(a.get("press") for a in acc) and "press" not in have:
+        problems.append("a scenario presses a button but no interface of kind 'press' is listed")
+    if any(a.get("expect_sound") for a in acc) and "sound" not in have:
+        problems.append("a scenario expects a sound but no interface of kind 'sound' is listed")
     if any(a.get("sense") for a in acc) and "sense" not in have:
         problems.append("a scenario gives a sensor reading but no interface of kind 'sense' is listed")
     for i in spec.get("interfaces", []):

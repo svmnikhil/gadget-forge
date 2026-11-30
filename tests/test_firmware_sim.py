@@ -48,3 +48,22 @@ def test_each_scenario_screen_is_saved_as_a_picture(hexfile, tmp_path):
 def test_the_wiring_gate_wants_the_sensor_voltages():
     src = Path(gates_electrical.__file__).read_text()
     assert "volts_at_0" in src and "cannot tell the readings apart" in src
+
+
+@needs_tools
+def test_named_buttons_are_held_and_the_sound_pin_is_heard(monkeypatch, tmp_path):
+    monkeypatch.delenv("GF_FW_OFF", raising=False)
+    hexf, log = fw.compile_sketch((Path(__file__).parent / "data" / "pong.ino").read_text())
+    assert hexf, log
+    beh = [{"name": "Hold up", "press": {"up": 1500}, "expect_show": "paddle at the top", "expect_sound": "beep"},
+           {"name": "Hold down", "press": {"down": 300}, "expect_show": "paddle lower", "expect_sound": "silent"},
+           {"name": "Nothing pressed", "expect_show": "paddle in the middle", "expect_sound": "silent"}]
+    res, slog = fw.simulate(hexf, beh, None, None, {}, True, screens=tmp_path, buttons={"up": "D2", "down": "D3"}, sound="D9")
+    assert res, slog
+    assert res["ok"], res["scenarios"]
+    up, down, idle = res["scenarios"]
+    assert up["sound_edges"] >= 2 and down["sound_edges"] == 0
+    assert len({up["display_hash"], down["display_hash"], idle["display_hash"]}) == 3
+    wrong = [{**beh[1], "expect_sound": "beep"}]
+    bad, _ = fw.simulate(hexf, wrong, None, None, {}, True, buttons={"up": "D2", "down": "D3"}, sound="D9")
+    assert not bad["ok"] and "no sound" in bad["scenarios"][0]["problems"][0]

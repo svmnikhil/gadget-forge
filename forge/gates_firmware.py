@@ -28,19 +28,26 @@ def gate_firmware_bench(design_dir):
     checks, not_checked, note, shots = [bench.firmware_check(design, firmware, board)], [], "", []
     if checks[0]["ok"]:
         modes = design.get("pin_modes", [])
-        btn = next((p["pin"] for p in modes if p["mode"] == "din_pullup"), None)
+        buttons = {p["reads"]: p["pin"] for p in modes if p["mode"] == "din_pullup" and p.get("reads") and p["reads"] != "sound"}
+        sound = next((p["pin"] for p in modes if p.get("reads") == "sound"), None)
+        btn = next((p["pin"] for p in modes if p["mode"] == "din_pullup" and not p.get("reads")), None) or \
+            (next(iter(buttons.values())) if len(buttons) == 1 else None)
         led = next((p["pin"] for p in modes if p["mode"] in ("dout", "pwm")), None)
         sense, assumed = {}, []
         for m in modes:
-            if m.get("reads"):
+            if m.get("reads") and m["mode"] == "adc":
                 if m.get("volts_at_0") is None or m.get("volts_at_1") is None:
                     assumed.append(m["reads"])
                     sense[m["reads"]] = {"pin": m["pin"], "v0": 0.0, "v1": float(board["logic_v"])}
                 else:
                     sense[m["reads"]] = {"pin": m["pin"], "v0": float(m["volts_at_0"]), "v1": float(m["volts_at_1"])}
-        display = any(((cat.get(p["partId"]) or {}).get("interface") or {}).get("kind") == "display"
-                      for p in design.get("parts", []))
-        can_drive = (btn and led) or sense or display
+        shows = [cat.get(p["partId"]) or {} for p in design.get("parts", [])
+                 if ((cat.get(p["partId"]) or {}).get("interface") or {}).get("kind") == "display"]
+        on_i2c = lambda c: any(pin.get("fn") == "i2c_sda" or "SDA" in str(pin.get("role", "")) for pin in c.get("pins", []))
+        display = any(on_i2c(c) for c in shows)
+        if shows and not display:
+            not_checked.append("what the display shows: it is not on the I2C bus, and the simulator watches only I2C displays")
+        can_drive = (btn and led) or sense or display or buttons or sound
         if fwmod.compile_hint():
             not_checked.append(f"firmware not compiled: {fwmod.compile_hint()}")
             note = "Not compiled or run (toolchain not installed)."
@@ -61,7 +68,8 @@ def gate_firmware_bench(design_dir):
                     if screens.exists():
                         for old_png in screens.glob("*.png"):
                             old_png.unlink()
-                    res, slog = fwmod.simulate(hexf, behaviour, btn, led, sense, display, screens=screens if display else None)
+                    res, slog = fwmod.simulate(hexf, behaviour, btn, led, sense, display, screens=screens if display else None,
+                                               buttons=buttons, sound=sound)
                     if assumed:
                         not_checked.append(f"the sensor's real voltages ({', '.join(assumed)}): the wiring does not state them, so the "
                                            f"simulator assumed 0 V at a reading of 0 and {board['logic_v']} V at 1")

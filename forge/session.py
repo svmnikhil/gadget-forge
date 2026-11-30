@@ -38,7 +38,11 @@ class Scenario(BaseModel):
     knob: Optional[float] = Field(None, description="0.0 (fully down) to 1.0 (fully up) if it has a knob, else null")
     sense: Optional[dict[str, float]] = Field(None, description="readings of any other sensor in this situation, by a short name "
                                               "you choose, each 0.0 (bottom of its range) to 1.0 (top), e.g. {'moisture': 0.15}; else null")
+    press: Optional[dict[str, int]] = Field(None, description="buttons held in this situation, by a short name you choose for each "
+                                            "button, and for how many milliseconds, held one after the other, e.g. {'up': 800}; else null")
     expect_led: Optional[str] = Field(None, description="'on' or 'off': what the light must do in this situation; null if the gadget has no light")
+    expect_sound: Optional[str] = Field(None, description="'beep' if the gadget must make a sound in this situation, 'silent' if it must not; "
+                                        "null if it has no sound or it does not matter")
     expect_show: Optional[str] = Field(None, description="what the display must show in this situation, in a few words, e.g. 'sad face'; "
                                        "null if the gadget has no display")
 
@@ -93,7 +97,9 @@ class PinMode(BaseModel):
     pin: str = Field(description="board pin name without 'U1.', e.g. D9 or A0")
     mode: str = Field(description="one of dout, pwm, din, din_pullup, adc, i2c (a bus pin wired to a module's SDA or SCL)")
     purpose: str
-    reads: Optional[str] = Field(None, description="for an adc pin wired to a sensor: the scenario sense name it reads, e.g. 'moisture'; else null")
+    reads: Optional[str] = Field(None, description="for an adc pin wired to a sensor: the scenario sense name it reads, e.g. 'moisture'; "
+                                 "for a din_pullup pin wired to a button: the name scenarios press it by, e.g. 'up'; for the output pin "
+                                 "driving a buzzer or speaker: 'sound'; else null")
     volts_at_0: Optional[float] = Field(None, description="for a pin that reads a sensor: the volts on this pin when the scenario reading is 0.0, "
                                         "from the sensor's datasheet (e.g. bone dry); else null")
     volts_at_1: Optional[float] = Field(None, description="the volts on this pin when the scenario reading is 1.0 (e.g. in water). Lower than "
@@ -600,6 +606,9 @@ def brief(db, job_id):
             "pins in i2c mode are driven through the Wire library, not named in the sketch",
             "the sketch compiles for the board",
             "a pressed button is simulated with 4 ms of contact bounce, and a held press must count once",
+            "a scenario's press holds each named button (the din_pullup pin with that reads name) low for its milliseconds, "
+            "with 4 ms of contact bounce at each edge, after the start-up time",
+            "expect_sound 'beep' passes if the sound pin changes at least once during the scenario; 'silent' if it never does",
             "a pin that reads a sensor is set, before the sketch runs, to the volts the wiring gives for each scenario's reading: "
             "volts_at_0 at a reading of 0.0, volts_at_1 at 1.0, a straight line between (see pins)",
             "a display must be written to and show something, and scenarios that expect different things on it must not send it the same bytes",

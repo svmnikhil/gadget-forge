@@ -113,10 +113,26 @@ def gate_electrical_bench(design_dir):
     behfile = Path(design_dir) / "phase-3" / "behaviour.json"
     behaviour = json.loads(behfile.read_text()) if behfile.exists() else []
     named = sorted({k for sc in behaviour for k in (sc.get("sense") or {})})
-    reads = {}
+    pressed = sorted({k for sc in behaviour for k in (sc.get("press") or {})})
+    reads, buttons, sounds = {}, {}, []
     for m in design.get("pin_modes", []):
-        if m.get("reads"):
+        if m.get("reads") == "sound":
+            sounds.append(m)
+        elif m.get("reads") and m["mode"] == "din_pullup":
+            buttons.setdefault(m["reads"], []).append(m)
+        elif m.get("reads"):
             reads.setdefault(m["reads"], []).append(m)
+    if pressed or buttons or any(sc.get("expect_sound") for sc in behaviour):
+        bp = [f"no din_pullup pin is the button '{n}': give its pin reads='{n}'" for n in pressed if n not in buttons]
+        bp += [f"'{n}' names {len(ms)} buttons" for n, ms in buttons.items() if len(ms) > 1]
+        bp += [f"{ms[0]['pin']} is the button '{n}', which no scenario presses" for n, ms in buttons.items() if n not in pressed]
+        if any(sc.get("expect_sound") for sc in behaviour):
+            if len(sounds) != 1:
+                bp.append("a scenario expects a sound: exactly one output pin (dout or pwm) must have reads='sound'")
+            elif sounds[0]["mode"] not in ("dout", "pwm"):
+                bp.append(f"{sounds[0]['pin']} drives the sound but is not an output (dout or pwm)")
+        checks.append({"id": "button_pins", "title": "Every button a scenario presses, and the sound, is on its own pin",
+                       "ok": not bp, "detail": "; ".join(bp) or f"{len(pressed)} button(s)" + (", 1 sound pin" if sounds else "")})
     if named or reads:
         sp = [f"no adc pin reads '{n}': give the pin wired to that sensor reads='{n}'" for n in named if n not in reads]
         sp += [f"'{n}' is read by {len(ms)} pins" for n, ms in reads.items() if len(ms) > 1]
