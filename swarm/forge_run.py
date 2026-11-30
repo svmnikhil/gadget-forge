@@ -148,7 +148,7 @@ def project_slug(db, project):
 
 
 def _mine(db, slug):
-    return [m for m in thread.queued(db) if m["userId"] == TEST_USER and m["slug"] == slug]
+    return [m for m in thread.queued(db, by="swarm") if m["userId"] == TEST_USER and m["slug"] == slug]
 
 
 def _hash(path):
@@ -207,12 +207,12 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
             from forge import session
             begun = session.start(db, idea, TEST_USER, slug=project_slug(db, project), fresh=True)
             slug, pinned = begun["slug"], begun["jobId"]
-            thread.queue(db, TEST_USER, slug, f"{idea}\n\nThis design is already started: its job is {pinned} (idea {slug}). Call "
+            thread.queue(db, TEST_USER, slug, by="swarm", text=f"{idea}\n\nThis design is already started: its job is {pinned} (idea {slug}). Call "
                                               f"forge_brief(\"{pinned}\") and work its gates. Do not call forge_start: any other "
                                               f"design or change you start is closed.")
             pending, at = _mine(db, slug), slug
         else:
-            thread.queue(db, TEST_USER, thread.NEW_IDEA, idea)
+            thread.queue(db, TEST_USER, thread.NEW_IDEA, idea, by="swarm")
             pending, at = _mine(db, thread.NEW_IDEA), thread.NEW_IDEA
         while True:
             if turns >= max_turns:
@@ -270,7 +270,7 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
                 answer = ask_user(test_user_prompt(persona, idea, said)) or "Carry on."
                 last = next((m["text"] for m in reversed(said) if m.get("role") == "assistant"), "")
                 asked.append({"asked": last[:600], "answered": answer[:600]})
-                thread.queue(db, TEST_USER, slug, answer)
+                thread.queue(db, TEST_USER, slug, answer, by="swarm")
                 pending = _mine(db, slug)
         for r in parts.open_requests(db, TEST_USER, slug) if slug else []:      # nothing is left waiting
             parts.give_up(db, r["_id"], "the forge ended before this part was looked for")

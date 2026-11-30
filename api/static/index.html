@@ -124,7 +124,11 @@ function jobCard(t,isCur){const j=t.job,st=t.state,id=j._id,kind=j.kind==='evolv
   h+=`<div class="links"><a href="/ledger.html?job=${id}" target="_blank">Full ledger ↗</a></div>`;
   if(isCur)return `<div class="jobcard cur"><div class="jobhead"><span class="jk">${kind}</span><span class="jp">${esc(j.prompt)}</span><span class="tag ${stTag(j,st)}">${esc(st.label)}</span></div>${h}</div>`;
   const k=id+'run';return `<details class="pastrun" ${open.has(k)?'open':''} ontoggle="tog('${k}',this)"><summary><span class="jk">${kind}</span><span class="dim pr">${esc(j.prompt)}</span><span class="tag ${stTag(j,st)}">${esc(st.label)}</span><svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary><div class="jobcard">${h}</div></details>`}
-function msgHtml(m){if(m.role==='user')return `<div class="msg user"><div>${esc(m.text)}</div><div class="meta">${m.status==='queued'?'waiting for Claude Code · ':m.status==='sent'?'sent to Claude Code · ':''}${when(m.ts)}</div></div>`;
+function msgState(m){const R=(T&&T.runner)||{};if(m.source==='system')return '';
+  if(m.status==='queued')return T&&T.run?'The crew reads this at its next step':R.swarmBusy?'Next in line: the crew is finishing one of its own runs':'Sending to the crew';
+  if(m.status==='sent')return m.midRun?'Read by the crew while it worked':'Read by the crew';return ''}
+function msgHtml(m){if(m.role==='user'&&m.source==='system')return `<div class="evt">${esc(String(m.text).replace(/^\[From Gadget Forge, not the user\]\s*/,'').replace(/^The user has chosen:/,'You chose:').split(/ Call forge_/)[0])} <span class="dim">· ${when(m.ts)}</span></div>`;
+  if(m.role==='user'){const st=msgState(m);return `<div class="msg user ${m.status==='queued'?'pending':''}"><div>${esc(m.text)}</div><div class="meta">${st?esc(st)+' · ':''}${when(m.ts)}</div></div>`}
   if(m.role==='event')return `<div class="evt ${m.source==='system'?'sys':''}">${esc(m.text)} <span class="dim">· ${when(m.ts)}</span></div>`;
   return `<div class="msg assistant"><div class="who">${esc(SRC[m.source]||m.source)}</div><div>${esc(m.text).replace(/\n/g,'<br>')}</div><div class="meta">${when(m.ts)}</div></div>`}
 function currentIdx(J){for(let i=J.length-1;i>=0;i--){if(J[i].state.open)return i}return J.length-1}
@@ -159,8 +163,15 @@ async function render(s){
   let ph=await pinCard(cur,R);
   for(const o of stalledOthers(J,ci))ph+=`<div class="pincard warn slim"><span><b>Stalled</b> · ${esc(o.job.prompt)}</span><button class="btn ghost sm" onclick="act('${o.job._id}','cancel')">Discard</button></div>`;
   if(ph!==lastPin){$('pin').innerHTML=ph;lastPin=ph}
-  const wb=$('workingbar');if(s.run){wb.hidden=false;wb.innerHTML=`<span class="working"><i></i>Claude is working${s.run.doing?` · ${esc(s.run.doing)}`:''}</span><button class="btn ghost sm" onclick="stopRun()">Stop</button>`}else wb.hidden=true;
-  const queued=(s.messages||[]).some(m=>m.status==='queued');
+  const queued=(s.messages||[]).some(m=>m.status==='queued'),cj=cur&&cur.job,waitsForYou=cj&&['awaiting_choices','awaiting_merge'].includes(cj.status);
+  const paused=!s.run&&!queued&&cj&&!['done','failed','cancelled'].includes(cj.status)&&!waitsForYou;
+  const wb=$('workingbar');let wh='';
+  if(s.run)wh=`<span class="working"><i></i>The crew is working${s.run.doing?` · ${esc(doingWords(s.run.doing))}`:''}</span><button class="btn ghost sm" onclick="stopRun()">Stop</button>`;
+  else if(queued&&R.swarmBusy)wh=`<span class="working"><i></i>Your message is next: the crew is finishing one of its own runs</span>`;
+  else if(queued)wh=`<span class="working"><i></i>Starting the crew</span>`;
+  else if(paused)wh=`<span>The forge is paused at ${esc(gname((cj.gates.find(g=>g.status!=='verified')||{}).gateId)||'its next gate')}.</span><button class="btn go2 sm" onclick="carryOn()">Carry on</button>`;
+  wb.hidden=!wh;if(wb.innerHTML!==wh)wb.innerHTML=wh;
+  $('msgtext').placeholder=s.run?'Steer the crew: it reads this at its next step':'Ask or change something about this idea';
   $('composernote').innerHTML=!R.claude?'Claude Code is not installed on this computer, so messages here cannot be answered yet. <a href="/bench.html#claude">Setup</a>':
     (R.lastError&&!R.signedOut?`Last run: ${esc(String(R.lastError).slice(0,140))}`:'');
   runPill(R);
@@ -190,7 +201,12 @@ window.renderReadouts=()=>{const f=window._facts;if(!f)return;const F=f.F,e=wind
     (stale?`<div class="rorun warn">stale</div>`:'')};
 window.sendMsg=async ev=>{ev&&ev.preventDefault&&ev.preventDefault();const t=$('msgtext').value.trim();if(!t)return false;$('msgtext').value='';
   await post('/messages',{user:USER,slug,text:t});tick();return false};
-window.stopRun=async()=>{await post(`/runs/${encodeURIComponent(slug)}/stop`);tick()};
+window.stopRun=async()=>{await post(`/runs/${encodeURIComponent(slug)}/stop?user=${encodeURIComponent(USER)}`);tick()};
+window.carryOn=async()=>{await post('/messages',{user:USER,slug,text:'Carry on with this forge from where it stopped.'});tick()};
+// What the crew is doing, in words: the runner records the tool it last called.
+const DOING={forge_brief:'reading the brief',forge_submit:'submitting',forge_say:'writing to you',forge_thread:'reading the conversation',forge_start:'starting the design',
+  forge_status:'checking progress',forge_need_part:'asking for a part',forge_layout:'arranging the parts',forge_evidence:'reviewing',forge_review:'reviewing',forge_choose:'recording your choices'};
+function doingWords(d){const [tool,gate]=String(d).split(' · ');return (DOING[tool]||tool.replace(/^forge_/,'').replace(/_/g,' '))+(gate?` for ${gname(gate)||gate}`:'')}
 let asm=null, D=null, B=null, BOM=null, step=0, play=null, proofOpen=null;
 function clearAsm(keep){if(asm){asm.dispose();asm=null}D=null;if(!keep)B=BOM=null;step=0;play=null;proofOpen=null;$('view3d').innerHTML='';$('plays').innerHTML='';$('selinfo').hidden=true;drawer(null)}
 const SHORT={module_pins:'Module pins',sourced:'Sourced parts',parts:'Catalogue parts',nets:'Connections',pin_modes:'Pin jobs',shorts:'No shorts',wiring:'Jumpers match',current:'Current',leds:'LEDs',inputs:'No floating inputs',sense_pins:'Sensor pins',firmware:'Pins in code',fw_compile:'Compiles',fw_behaviour:'Scenarios',closed:'Closed solid',source:'From the design',bed:'Fits printer',holds:'Holds breadboard',hollow:'Shell',seat:'Breadboard seat',openings:'Openings'};

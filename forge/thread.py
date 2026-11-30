@@ -29,9 +29,12 @@ def say(db, user, slug, text, source, role="assistant", job_id=None, status=None
     return db.messages.insert_one(doc).inserted_id
 
 
-def queue(db, user, slug, text):
-    """A message typed in the viewer, waiting for the runner."""
-    return say(db, user, slug, text, "viewer", role="user", status="queued")
+def queue(db, user, slug, text, by="person"):
+    """A message waiting for a crew session. `by` is "person" for someone typing in the viewer, "swarm" for the
+    swarm's own forge: the viewer's runner takes only people's messages, the swarm hands its own to its turns."""
+    mid = say(db, user, slug, text, "viewer", role="user", status="queued")
+    db.messages.update_one({"_id": mid}, {"$set": {"by": by}})
+    return mid
 
 
 def messages(db, user, slug, limit=300):
@@ -39,8 +42,23 @@ def messages(db, user, slug, limit=300):
     return list(db.messages.find(q).sort("ts", 1).limit(limit))
 
 
-def queued(db):
-    return list(db.messages.find({"role": "user", "status": "queued"}).sort("ts", 1))
+def queued(db, by=None):
+    q = {"role": "user", "status": "queued"}
+    if by == "swarm":
+        q["by"] = "swarm"
+    elif by == "person":
+        q["by"] = {"$ne": "swarm"}
+    return list(db.messages.find(q).sort("ts", 1))
+
+
+def take_for_run(db, user, slug, run_id):
+    """People's messages for this idea that arrived while a crew session works on it: handed to that session now,
+    and marked so the runner does not start another turn for them. Returns their texts, oldest first."""
+    got = list(db.messages.find({"userId": user, "slug": slug, "role": "user", "status": "queued", "by": {"$ne": "swarm"}}).sort("ts", 1))
+    if got:
+        db.messages.update_many({"_id": {"$in": [m["_id"] for m in got]}},
+                                {"$set": {"status": "sent", "runId": run_id, "midRun": True}})
+    return [m["text"] for m in got]
 
 
 def mark(db, ids, status, run_id=None):

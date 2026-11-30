@@ -50,7 +50,8 @@ def spec_then_need_a_part(d, state, slug, msgs):
     assert session.submit(d, state["jid"], "physics_calcs", PHYSICS)["passed"]
     rid = parts.need(d, U, state["slug"], state["jid"], "a small screen", ["runs on 5 V"])["requestId"]
     # the real runner looks for the part after the turn and wakes the forge
-    runner.Runner(lambda: d, user=U).fetch_parts(d, state["slug"], launch=lambda cmd, run_id: parts.add(d, rid, OLED, tray.bench_parts()))
+    runner.Runner(lambda: d, user=U).fetch_parts(d, state["slug"], by="swarm",   # as the runner does after an unattended turn
+                                                 launch=lambda cmd, run_id: parts.add(d, rid, OLED, tray.bench_parts()))
 
 
 def wire_and_code(d, state, slug, msgs):

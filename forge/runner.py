@@ -53,7 +53,10 @@ idea's slug, and the job id when there is one). Keep each forge_say short and co
 - You can never make the user's design choices. When forge_brief says the user is choosing, say the choices are
   ready in one line and end your turn; they pick in the viewer.
 - When you need the user's answer, ask it with forge_say and end your turn; their reply resumes this session.
-- Messages the user sends while you work arrive in your next turn.
+- The user can write while you work. When a tool result carries `the_user_just_said`, those are their words, typed
+  since you started: read them before anything else, say in one short forge_say line what you will do about them,
+  and follow them. They outrank your plan, never the gates. "Stop" or "wait" means finish nothing more: say where
+  you are and end your turn.
 """
 
 
@@ -185,10 +188,26 @@ class Runner:
         self._stop = False
 
     # -- status -----------------------------------------------------------------------------------
-    def status(self, db):
+    def status(self, db, user=None):
+        user = user or self.user
         r = (db.settings.find_one({"_id": self.user}) or {}).get("runner") or {}
+        from swarm.gate import GATE
+        held = GATE.holder()
         return {"claude": bool(claude_bin()), "signedOut": bool(r.get("signedOut")),
-                "lastError": r.get("lastError"), "active": sorted(self.active)}
+                "lastError": r.get("lastError"), "active": self.slugs(user),
+                "swarmBusy": bool(held and held[0] == "swarm")}
+
+    # A session is for one idea of one user: two people's ideas can share a slug.
+    @staticmethod
+    def key(user, slug):
+        return f"{user}\n{slug}"
+
+    def busy(self, user, slug):
+        return self.key(user, slug) in self.active
+
+    def slugs(self, user):
+        pre = f"{user}\n"
+        return sorted(k[len(pre):] for k in list(self.active) if k.startswith(pre))
 
     # -- loop -------------------------------------------------------------------------------------
     def start(self):
@@ -203,55 +222,66 @@ class Runner:
             time.sleep(self.poll_s)
 
     def tick(self, db):
+        """People's queued messages, one session per idea, each run as the person who owns the idea. The swarm's
+        own messages are its forge's to hand over, never this loop's."""
         groups = {}
-        for m in thread.queued(db):
-            groups.setdefault(m["slug"], []).append(m)
-        for slug, msgs in groups.items():
+        for m in thread.queued(db, by="person"):
+            groups.setdefault((m["userId"], m["slug"]), []).append(m)
+        for (user, slug), msgs in groups.items():
+            k = self.key(user, slug)
             with self.lock:
-                if slug in self.active:
+                if k in self.active:
                     continue
-                self.active[slug] = {"proc": None, "runId": None}
-            threading.Thread(target=self.run, args=(db, slug, msgs), daemon=True).start()
+                self.active[k] = {"proc": None, "runId": None}
+            threading.Thread(target=self.run, args=(db, slug, msgs, user), daemon=True).start()
 
-    def stop_run(self, slug):
-        a = self.active.get(slug)
+    def stop_run(self, slug, user=None):
+        a = self.active.get(self.key(user or self.user, slug))
         if a and a.get("proc"):
             stop_group(a["proc"])
             return True
         return False
 
     # -- one turn ---------------------------------------------------------------------------------
-    def run(self, db, slug, msgs):
+    def run(self, db, slug, msgs, user=None):
         """One turn for one idea. Only one model session runs at a time across the viewer and the swarm
         (swarm/gate.py); a person's turn waits for a running swarm turn and then goes first."""
         from swarm.gate import GATE
         with GATE.person(slug):
-            self._run(db, slug, msgs)
+            self._run(db, slug, msgs, user=user)
 
-    def _run(self, db, slug, msgs, unattended=False):
+    def _run(self, db, slug, msgs, unattended=False, user=None):
+        user = user or self.user
+        k = self.key(user, slug)
         run_id = uuid.uuid4().hex[:10]
         with self.lock:
-            self.active.setdefault(slug, {"proc": None, "runId": None})
+            self.active.setdefault(k, {"proc": None, "runId": None})
         is_new = slug == thread.NEW_IDEA
+        # while this turn waited for the one-session gate, a running session may already have read these
+        msgs = [m for m in msgs if (db.messages.find_one({"_id": m["_id"]}, {"status": 1}) or {}).get("status") == "queued"]
+        if not msgs:
+            with self.lock:
+                self.active.pop(k, None)
+            return
         thread.mark(db, [m["_id"] for m in msgs], "sent", run_id)
-        sess = None if is_new else (db.claude_sessions.find_one({"_id": f"{self.user}:{slug}"}) or {}).get("sessionId")
+        sess = None if is_new else (db.claude_sessions.find_one({"_id": f"{user}:{slug}"}) or {}).get("sessionId")
         started = ledger.now()
-        run = {"_id": run_id, "userId": self.user, "slug": slug, "status": "running", "startedAt": started,
+        run = {"_id": run_id, "userId": user, "slug": slug, "status": "running", "startedAt": started,
                "messageIds": [m["_id"] for m in msgs], "resumed": bool(sess)}
         db.runs.insert_one(run)
         claude = claude_bin()
         if not claude:
-            self._fail(db, slug, run_id, "Claude Code is not installed on this computer. Install it, then run `claude` once in Terminal to sign in.")
+            self._fail(db, slug, run_id, user=user, reason="Claude Code is not installed on this computer. Install it, then run `claude` once in Terminal to sign in.")
             return
-        cmd = command(prompt_for(slug, [m["text"] for m in msgs], is_new), mcp_config(run_id, self.user), sess, claude,
+        cmd = command(prompt_for(slug, [m["text"] for m in msgs], is_new), mcp_config(run_id, user), sess, claude,
                       unattended=unattended)
         log = (RUNS / run_id / "stream.jsonl").open("w")
         result, session_id, said_any, err_tail = None, sess, False, []
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                     text=True, env=clean_env(), cwd=str(ROOT), start_new_session=True)
-            self.active[slug]["proc"] = proc
-            self.active[slug]["runId"] = run_id
+            self.active[k]["proc"] = proc
+            self.active[k]["runId"] = run_id
             killer = threading.Timer(RUN_TIMEOUT_S, stop_group, args=(proc,))
             killer.start()
             for line in proc.stdout:
@@ -281,19 +311,20 @@ class Runner:
             err_tail = [f"{type(e).__name__}: {e}"]
         finally:
             log.close()
-        self._finish(db, slug, run_id, started, result, session_id, said_any, err_tail, is_new)
+        self._finish(db, slug, run_id, started, result, session_id, said_any, err_tail, is_new, user=user, unattended=unattended)
 
-    def _finish(self, db, slug, run_id, started, result, session_id, said_any, err_tail, is_new):
+    def _finish(self, db, slug, run_id, started, result, session_id, said_any, err_tail, is_new, user=None, unattended=False):
+        user = user or self.user
         real_slug = slug
         if is_new:
-            j = db.jobs.find_one({"createdBy": self.user, "createdAt": {"$gte": started}}, sort=[("createdAt", 1)])
+            j = db.jobs.find_one({"createdBy": user, "createdAt": {"$gte": started}}, sort=[("createdAt", 1)])
             if j:
                 real_slug = j["ideaSlug"]
                 from . import brief
-                brief.adopt(db, self.user, run_id, real_slug)     # before the messages move: it finds them by this run
-                thread.adopt(db, self.user, run_id, real_slug)
+                brief.adopt(db, user, run_id, real_slug)     # before the messages move: it finds them by this run
+                thread.adopt(db, user, run_id, real_slug)
         if session_id and real_slug != thread.NEW_IDEA:
-            db.claude_sessions.update_one({"_id": f"{self.user}:{real_slug}"},
+            db.claude_sessions.update_one({"_id": f"{user}:{real_slug}"},
                                           {"$set": {"sessionId": session_id, "ts": ledger.now()}}, upsert=True)
         ok = bool(result) and not result.get("is_error")
         text = " ".join(err_tail + [str((result or {}).get("result") or "")]).lower()
@@ -311,35 +342,36 @@ class Runner:
                 reason = settings_upd["runner.lastError"]
             else:
                 settings_upd["runner.lastError"] = reason[:500]
-            thread.say(db, self.user, real_slug, f"Claude Code could not finish this turn: {reason[:500]}", "system",
+            thread.say(db, user, real_slug, f"Claude Code could not finish this turn: {reason[:500]}", "system",
                        role="event", run_id=run_id)
         elif not said_any and (result or {}).get("result"):
-            thread.say(db, self.user, real_slug, result["result"], "headless", run_id=run_id)
+            thread.say(db, user, real_slug, result["result"], "headless", run_id=run_id)
         db.settings.update_one({"_id": self.user}, {"$set": settings_upd}, upsert=True)
         if ok and real_slug != thread.NEW_IDEA:
             try:
-                self.fetch_parts(db, real_slug)
+                self.fetch_parts(db, real_slug, user=user, by="swarm" if unattended else "person")
             except Exception as e:      # a failed fetch must not leave the idea locked
-                thread.say(db, self.user, real_slug, f"Finding a part failed: {type(e).__name__}: {e}"[:400], "system", role="event")
+                thread.say(db, user, real_slug, f"Finding a part failed: {type(e).__name__}: {e}"[:400], "system", role="event")
         with self.lock:
-            self.active.pop(slug, None)
+            self.active.pop(self.key(user, slug), None)
 
     # -- parts the design asked for ---------------------------------------------------------------
-    def fetch_parts(self, db, slug, launch=None):
+    def fetch_parts(self, db, slug, launch=None, user=None, by="person"):
         """After a turn: for each part the design asked for, run one reading session, then wake the forge with
         the outcome. `launch(cmd, timeout)` runs a command; tests pass their own."""
         from . import parts
-        reqs = parts.open_requests(db, self.user, slug)
+        user = user or self.user
+        reqs = parts.open_requests(db, user, slug)
         if not reqs:
             return []
         launch = launch or self._launch_reader
         lines = []
         for req in reqs:
             run_id = uuid.uuid4().hex[:10]
-            db.runs.insert_one({"_id": run_id, "userId": self.user, "slug": slug, "status": "running", "kind": "part_fetch",
+            db.runs.insert_one({"_id": run_id, "userId": user, "slug": slug, "status": "running", "kind": "part_fetch",
                                 "startedAt": ledger.now(), "requestId": str(req["_id"])})
-            thread.say(db, self.user, slug, f"Looking for a part: {req['what']}", "system", role="event", run_id=run_id)
-            launch(reader_command(parts.reader_prompt(req), mcp_config(run_id, self.user)), run_id)
+            thread.say(db, user, slug, f"Looking for a part: {req['what']}", "system", role="event", run_id=run_id)
+            launch(reader_command(parts.reader_prompt(req), mcp_config(run_id, user)), run_id)
             after = db.part_requests.find_one({"_id": req["_id"]})
             if after["status"] == "open":       # the session ended without an answer: close it so the forge is not left waiting
                 parts.give_up(db, req["_id"], "the reading session ended without finding a part")
@@ -352,7 +384,8 @@ class Runner:
         text = ("[From Gadget Forge, not the user] " + " ".join(lines) + " Call forge_brief again and carry on with the "
                 "design. If a part was not found, change the design so it still meets the goal spec, or say plainly "
                 "that the gadget cannot be built with parts that exist, and stop.")
-        thread.say(db, self.user, slug, text, "system", role="user", status="queued")
+        mid = thread.say(db, user, slug, text, "system", role="user", status="queued")
+        db.messages.update_one({"_id": mid}, {"$set": {"by": by}})        # wakes whoever runs this idea's turns
         return lines
 
     def _launch_reader(self, cmd, run_id):
@@ -381,9 +414,10 @@ class Runner:
         except Exception:
             return None
 
-    def _fail(self, db, slug, run_id, reason):
+    def _fail(self, db, slug, run_id, reason, user=None):
+        user = user or self.user
         db.runs.update_one({"_id": run_id}, {"$set": {"status": "error", "endedAt": ledger.now(), "error": reason}})
         db.settings.update_one({"_id": self.user}, {"$set": {"runner.lastError": reason}}, upsert=True)
-        thread.say(db, self.user, slug, reason, "system", role="event", run_id=run_id)
+        thread.say(db, user, slug, reason, "system", role="event", run_id=run_id)
         with self.lock:
-            self.active.pop(slug, None)
+            self.active.pop(self.key(user, slug), None)

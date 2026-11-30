@@ -101,12 +101,28 @@ def forge_start(idea: str, slug: str = "") -> dict:
     return {**r, "view": _view(r["slug"]), "next": "Call forge_brief with this jobId."}
 
 
+def _with_inbox(r, job_id):
+    """In a session the viewer started, hand over what the user typed since the session began. It rides on the
+    tools the crew calls at every gate, so a message reaches a running forge within one gate."""
+    if not RUN_ID or not isinstance(r, dict):
+        return r
+    try:
+        slug = session._job(db(), job_id)["ideaSlug"]
+    except Exception:
+        return r
+    said = thread.take_for_run(db(), USER, slug, RUN_ID)
+    if said:
+        r["the_user_just_said"] = {"messages": said, "rule": "The user wrote this while you worked. Read it first, say in one "
+                                   "forge_say line what you will do about it, and follow it. It outranks your plan, never the gates."}
+    return r
+
+
 @mcp.tool()
 def forge_brief(job_id: str) -> dict:
     """What the current gate needs: the role to play and its instructions, the task, reference data (board pins,
     bench parts, limits, behaviour to implement), the JSON schema to fill in, the previous failure and lessons
     from earlier failures. Read all of it before designing."""
-    return _quiet(session.brief, db(), job_id)
+    return _with_inbox(_quiet(session.brief, db(), job_id), job_id)
 
 
 @mcp.tool()
@@ -118,7 +134,7 @@ def forge_submit(job_id: str, gate: str, design: dict, lesson: str = "") -> dict
     this returned passed: true."""
     r = _quiet(session.submit, db(), job_id, gate, design, lesson or None)
     r["view"] = _view(session.status(db(), job_id)["slug"])
-    return r
+    return _with_inbox(r, job_id)
 
 
 @mcp.tool()
@@ -202,7 +218,7 @@ def forge_review(job_id: str, gate: str, verdict: str, findings: list[dict] = []
 def forge_status(job_id: str) -> dict:
     """Where a job stands: each gate, its attempts and its last output."""
     r = session.status(db(), job_id)
-    return {**r, "view": _view(r["slug"]), "ledger": f"http://localhost:{PORT}/ledger.html?job={job_id}"}
+    return _with_inbox({**r, "view": _view(r["slug"]), "ledger": f"http://localhost:{PORT}/ledger.html?job={job_id}"}, job_id)
 
 
 @mcp.tool()

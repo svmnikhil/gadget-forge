@@ -186,7 +186,7 @@ def test_conversations_are_always_on_and_there_is_no_switch(env, monkeypatch):
     db = env
     r = runner.Runner(lambda: db, user="nikhil")
     started = []
-    monkeypatch.setattr(r, "run", lambda d, slug, msgs: started.append(slug))
+    monkeypatch.setattr(r, "run", lambda d, slug, msgs, user=None: started.append(slug))
     thread.queue(db, "nikhil", "desk-light", "is it bright enough?")
     r.tick(db)
     import time

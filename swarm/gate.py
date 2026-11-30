@@ -17,6 +17,11 @@ class SessionGate:
         self._holder = None            # ("person" | "swarm", label)
         self._people = 0               # people's turns waiting for the gate
 
+    def holder(self):
+        """("person" | "swarm", label) of the session running now, or None."""
+        with self._cv:
+            return self._holder
+
     @contextmanager
     def person(self, label):
         """A person's turn: waits for whatever is running, and holds off new swarm turns while it waits."""

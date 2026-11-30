@@ -307,7 +307,7 @@ def bringup_save(job_id: str, body: Measured):
 @app.get("/ideas")
 def ideas(user: str = "demo"):
     """One entry per idea, newest first: what is on main and the change waiting for the user."""
-    return views.overview(db(), user, active_slugs=runner().active.keys())
+    return views.overview(db(), user, active_slugs=runner().slugs(user))
 
 
 def _review_summaries(job_id):
@@ -324,7 +324,7 @@ def thread_view(slug: str, user: str = "demo", after: int = 0):
     """Everything the idea screen needs in one poll: every job with its ledger and real state, the conversation,
     and the Claude Code run in progress. Reviews come as summaries; full findings via /jobs/{id}/reviews."""
     cur = views._Hashes()
-    active = runner().active
+    active = runner().slugs(user)
     jobs = []
     for j in db().jobs.find({"createdBy": user, "ideaSlug": slug}).sort("createdAt", 1):
         jobs.append({"job": j, "state": views.job_state(db(), j, cur, active_run=slug in active),
@@ -336,7 +336,7 @@ def thread_view(slug: str, user: str = "demo", after: int = 0):
     name = idea.get("name") or ((spec or {}).get("name") or "").strip()[:views.NAME_MAX] or \
         views.short_name(jobs[0]["job"]["prompt"] if jobs else slug)
     return _j({"jobs": jobs, "messages": thread.messages(db(), user, slug), "run": run, "name": name,
-               "runner": runner().status(db())})
+               "runner": runner().status(db(), user)})
 
 
 class Say(BaseModel):
@@ -364,12 +364,17 @@ def pending_new(user: str = "demo"):
 
 @app.get("/runner")
 def runner_status(user: str = "demo"):
-    return _j(runner().status(db()))
+    return _j(runner().status(db(), user))
 
 
 @app.post("/runs/{slug}/stop")
-def stop_run(slug: str):
-    return {"stopped": runner().stop_run(slug)}
+def stop_run(slug: str, user: str = "demo"):
+    """Stop the crew's session on this idea now. What it already committed stays; Carry on resumes it."""
+    stopped = runner().stop_run(slug, user)
+    if stopped:
+        thread.say(db(), user, slug, "Stopped at your request. Gates already passed are kept; Carry on picks up from here.",
+                   "system", role="event")
+    return {"stopped": stopped}
 
 
 @app.get("/toolchain")
@@ -767,7 +772,7 @@ def home_cards(user: str = "demo", q: str = ""):
     """The home page: the user's projects and the community projects they starred; with a search, community matches."""
     if q.strip():
         return {"cards": _community.search(db(), user, q), "search": q.strip()}
-    return {"cards": _j(_cards.home(db(), user, _catalogue(), active_slugs=runner().active.keys())), "search": ""}
+    return {"cards": _j(_cards.home(db(), user, _catalogue(), active_slugs=runner().slugs(user))), "search": ""}
 
 
 def _one_card(user, slug):

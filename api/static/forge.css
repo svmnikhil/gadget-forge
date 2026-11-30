@@ -326,3 +326,5 @@ input.measure.saved{border-color:var(--go,#2e7d60)}
 /* account page */
 .vx{font-size:16px;line-height:1;padding:4px 10px}
 @media(max-width:720px){.layer span{display:none}.layer{padding:7px}}
+.msg.user.pending>div:first-child{opacity:.75}
+.workingbar .btn.go2{margin-left:auto}
