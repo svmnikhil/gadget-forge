@@ -464,3 +464,16 @@ def test_cover_write_produces_reviewer_renders(env):
     assert ok, out
     ev = session.evidence(db, jid, "mechanical_bench")
     assert len(ev["renders"]) == 4 and all(Path(f).stat().st_size > 5000 for f in ev["renders"])
+
+
+def test_a_crowded_half_size_board_is_packed_instead_of_refused():
+    from forge import bench
+    board, bb, cat = bench.load_board("board-nano", "bb-400")
+    design = {"parts": [{"ref": "SW1", "partId": "btn-tact-6mm"}, {"ref": "SW2", "partId": "btn-tact-6mm"},
+                        {"ref": "BZ1", "partId": "buzzer-active-5v"}, {"ref": "R1", "partId": "res-tht", "value": "220"},
+                        {"ref": "R2", "partId": "res-tht", "value": "1k"}, {"ref": "D1", "partId": "led-5mm-red"}],
+              "nets": [], "pin_modes": []}
+    conn, problems = bench.place(design, board, bb, cat)
+    assert not [p for p in problems if "is full" in p], problems
+    holes = [h for p in conn["parts"] for hs in p["pins"].values() for h in hs]
+    assert len(holes) == len(set(holes))                              # no two pins share a hole

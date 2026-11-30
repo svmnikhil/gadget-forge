@@ -40,8 +40,19 @@ def split_pin(p):
 
 # ---- placement and routing (code, not the model) ----------------------------------------------------
 
-def place(design, board, breadboard, catalogue):
-    """-> (connections dict, problems). Deterministic: the same design always gets the same layout."""
+def place(design, board, breadboard, catalogue, gap=1):
+    """-> (connections dict, problems). Deterministic: the same design always gets the same layout. Parts are spaced a
+    column apart for room to work; when that does not fit, they are packed into neighbouring columns, which are
+    separate strips and so still separate connections."""
+    if gap:
+        out, problems = _place(design, board, breadboard, catalogue, 1)
+        if any("is full" in p for p in problems):
+            return _place(design, board, breadboard, catalogue, 0)
+        return out, problems
+    return _place(design, board, breadboard, catalogue, 0)
+
+
+def _place(design, board, breadboard, catalogue, gap):
     problems = []
     cols = breadboard["strips"]["columns"]
     n = board["mech"]["header"]["pins_per_row"]
@@ -86,9 +97,9 @@ def place(design, board, breadboard, catalogue):
             for h in hs:
                 used[h] = f"{part['ref']}.{pin['name']}"
         if both:
-            cursor["top"] = cursor["bottom"] = start + width + 1
+            cursor["top"] = cursor["bottom"] = start + width + gap
         else:
-            cursor[half] = start + width + 1
+            cursor[half] = start + width + gap
         parts_out.append({"ref": part["ref"], "partId": part["partId"], "name": cat["name"], "value": part.get("value"),
                           "half": "both" if both else half, "col": start, "pins": holes, "shape3d": cat.get("shape3d"),
                           **({"flipped": True} if flip else {})})
