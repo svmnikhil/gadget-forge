@@ -498,8 +498,12 @@ def test_a_clean_rerun_is_the_next_version_of_the_same_idea(env):
     d = gitops.design_dir("nikhil", first["slug"])
     assert db.ideas.find_one({"slug": first["slug"]})["version"] == 1
 
+    db.claude_sessions.insert_one({"_id": f"nikhil:{first['slug']}", "sessionId": "the-last-forge"})
+    left = session.body_folder() / "base.stl"
+    assert left.exists()                                                # the last version's model is still in the work folder
     again = session.start(db, PROMPT, "nikhil", slug=first["slug"], fresh=True)
     assert again["slug"] == first["slug"] and again["kind"] == "version"
+    assert not db.claude_sessions.find_one({"_id": f"nikhil:{first['slug']}"}) and not left.exists()   # nothing to resume or reuse
     assert again["gates"][0] == "design_choices" and "merge_review" not in again["gates"]
     assert sorted(p.name for p in d.iterdir()) == ["idea.md", "phase-0"]   # only this version's picks: the last design is gone
     assert "Change request" not in (d / "idea.md").read_text()

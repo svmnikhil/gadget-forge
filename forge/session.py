@@ -493,6 +493,14 @@ def start(db, idea, user="demo", slug=None, fresh=False):
         job_id = ledger.create_job(db, slug, idea, user, fresh=True)
         job = _job(db, job_id)
         sha = gitops.ensure_branch(job["branch"], user, slug, idea, fresh=True)
+        # clean means clean: the crew's earlier conversation about this idea is not resumed, and nothing modelled for
+        # the last version is left in the work folder to hand in again
+        db.claude_sessions.delete_many({"_id": f"{user}:{slug}"})
+        work = body_folder()
+        if work.is_dir():
+            for old_file in work.iterdir():
+                if old_file.is_file():
+                    old_file.unlink()
         db.actions.insert_one({"jobId": job_id, "gateId": None, "kind": "commit", "label": "c0", "status": "verified",
                                "commitSha": sha, "attempt": 1, "planned": False, "ts": ledger.now()})
         ledger.set_job(db, job_id, status="running", runnerId=OWNER)
