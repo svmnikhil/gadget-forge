@@ -103,6 +103,7 @@ def merge(job_id: str):
 
 class Picks(BaseModel):
     picks: dict[str, str]
+    said: dict[str, str] = {}      # decision id -> the user's answer in their own words
 
 
 @app.get("/jobs/{job_id}/choices")
@@ -112,7 +113,15 @@ def choices_offered(job_id: str):
 
 @app.post("/jobs/{job_id}/choices")
 def choices_made(job_id: str, body: Picks):
-    r = session.choose(db(), job_id, body.picks, "user, in the viewer")
+    picks, defaulted = dict(body.picks), []
+    said = {k: v.strip()[:600] for k, v in body.said.items() if v.strip()}
+    if said:                         # answered in words with no tile: the crew's pick stands in, and is recorded as such
+        rec = session.offered_choices(db(), job_id)["recommended"]
+        for k in said:
+            if k not in picks and k in rec:
+                picks[k] = rec[k]
+                defaulted.append(k)
+    r = session.choose(db(), job_id, picks, "user, in the viewer", defaulted=defaulted, said=said)
     if not r.get("chosen"):
         raise HTTPException(409, r.get("reason", "the choices could not be recorded"))
     return r
@@ -593,6 +602,230 @@ def tray_file(name: str):
         raise HTTPException(404)
     media = {".stl": "model/stl", ".step": "application/step", ".json": "application/json"}[f.suffix]
     return Response(f.read_bytes(), media_type=media, headers={"Content-Disposition": f'inline; filename="{f.name}"'})
+
+
+# ---------------------------------------------------------------- the brief: words, voice, pictures, a video, a thread
+
+from forge import brief as _brief, cards as _cards, community as _community, sources as _sources  # noqa: E402
+
+
+class Link(BaseModel):
+    url: str
+    t: float = 0
+
+
+class Words(BaseModel):
+    text: str
+
+
+class NewBrief(BaseModel):
+    user: str = "demo"
+    text: str
+    refs: list[dict] = []
+    pictures: list[str] = []
+    voice: bool = False
+
+
+def _source(fn, *a):
+    try:
+        return fn(*a)
+    except _sources.SourceError as e:
+        raise HTTPException(422, str(e))
+
+
+@app.post("/sources/youtube")
+def source_youtube(body: Link):
+    """A video's words in timed paragraphs, sponsor and filler parts left out."""
+    return _source(_sources.youtube, body.url)
+
+
+@app.post("/sources/youtube/shot")
+def source_youtube_shot(body: Link, user: str = "demo"):
+    """One frame of the video at second t, kept as a picture for the brief."""
+    vid = _source(_sources.video_id, body.url)
+    name = f"yt-{vid}-{int(body.t)}.jpg"
+    _source(_sources.screenshot, body.url, body.t, _brief_dir(user) / name)
+    return {"name": name, "url": f"/brief/pictures/{user}/{name}", "t": int(body.t)}
+
+
+@app.post("/sources/reddit")
+def source_reddit(body: Link):
+    return _source(_sources.reddit, body.url)
+
+
+@app.post("/brief/tidy")
+def brief_tidy(body: Words):
+    """The user's words rearranged under fixed headings, or why that could not be done. Nothing is saved."""
+    return _brief.tidy(body.text, runner().ask_test_user)
+
+
+def _brief_dir(user):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", user):
+        raise HTTPException(404)
+    return _cards.data_dir() / "briefs" / user
+
+
+async def _upload(request, dest, limit):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    size = 0
+    with dest.open("wb") as f:
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > limit:
+                break
+            f.write(chunk)
+    if size > limit or not size:
+        dest.unlink()
+        raise HTTPException(413 if size else 400, f"that file is over {limit // 1024 // 1024} MB" if size else "that file is empty")
+    return size
+
+
+@app.put("/brief/pictures/{user}/{name}")
+async def brief_picture_add(user: str, name: str, request: Request):
+    try:
+        safe = _community.safe_name(name)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    if _community.kind_of(safe) != "photo":
+        raise HTTPException(422, "attach a picture here (jpg, png, webp)")
+    safe = f"{int(time.time() * 1000)}-{safe}"
+    await _upload(request, _brief_dir(user) / safe, 20 * 1024 * 1024)
+    return {"name": safe, "url": f"/brief/pictures/{user}/{safe}"}
+
+
+def _file(path, root):
+    f = path.resolve()
+    if root.resolve() not in f.parents or not f.is_file():
+        raise HTTPException(404)
+    ext = f.suffix.lower().lstrip(".")
+    media = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "heic": "image/heic",
+             "mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/quicktime", "webm": "video/webm"}.get(ext)
+    if not media:
+        raise HTTPException(404)
+    return Response(f.read_bytes(), media_type=media)
+
+
+@app.get("/brief/pictures/{user}/{name}")
+def brief_picture(user: str, name: str):
+    return _file(_brief_dir(user) / name, _brief_dir(user))
+
+
+@app.post("/brief")
+def brief_new(body: NewBrief):
+    """Start a new idea from a brief: the user's words go to the crew, what they attached rides along as reference."""
+    have = {p.name for p in _brief_dir(body.user).glob("*")} if _brief_dir(body.user).exists() else set()
+    try:
+        bid, mid = _brief.save(db(), body.user, body.text, [r for r in body.refs if r.get("kind") in ("youtube", "reddit")],
+                               [p for p in body.pictures if p in have], body.voice)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    st = runner().status(db())
+    return {"queued": True, "brief": str(bid), "id": str(mid), "runnerEnabled": st["enabled"], "claude": st["claude"]}
+
+
+# ---------------------------------------------------------------- home cards, proof of a build, community
+
+def _catalogue():
+    from forge.tray import bench_parts
+    return {**load_catalogue(), **bench_parts()}
+
+
+def _user_ok(user):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", user):
+        raise HTTPException(404)
+    return user
+
+
+def _slug_ok(slug):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,80}", slug):
+        raise HTTPException(404)
+    return slug
+
+
+@app.get("/cards")
+def home_cards(user: str = "demo", q: str = ""):
+    """The home page: the user's projects and the community projects they starred; with a search, community matches."""
+    if q.strip():
+        return {"cards": _community.search(db(), user, q), "search": q.strip()}
+    return {"cards": _j(_cards.home(db(), user, _catalogue(), active_slugs=runner().active.keys())), "search": ""}
+
+
+def _one_card(user, slug):
+    e = next((e for e in views.overview(db(), user) if e["slug"] == slug), None)
+    if not e:
+        raise HTTPException(404)
+    return _j(_cards.card(db(), user, e, _catalogue()))
+
+
+@app.get("/ideas/{slug}/share")
+def share_checklist(slug: str, user: str = "demo"):
+    """What listing this project in the community needs, and which of it is there."""
+    c = _one_card(_user_ok(user), _slug_ok(slug))
+    return {"card": c, "checklist": _community.checklist(c), "listed": bool(db().community.find_one({"userId": user, "slug": slug}))}
+
+
+class Built(BaseModel):
+    built: bool
+
+
+@app.put("/ideas/{slug}/built")
+def built_set(slug: str, body: Built, user: str = "demo"):
+    _cards.set_built(db(), _user_ok(user), _slug_ok(slug), body.built)
+    return {"built": body.built}
+
+
+@app.put("/ideas/{slug}/proof/{name}")
+async def proof_add(slug: str, name: str, request: Request, user: str = "demo"):
+    _user_ok(user), _slug_ok(slug)
+    try:
+        _community.safe_name(name)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    tmp = _cards.data_dir() / "tmp" / f"{time.time_ns()}"
+    await _upload(request, tmp, _community.MAX_FILE)
+    try:
+        with tmp.open("rb") as f:
+            return _cards.add_proof(db(), user, slug, name, iter(lambda: f.read(1 << 20), b""))
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@app.delete("/ideas/{slug}/proof/{name}")
+def proof_remove(slug: str, name: str, user: str = "demo"):
+    try:
+        _cards.remove_proof(db(), _user_ok(user), _slug_ok(slug), name)
+    except ValueError:
+        raise HTTPException(404)
+    return {"removed": True}
+
+
+@app.get("/proof/{user}/{slug}/{name}")
+def proof_file(user: str, slug: str, name: str):
+    d = _cards.proof_dir(_user_ok(user), _slug_ok(slug))
+    return _file(d / name, d)
+
+
+class Share(BaseModel):
+    user: str = "demo"
+    name: str | None = None
+
+
+@app.post("/ideas/{slug}/share")
+def share(slug: str, body: Share):
+    return _community.submit(db(), _user_ok(body.user), _one_card(body.user, _slug_ok(slug)), body.name)
+
+
+class Star(BaseModel):
+    user: str = "demo"
+    on: bool = True
+
+
+@app.post("/community/{entry_id}/star")
+def community_star(entry_id: str, body: Star):
+    out = _community.star(db(), body.user, entry_id, body.on)
+    if not out:
+        raise HTTPException(404)
+    return out
 
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="ui")

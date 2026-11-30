@@ -296,6 +296,8 @@ class Runner:
             j = db.jobs.find_one({"createdBy": self.user, "createdAt": {"$gte": started}}, sort=[("createdAt", 1)])
             if j:
                 real_slug = j["ideaSlug"]
+                from . import brief
+                brief.adopt(db, self.user, run_id, real_slug)     # before the messages move: it finds them by this run
                 thread.adopt(db, self.user, run_id, real_slug)
         if session_id and real_slug != thread.NEW_IDEA:
             db.claude_sessions.update_one({"_id": f"{self.user}:{real_slug}"},

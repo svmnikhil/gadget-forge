@@ -10,22 +10,41 @@
   <span class="title" id="title"></span>
   <div class="rail" id="rail"></div>
   <span class="grow"></span>
-<a class="iconbtn" href="/bench.html" title="Bench, vendors &amp; settings" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></a>
+<a class="acct" id="acct" href="/bench.html" title="Your bench, vendors and settings" aria-label="Account and settings"></a>
 <span class="pill" id="runpill" title="Conversations"><i></i><span>conversations</span></span>
 </header>
 <main>
 <section class="home" id="home">
-  <h1>What do you want to build?</h1>
-  <form class="ask" id="askform" onsubmit="return askNew(event)">
-    <textarea id="asktext" rows="2" placeholder="A desk light with a push button that toggles a bright LED" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();askNew(event)}"></textarea>
-    <button class="go" title="Forge it" aria-label="Forge it"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-  </form>
+  <h1>GadgetForge</h1>
+  <div class="homerow">
+    <label class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search for community projects" oninput="searchSoon()" aria-label="Search for community projects"></label>
+    <button class="btn create" onclick="location.hash='#/new'">Create New</button>
+  </div>
   <div class="askmeta" id="askmeta"></div>
   <div class="pendingnew" id="pendingnew"></div>
-  <div class="note" id="note"></div>
   <a class="benchcard" id="benchcard" href="/bench.html" hidden></a>
-  <div class="lib" id="lib"></div>
+  <div class="cards" id="lib"></div>
 </section>
+<section class="create" id="create" hidden>
+  <button class="btn ghost cancel" onclick="cancelNew()">Cancel</button>
+  <div class="pad">
+    <div class="rings" aria-hidden="true"></div>
+    <h2>What do you want to build?</h2>
+    <textarea id="brieftext" placeholder="Explain in detail. Ramble if you like: what it is, what it should do, where it will sit, anything close to it you have seen." oninput="saveDraft()"></textarea>
+    <div class="tidy" id="tidy" hidden></div>
+    <div class="attached" id="attached"></div>
+    <div class="adders">
+      <button onclick="$('pics').click()">+ images</button><button onclick="addLink('youtube')">+ youtube</button><button onclick="addLink('reddit')">+ reddit thread</button>
+      <span class="grow"></span>
+      <button id="mic" onclick="talk()" title="Talk your idea through; your words are typed as you speak"><svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span>Talk it through</span></button>
+      <button id="tidybtn" onclick="tidyBrief()" title="Sort what you wrote under headings, in your own words">Tidy my words</button>
+    </div>
+    <form class="linkrow" id="linkrow" hidden onsubmit="return fetchLink(event)"><input id="linkurl" type="url" autocomplete="off"><button class="btn sm">Add</button><button type="button" class="btn sm ghost" onclick="$('linkrow').hidden=true">Close</button></form>
+    <input id="pics" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onchange="addPictures(this)">
+    <div class="padfoot"><span class="dim" id="briefnote"></span><button class="btn go2" id="startbtn" onclick="startBrief()">Start</button></div>
+  </div>
+</section>
+<div class="sharesheet" id="sheet" hidden onclick="if(event.target===this)closeSheet()"></div>
 <section class="idea" id="idea" hidden>
   <div class="stage">
     <div id="view3d" class="pane"></div>
@@ -67,7 +86,8 @@ window.toast=m=>{let t=document.getElementById('toast');if(!t){t=document.create
 window.act=async(id,a)=>{if(a==='cancel'&&!confirm('Discard this change? Main stays as it is.'))return;await post(`/jobs/${id}/${a}`);sumCache={};tick()};
 window.tog=(k,el)=>{el.open?open.add(k):open.delete(k);if(el.open&&k.endsWith('rev'))loadReviews(el.dataset.job,el.dataset.gate,el)};
 function route(){if(SWARM)$('composer').hidden=true;
-  const m=location.hash.match(/^#\/idea\/(.+)$/);slug=m?decodeURIComponent(m[1]):null;$('home').hidden=!!slug;$('idea').hidden=!slug;
+  const m=location.hash.match(/^#\/idea\/(.+)$/);slug=m?decodeURIComponent(m[1]):null;const making=!slug&&location.hash==='#/new';
+  $('home').hidden=!!slug||making;$('create').hidden=!making;$('idea').hidden=!slug;if(making)openCreate();else if(rec)rec.stop();
   $('title').textContent='';$('rail').innerHTML='';lastHtml='';lastPin='';$('chat').innerHTML='';$('pin').innerHTML='';shown={asm:null,bom:null,body:null};clearAsm();$('readouts').innerHTML='';window._facts=null;$('nosim').hidden=false;tick()}
 addEventListener('hashchange',route);
 const mark=s=>s==='verified'?'done':s==='running'?'open':s==='failed'?'fail':'';
@@ -166,8 +186,6 @@ window.renderReadouts=()=>{const f=window._facts;if(!f)return;const F=f.F,e=wind
 window.sendMsg=async ev=>{ev&&ev.preventDefault&&ev.preventDefault();const t=$('msgtext').value.trim();if(!t)return false;$('msgtext').value='';
   const r=await post('/messages',{user:USER,slug,text:t});if(r.ok&&!r.runnerEnabled)toast('Saved. Conversations are off, so it waits until you turn them on in Bench settings.');tick();return false};
 window.stopRun=async()=>{await post(`/runs/${encodeURIComponent(slug)}/stop`);tick()};
-window.askNew=async ev=>{ev&&ev.preventDefault&&ev.preventDefault();const t=$('asktext').value.trim();if(!t)return false;$('asktext').value='';
-  const r=await post('/messages',{user:USER,slug:null,text:t});if(r.ok)toast(r.runnerEnabled?'Sent to Claude Code. The idea appears below once it starts.':'Saved. Turn conversations on in Bench settings to start it.');home();return false};
 let asm=null, D=null, B=null, BOM=null, step=0, play=null, proofOpen=null;
 function clearAsm(keep){if(asm){asm.dispose();asm=null}D=null;if(!keep)B=BOM=null;step=0;play=null;proofOpen=null;$('view3d').innerHTML='';$('plays').innerHTML='';$('selinfo').hidden=true;drawer(null)}
 const SHORT={module_pins:'Module pins',sourced:'Sourced parts',parts:'Catalogue parts',nets:'Connections',pin_modes:'Pin jobs',shorts:'No shorts',wiring:'Jumpers match',current:'Current',leds:'LEDs',inputs:'No floating inputs',sense_pins:'Sensor pins',firmware:'Pins in code',fw_compile:'Compiles',fw_behaviour:'Scenarios',closed:'Closed solid',source:'From the design',bed:'Fits printer',holds:'Holds breadboard',hollow:'Shell',seat:'Breadboard seat',openings:'Openings'};
@@ -211,13 +229,18 @@ function paintPlays(){const sc=(D&&(D.checks||{}).screens)||[];
   $('plays').innerHTML=sc.length?(play!=null&&!curDrawer?`<img src="/jobs/${shown.asm}/screens/${esc(sc[play].file)}" alt="${esc(sc[play].expect||'')}">`:'')+`<div>${sc.map((x,i)=>`<button class="${play===i?'on':''}" onclick="playScene(${i})" title="should show: ${esc(x.expect||'')}">${esc(x.scenario)}</button>`).join('')}</div>`:''}
 // ---- the user's design choices: one crew member's decisions at a time, as tiles; a bar of meters moves as they pick
 const FACE={Steve:'#3f6fb5',Tesla:'#c8481c',Archie:'#166f62',Linus:'#8f6400'}, ROLE={Steve:'how you use it',Tesla:'power',Archie:'the body',Linus:'what it does'};
-let CH=null, chPick={}, chPage=0, chJob=null;
+let CH=null, chPick={}, chSaid={}, chWords=new Set(), chPage=0, chJob=null;
+const chKeep=()=>{try{sessionStorage.setItem('gf-picks-'+chJob,JSON.stringify({p:chPick,s:chSaid}))}catch(e){}};
 async function loadChoices(id){if(chJob===id&&CH)return;try{CH=await (await fetch(`/jobs/${id}/choices`)).json();chJob=id;
-  if(CH.picks){$('choose').hidden=true;return}try{chPick=JSON.parse(sessionStorage.getItem('gf-picks-'+id)||'{}')}catch(e){chPick={}}chPage=0;paintChoose()}catch(e){}}
+  if(CH.picks){$('choose').hidden=true;return}chPick={};chSaid={};try{const k=JSON.parse(sessionStorage.getItem('gf-picks-'+id)||'{}');if(k.p){chPick=k.p;chSaid=k.s||{}}else chPick=k}catch(e){}
+  chWords=new Set(Object.keys(chSaid));chPage=0;paintChoose()}catch(e){}}
 const owners=()=>[...new Set(CH.decisions.map(d=>d.owner))];
-window.chTile=(d,o)=>{chPick[d]=o;try{sessionStorage.setItem('gf-picks-'+chJob,JSON.stringify(chPick))}catch(e){}paintChoose()};
+window.chTile=(d,o)=>{chPick[d]=chPick[d]===o&&chSaid[d]?undefined:o;if(chPick[d]===undefined)delete chPick[d];chKeep();paintChoose()};
+window.chInWords=d=>{chWords.has(d)?(chWords.delete(d),delete chSaid[d]):chWords.add(d);chKeep();paintChoose();const t=document.getElementById('chw-'+d);if(t)t.focus()};
+window.chSay=(d,el)=>{const v=el.value.trim();v?chSaid[d]=v:delete chSaid[d];chKeep();const O=owners(),mine=CH.decisions.filter(x=>x.owner===O[chPage]),b=document.getElementById('chnext');
+  if(b)b.disabled=!mine.every(x=>chPick[x.id]||chSaid[x.id])};
 window.chGo=async n=>{const O=owners();if(n<O.length){chPage=n;paintChoose();return}
-  const r=await post(`/jobs/${chJob}/choices`,{picks:chPick});if(r.ok&&r.chosen){try{sessionStorage.removeItem('gf-picks-'+chJob)}catch(e){}$('choose').hidden=true;toast('Chosen. The crew carries on with your choices.');tick()}
+  const r=await post(`/jobs/${chJob}/choices`,{picks:chPick,said:chSaid});if(r.ok&&r.chosen){try{sessionStorage.removeItem('gf-picks-'+chJob)}catch(e){}$('choose').hidden=true;toast('Chosen. The crew carries on with your choices.');tick()}
   else toast(r.detail||r.reason||'Your choices were not saved. Try again.')};
 function paintChoose(){if(!CH||CH.picks||!CH.decisions.length){$('choose').hidden=true;return}
   const O=owners(),who=O[chPage],mine=CH.decisions.filter(d=>d.owner===who);
@@ -227,14 +250,16 @@ function paintChoose(){if(!CH||CH.picks||!CH.decisions.length){$('choose').hidde
   const pw=CH.decisions.find(d=>d.id==='power'),pl=CH.decisions.find(d=>d.id==='place');
   const meter=(k,v)=>`<div class="cm"><span>${k}</span><b>${v}</b></div>`;
   $('choose').hidden=false;
-  $('choose').innerHTML=`<div class="chbox">
+  $('choose').innerHTML=`<div class="chbox pad"><div class="rings" aria-hidden="true"></div>
     <div class="chidea"><span>Your idea, as you wrote it</span>${esc(CH.idea)}</div>
     <div class="chbar">${meter('Adds','+$'+cost.toFixed(2)+(unknownCost?' + ?':''))}${meter('Size',bigger>smaller?'larger':smaller>bigger?'smaller':'as planned')}${pw?meter('Power',esc(opt(pw).name||'—')):''}${pl?meter('Lives',esc(opt(pl).name||'—')):''}</div>
-    <div class="chwho"><i style="background:${FACE[who]||'#555'}">${esc(who[0])}</i><b>${esc(who)}</b><span>${esc(ROLE[who]||'')}</span><em>${chPage+1} of ${O.length}</em></div>
-    ${mine.map(d=>`<div class="chq">${esc(d.question)}</div><div class="chrow">${d.options.map(o=>`<button class="ct ${chPick[d.id]===o.id?'on':''}" style="--c:${FACE[who]||'#555'}" onclick="chTile('${esc(d.id)}','${esc(o.id)}')">
+    <div class="chwho"><i style="background:${FACE[who]||'#555'}">${esc(who[0])}</i><p><b>Hey! I'm ${esc(who)}.</b> I look after ${esc(ROLE[who]||'part of this')}, and I need ${mine.length>1?'a few things':'one thing'} from you before I start.</p><em>${chPage+1} of ${O.length}</em></div>
+    ${mine.map(d=>`<div class="chq">${d.about?`<span class="chabout">You wrote <q>${esc(d.about)}</q>.</span> `:''}${esc(d.question)}</div><div class="chrow">${d.options.map(o=>`<button class="ct ${chPick[d.id]===o.id?'on':''}" style="--c:${FACE[who]||'#555'}" onclick="chTile('${esc(d.id)}','${esc(o.id)}')">
       ${o.id===CH.recommended[d.id]?'<span class="crec">crew pick</span>':''}<b>${esc(o.name)}</b><span class="cl">${esc(o.line)}</span>
-      <span class="cs"><em>${o.extra_cost_cad==null?'cost unknown':+o.extra_cost_cad?'+$'+(+o.extra_cost_cad).toFixed(2):'no added cost'}</em>${o.size&&o.size!=='same'?`<em>${esc(o.size)}</em>`:''}</span></button>`).join('')}</div>`).join('')}
-    <div class="chnav">${chPage?`<button class="btn ghost" onclick="chGo(${chPage-1})">Back</button>`:'<span></span>'}<button class="btn go2" ${mine.every(d=>chPick[d.id])?'':'disabled title="Pick one tile for each question"'} onclick="chGo(${chPage+1})">${chPage<O.length-1?'Next':'Start designing'}</button></div></div>`}
+      <span class="cs"><em>${o.extra_cost_cad==null?'cost unknown':+o.extra_cost_cad?'+$'+(+o.extra_cost_cad).toFixed(2):'no added cost'}</em>${o.size&&o.size!=='same'?`<em>${esc(o.size)}</em>`:''}</span></button>`).join('')}</div>
+      <div class="chwords">${chWords.has(d.id)?`<textarea id="chw-${esc(d.id)}" rows="2" placeholder="Say it your way. ${esc(who)} reads this with your pick${chPick[d.id]?'':'; with no tile picked, the crew pick is used'}." oninput="chSay('${esc(d.id)}',this)">${esc(chSaid[d.id]||'')}</textarea>`:''}
+        <button class="btn sm ghost" onclick="chInWords('${esc(d.id)}')">${chWords.has(d.id)?'Remove my words':'Reply in words'}</button></div>`).join('')}
+    <div class="chnav">${chPage?`<button class="btn ghost" onclick="chGo(${chPage-1})">Back</button>`:'<span></span>'}<button class="btn go2" id="chnext" ${mine.every(d=>chPick[d.id]||chSaid[d.id])?'':'disabled'} title="Pick a tile, or reply in words, for each question" onclick="chGo(${chPage+1})">${chPage<O.length-1?'Next':'Start designing'}</button></div></div>`}
 async function attachBody(){if(!asm||!B||!B.breadboard_seat||B._on)return;B._on=true;
   try{const r=await asm.setBody(B.pieces.map(p=>`/jobs/${shown.body}/body/${encodeURIComponent(p.file)}`),B.breadboard_seat);if(r){B.size_mm=r.size_mm;if(window._facts){window._facts.size=r.size_mm;renderReadouts()}}}catch(e){console.log('body load failed',e)}}
 async function loadBody(id){try{B=await (await fetch(`/jobs/${id}/body?t=${Date.now()}`)).json();B.files=`/jobs/${id}/body`;if(D)D.body=B;attachBody();paintDrawer()}catch(e){shown.body=null}}
@@ -246,24 +271,101 @@ async function loadBench(id){try{const d=await (await fetch(`/jobs/${id}/bench?t
   }catch(e){console.log('bench load failed',e)}}
 async function loadBom(id){try{BOM=await (await fetch(`/jobs/${id}/bom`)).json();paintDrawer()}catch(e){}}
 const go=(s,u)=>u?`location.href='/?user=${u}#/idea/${encodeURIComponent(s)}'`:`location.hash='#/idea/${encodeURIComponent(s)}'`;
+let CARDS=[], picAt={}, lastCards='', searchT=null, sheetSlug=null;
+const money=v=>v==null?null:'$'+(+v).toFixed(2);
+const ckey=c=>(c.owner||'')+'/'+c.slug;
+function cardHtml(c,i){const P=c.pictures||[],k=Math.min(picAt[ckey(c)]||0,Math.max(P.length-1,0)),p=P[k];
+  const state=c.community?'':c.waiting?'<span class="ln act">Waiting for you</span>':c.status==='working'?'<span class="ln act">The crew is working</span>':c.status==='stalled'?'<span class="ln warn">Stalled</span>':c.stale?'<span class="ln warn">A check is stale</span>':'';
+  return `<article class="card" tabindex="0" onclick="openCard(${i})" onkeydown="if(event.key==='Enter')openCard(${i})">
+    <header>${c.community?`<button class="star ${c.starred?'on':''}" title="${c.starred?'Starred community project: click to remove the star':'Star this community project'}" aria-pressed="${!!c.starred}" onclick="event.stopPropagation();starCard(${i})"></button>`:''}<b>${esc(c.title)}</b><span class="by">by: ${esc(c.by)}</span></header>
+    <div class="cbody"><div class="pics">${p?(p.kind==='video'?`<video src="${esc(p.url)}" muted playsinline preload="metadata"></video>`:`<img src="${esc(p.url)}" alt="${esc(p.what)} picture of ${esc(c.title)}" loading="lazy">`)+`<span class="pwhat ${esc(p.what)}">${esc(p.what)}</span>`:'<span class="nopic">No pictures yet</span>'}
+      ${P.length>1?`<div class="dots">${P.map((x,n)=>`<button class="${n===k?'on':''}" aria-label="Picture ${n+1} of ${P.length}" onclick="event.stopPropagation();picGo(${i},${n})"></button>`).join('')}</div>`:''}</div>
+    <div class="cside"><p class="blurb">${esc(c.blurb||(c.community?'':'Not designed yet.'))}</p>${state}
+      <div class="cfacts"><span>${money(c.cost)||'cost not known yet'}</span>${c.complexity?`<span title="${c.complexity.steps} parts, wires and printed pieces to put together">${esc(c.complexity.level)}</span>`:''}
+      ${c.community||c.owner!==USER?'':`<button class="btn sm ghost" onclick="event.stopPropagation();openShare(${i})">Share</button>`}</div></div></div></article>`}
+function paintCards(note){const h=CARDS.map(cardHtml).join('')||`<p class="empty">${note}</p>`;if(h!==lastCards){$('lib').innerHTML=h;lastCards=h}}
+window.picGo=(i,n)=>{picAt[ckey(CARDS[i])]=n;lastCards='';paintCards('')};
+window.openCard=i=>{const c=CARDS[i];if(c.owner&&c.owner!==USER)location.href=`/?user=${encodeURIComponent(c.owner)}#/idea/${encodeURIComponent(c.slug)}`;else location.hash='#/idea/'+encodeURIComponent(c.slug)};
+window.starCard=async i=>{const c=CARDS[i],r=await post(`/community/${c.id}/star`,{user:USER,on:!c.starred});if(r.ok)home()};
+window.searchSoon=()=>{clearTimeout(searchT);searchT=setTimeout(home,250)};
 async function home(){if(SWARM){location.replace('/');return}
-  try{const [L,P,R]=await Promise.all([Promise.all([fetch('/ideas?user='+USER).then(r=>r.json()),fetch('/ideas?user='+SWARM_USER).then(r=>r.json()).then(a=>a.map(i=>({...i,own:SWARM_USER}))).catch(()=>[])]).then(([a,b])=>a.concat(b).sort((x,y)=>String(y.updated).localeCompare(String(x.updated)))),fetch('/messages/pending?user='+USER).then(r=>r.json()),fetch('/runner?user='+USER).then(r=>r.json())]);
-  runPill(R);
+  const q=$('q').value.trim();
+  try{const [L,P,R]=await Promise.all([fetch(`/cards?user=${USER}&q=${encodeURIComponent(q)}`).then(r=>r.json()),fetch('/messages/pending?user='+USER).then(r=>r.json()),fetch('/runner?user='+USER).then(r=>r.json())]);
+  runPill(R);if($('q').value.trim()!==q)return;
   $('askmeta').innerHTML=!R.claude?'Claude Code is not installed on this computer yet; you can still forge from the Claude desktop app. <a href="/bench.html#conversations">Setup</a>':
-    !R.enabled?'Conversations are off: what you type is kept until you turn them on in <a href="/bench.html#conversations">Bench settings</a>. You can also ask in the Claude desktop app.':'Claude Code designs it on your Claude plan; Gadget Forge checks every step and shows it here.';
-  const busy=new Set(R.active||[]);
-  $('pendingnew').innerHTML=P.filter(m=>m.role==='user'&&m.status!=='done').map(m=>`<div class="pn"><span class="working"><i></i>${m.status==='queued'?(R.enabled?'waiting for Claude Code':'waiting: conversations are off'):'Claude is starting it'}</span><span>${esc(m.text)}</span></div>`).join('');
-  $('lib').innerHTML=L.map(i=>{const main=i.onMain?`<span class="ln ${i.main&&i.main.stale?'warn':'ok'}">${i.main&&i.main.stale?'On main · stale':'On main · verified'}</span>`:'<span class="ln">Not on main yet</span>';
-    const p=i.pending,pend=p?`<span class="ln ${p.stale?'warn':p.status==='awaiting_merge'?'act':''}">${p.status==='awaiting_merge'?(p.stale?'1 change · stale, re-run before merging':'1 change waiting for you'):'1 change in progress'}</span>`:'';
-    const stl=i.stalled?`<span class="ln warn">${i.stalled} stalled</span>`:'';
-    return `<button class="tile" onclick="${go(i.slug,i.own)}"><svg class="i cube" viewBox="0 0 24 24"><path d="M12 2l9 5v10l-9 5-9-5V7z M12 12l9-5 M12 12v10 M12 12L3 7"/></svg><span class="tt"><b>${esc(i.title)}</b><span class="lines">${main}${pend}${stl}${busy.has(i.slug)?'<span class="ln act">Claude is working</span>':''}</span></span><span class="st">${i.jobs} run${i.jobs>1?'s':''}</span></button>`}).join('')}catch(e){console.log(e)}}
+    !R.enabled?'Conversations are off: a new idea is kept until you turn them on in <a href="/bench.html#conversations">Bench settings</a>.':'';
+  $('pendingnew').innerHTML=q?'':P.filter(m=>m.role==='user'&&m.status!=='done').map(m=>`<div class="pn"><span class="working"><i></i>${m.status==='queued'?(R.enabled?'waiting for Claude Code':'waiting: conversations are off'):'Claude is starting it'}</span><span>${esc(m.text)}</span></div>`).join('');
+  CARDS=L.cards;paintCards(q?'No community project matches that yet.':'Nothing here yet. Create New starts your first gadget.')}catch(e){console.log(e)}}
+
+// ---- share: what listing a project in the community needs, and adding the proof
+window.openShare=async i=>{sheetSlug=CARDS[i].slug;$('sheet').hidden=false;paintShare()};
+window.closeSheet=()=>{$('sheet').hidden=true;sheetSlug=null;home()};
+async function paintShare(){if(!sheetSlug)return;const S=await (await fetch(`/ideas/${encodeURIComponent(sheetSlug)}/share?user=${USER}`)).json(),c=S.card,ready=S.checklist.every(x=>x.ok);
+  $('sheet').innerHTML=`<div class="sheetbox"><button class="drawerx" onclick="closeSheet()" aria-label="Close">&times;</button>
+    <h3>Share ${esc(c.title)}</h3><p class="dim">A community project is one somebody built. These five things put yours on the list.</p>
+    <ul class="need">${S.checklist.map(x=>`<li class="${x.ok?'ok':''}"><i></i><span><b>${esc(x.need)}</b><em>${esc(x.have)}</em></span>${x.id==='built'?`<label class="tick"><input type="checkbox" ${c.built?'checked':''} onchange="setBuilt(this.checked)"> I did</label>`:''}</li>`).join('')}</ul>
+    <div class="proofs">${c.proof.map(p=>`<span class="pf2">${p.kind==='video'?`<video src="${esc(p.url)}" muted preload="metadata"></video>`:`<img src="${esc(p.url)}" alt="">`}<button onclick="dropProof('${esc(p.name)}')" aria-label="Remove ${esc(p.name)}">&times;</button></span>`).join('')}
+      <label class="addproof">+ photos or a video<input type="file" accept="image/*,video/mp4,video/quicktime,video/webm" multiple hidden onchange="addProof(this)"></label></div>
+    <div class="row"><button class="btn go2" ${ready?'':'disabled'} onclick="listIt()">${S.listed?'Update the listing':'List in community'}</button><span class="dim">${S.listed?'Listed.':ready?'':'Listing opens when all five are done.'}</span></div></div>`}
+window.setBuilt=async v=>{await post(`/ideas/${encodeURIComponent(sheetSlug)}/built?user=${USER}`,{built:v},'PUT');paintShare()};
+window.addProof=async el=>{for(const f of el.files){const r=await fetch(`/ideas/${encodeURIComponent(sheetSlug)}/proof/${encodeURIComponent(f.name)}?user=${USER}`,{method:'PUT',body:f});
+  if(!r.ok){let d={};try{d=await r.json()}catch(e){}toast(d.detail||`${f.name} could not be added`)}}paintShare()};
+window.dropProof=async n=>{await fetch(`/ideas/${encodeURIComponent(sheetSlug)}/proof/${encodeURIComponent(n)}?user=${USER}`,{method:'DELETE'});paintShare()};
+window.listIt=async()=>{const r=await post(`/ideas/${encodeURIComponent(sheetSlug)}/share`,{user:USER});if(r.listed){toast('Listed in the community on this computer.');paintShare()}};
+
+// ---- create: the brief. Your words, typed or spoken; tidied only if you ask; pictures, a video and a thread ride along
+let REFS=[], PICS=[], linkKind=null, rec=null, usedVoice=false, before=null, busy=new Set();
+const DRAFT='gf-brief-'+USER;
+window.saveDraft=()=>{try{sessionStorage.setItem(DRAFT,JSON.stringify({t:$('brieftext').value,r:REFS,p:PICS,v:usedVoice}))}catch(e){}};
+function openCreate(){if(!$('brieftext').value&&!REFS.length&&!PICS.length){try{const d=JSON.parse(sessionStorage.getItem(DRAFT)||'{}');$('brieftext').value=d.t||'';REFS=d.r||[];PICS=d.p||[];usedVoice=!!d.v}catch(e){}}
+  paintAttached();paintMic();$('brieftext').focus()}
+window.cancelNew=()=>{const dirty=$('brieftext').value.trim()||REFS.length||PICS.length;if(dirty&&!confirm('Throw this brief away?'))return;clearBrief();location.hash=''};
+function clearBrief(){$('brieftext').value='';REFS=[];PICS=[];usedVoice=false;before=null;$('tidy').hidden=true;$('linkrow').hidden=true;try{sessionStorage.removeItem(DRAFT)}catch(e){}paintAttached()}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+function paintMic(){const b=$('mic');b.classList.toggle('live',!!rec);b.querySelector('span').textContent=rec?'Listening… click to stop':'Talk it through'}
+window.talk=()=>{if(!SR){toast('This browser cannot take dictation. Open Gadget Forge in Chrome or Safari to talk your idea through.');return}
+  if(rec){rec.stop();return}
+  const ta=$('brieftext');let base=ta.value?ta.value.replace(/\s*$/,'')+' ':'';
+  rec=new SR();rec.continuous=true;rec.interimResults=true;rec.lang=navigator.language||'en-US';
+  rec.onresult=e=>{let tmp='';for(let i=e.resultIndex;i<e.results.length;i++){const t=e.results[i][0].transcript;if(e.results[i].isFinal){base+=t.trim()+' ';usedVoice=true}else tmp+=t}ta.value=base+tmp;ta.scrollTop=ta.scrollHeight;saveDraft()};
+  rec.onerror=e=>{if(e.error!=='no-speech'&&e.error!=='aborted')toast(e.error==='not-allowed'?'Allow the microphone for this page to talk your idea through.':'Dictation stopped ('+e.error+').')};
+  rec.onend=()=>{rec=null;ta.value=base.replace(/\s+$/,'');saveDraft();paintMic()};
+  try{rec.start()}catch(e){rec=null}paintMic()};
+window.tidyBrief=async()=>{const t=$('brieftext').value.trim(),box=$('tidy'),b=$('tidybtn');if(!t||b.disabled)return;b.disabled=true;b.textContent='Tidying…';
+  const r=await post('/brief/tidy',{text:t});b.disabled=false;b.textContent='Tidy my words';box.hidden=false;
+  box.innerHTML=r.tidy?`<div class="tidyhead"><b>Your words, sorted</b><span class="dim">Nothing added. Checked: no new numbers, no new words.</span></div><pre>${esc(r.tidy)}</pre><div class="row"><button class="btn sm go2" onclick="useTidy()">Use this</button><button class="btn sm ghost" onclick="$('tidy').hidden=true">Keep mine</button></div>`
+    :`<div class="tidyhead"><b>Left as you wrote it</b></div><p class="dim">${esc((r.problems||['it could not be tidied']).join('; '))}.</p><div class="row"><button class="btn sm ghost" onclick="$('tidy').hidden=true">Close</button></div>`;
+  box._tidy=r.tidy};
+window.useTidy=()=>{before=$('brieftext').value;$('brieftext').value=$('tidy')._tidy;saveDraft();
+  $('tidy').innerHTML='<div class="row"><span class="dim">Sorted version in use.</span><button class="btn sm ghost" onclick="undoTidy()">Put my words back</button></div>'};
+window.undoTidy=()=>{if(before!=null)$('brieftext').value=before;before=null;$('tidy').hidden=true;saveDraft()};
+window.addLink=k=>{linkKind=k;$('linkrow').hidden=false;const i=$('linkurl');i.value='';i.placeholder=k==='youtube'?'Paste a YouTube link':'Paste a link to a Reddit thread';i.focus()};
+window.fetchLink=async ev=>{ev.preventDefault();const url=$('linkurl').value.trim();if(!url||busy.has(url))return false;busy.add(url);$('briefnote').textContent=linkKind==='youtube'?'Reading the video…':'Reading the thread…';
+  const r=await post('/sources/'+linkKind,{url});busy.delete(url);$('briefnote').textContent='';
+  if(r.ok&&r.kind){if(!REFS.some(x=>x.kind===r.kind&&x.id===r.id))REFS.push(r);$('linkrow').hidden=true;saveDraft();paintAttached()}return false};
+window.dropRef=i=>{REFS.splice(i,1);saveDraft();paintAttached()};
+window.dropPic=i=>{PICS.splice(i,1);saveDraft();paintAttached()};
+window.addPictures=async el=>{for(const f of el.files){const r=await fetch(`/brief/pictures/${USER}/${encodeURIComponent(f.name)}`,{method:'PUT',body:f});let d={};try{d=await r.json()}catch(e){}
+  if(r.ok)PICS.push(d);else toast(d.detail||`${f.name} could not be added`)}el.value='';saveDraft();paintAttached()};
+window.shot=async(i,t,el)=>{el.disabled=true;const r=await post('/sources/youtube/shot?user='+USER,{url:REFS[i].url,t});el.disabled=false;if(r.ok&&r.name){PICS.push({name:r.name,url:r.url});saveDraft();paintAttached()}};
+const mmss=t=>`${Math.floor(t/60)}:${String(t%60).padStart(2,'0')}`;
+function paintAttached(){const keep=new Set([...document.querySelectorAll('#attached details[open]')].map(d=>d.dataset.k));
+  $('attached').innerHTML=REFS.map((r,i)=>{const k=r.kind+r.id;return r.kind==='youtube'?
+    `<details class="ref" data-k="${k}" ${keep.has(k)?'open':''}><summary><b>Video</b><span>${r.paragraphs.length} passages${r.skipped_s?` · ${r.skipped_s} s of sponsor and filler left out`:''}</span><button onclick="event.preventDefault();dropRef(${i})" aria-label="Remove the video">&times;</button></summary>
+      <div class="refbody">${r.paragraphs.map(p=>`<p><button class="tshot" title="Keep a picture of the video at this moment" onclick="shot(${i},${p.t},this)">${mmss(p.t)}</button>${esc(p.text)}</p>`).join('')}</div></details>`:
+    `<details class="ref" data-k="${k}" ${keep.has(k)?'open':''}><summary><b>r/${esc(r.subreddit)}</b><span>${esc(r.title)} · ${r.comments_total} comment${r.comments_total===1?'':'s'}</span><button onclick="event.preventDefault();dropRef(${i})" aria-label="Remove the thread">&times;</button></summary>
+      <div class="refbody">${r.text?`<p>${esc(r.text)}</p>`:''}${r.comments.map(c=>`<p style="margin-left:${Math.min(c.depth,4)*14}px"><i>${esc(c.author)} · ${c.score}</i>${esc(c.text)}</p>`).join('')}</div></details>`}).join('')+
+    (PICS.length?`<div class="thumbs">${PICS.map((p,i)=>`<span class="pf2"><img src="${esc(p.url)}" alt=""><button onclick="dropPic(${i})" aria-label="Remove this picture">&times;</button></span>`).join('')}</div><p class="dim picnote">The crew cannot see pictures yet. Say in words what each one shows.</p>`:'')}
+window.startBrief=async()=>{const t=$('brieftext').value.trim();if(!t){toast('Say what you want to build first.');$('brieftext').focus();return}if(rec)rec.stop();
+  const b=$('startbtn');b.disabled=true;const r=await post('/brief',{user:USER,text:t,refs:REFS,pictures:PICS.map(p=>p.name),voice:usedVoice});b.disabled=false;
+  if(r.ok&&r.queued){clearBrief();toast(r.runnerEnabled?'Sent to the crew. Your gadget appears here once they start.':'Saved. Turn conversations on in Bench settings to start it.');location.hash=''}};
 async function tick(){try{if(slug){await render(await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}`)).json())}
   else home()}catch(e){console.log(e)}}
 
-async function bench(){try{const b=await (await fetch('/bench?user='+USER)).json(),c=$('benchcard');c.hidden=false;c.href='/bench.html?user='+USER;
+async function bench(){try{const b=await (await fetch('/bench?user='+USER)).json(),c=$('benchcard');c.hidden=!!b.onboarded;c.href='/bench.html?user='+USER;
   const nm=(L,id)=>(L.find(x=>x.partId===id)||{}).name;
   c.innerHTML=b.onboarded?`<b>Your bench</b><span>${esc(nm(b.boards,b.settings.boardId)||'No board chosen')} · ${esc(nm(b.breadboards,b.settings.breadboardId))} · ${esc(b.printer.name)}</span><i>Bench settings →</i>`
     :`<b>Set up your bench first</b><span>Tell Gadget Forge which dev board, breadboard and 3D printer you have.</span><i>Set up →</i>`;
   c.classList.toggle('todo',!b.onboarded)}catch(e){}}
-bench();route();setInterval(tick,1500);
+$('acct').textContent=USER[0].toUpperCase();bench();route();setInterval(()=>{if(location.hash!=='#/new'&&!sheetSlug)tick()},1500);
 </script></body></html>

@@ -445,11 +445,18 @@ def brief(db, job_id):
     specf = ddir / "phase-1" / "goalspec.json"
     if specf.exists():
         b["goal_spec"] = json.loads(specf.read_text())
+    if gate["check"] in ("gate_choices", "gate_goal_spec"):     # what the user attached is read where the idea is understood
+        from . import brief as _brief
+        ref = _brief.reference_for(db, job["createdBy"], job["ideaSlug"])
+        if ref:
+            b["reference_material"] = ref
     made = choices.chosen(ddir)
     if made:
-        b["the_user_chose"] = {"choices": [{k: c[k] for k in ("id", "question", "name", "line", "sets")} for c in made],
+        b["the_user_chose"] = {"choices": [{k: c[k] for k in ("id", "question", "name", "line", "sets", "said") if k in c} for c in made],
                                "rule": "These are the user's decisions. Design to them exactly. If one cannot be built, "
-                                       "say which and why, and stop; never swap it for another option."}
+                                       "say which and why, and stop; never swap it for another option. Where a choice has "
+                                       "'said', those are the user's own words about it: follow them within the option; if "
+                                       "they cannot be met within it, say so to the user and do not guess."}
     if gate["check"] == "gate_choices":
         from .tray import bench_parts, printers
         _bid, bb_id = _bench_ids(db, job["createdBy"])
@@ -471,7 +478,8 @@ def brief(db, job_id):
             "every decision has 2 to 4 options with different names and exactly one recommended",
             "a question is at most 10 words, a name 4, a line 14",
             "every power option sets power (usb, battery or rechargeable); every place option sets place and seen_from (front, above or side)",
-            "an option that changes the breadboard names a breadboard partId from the_users_bench"]
+            "an option that changes the breadboard names a breadboard partId from the_users_bench",
+            "a decision asked because of something the user wrote quotes those words in 'about', exactly as written"]
     elif gate["check"] == "gate_goal_spec":
         b["task"] = ("Write the goal spec: the ideal this gadget is judged against, before anything is designed. "
                      "State only what follows from the user's idea and ordinary expectations; every line must be "
@@ -752,7 +760,7 @@ def offered_choices(db, job_id):
             "picks": (got or {}).get("picks"), "recommended": choices.recommended(off) if off else {}}
 
 
-def choose(db, job_id, picked, by="user", defaulted=()):
+def choose(db, job_id, picked, by="user", defaulted=(), said=None):
     """The user's picks. Recorded once, committed, and the forge is woken to carry on with them. Only a job waiting
     for choices, after the offer passed its gate, takes them."""
     from . import thread
@@ -761,7 +769,7 @@ def choose(db, job_id, picked, by="user", defaulted=()):
         return {"chosen": False, "reason": f"this job is not waiting for choices (it is {job['status']})"}
     ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
     try:
-        choices.choose(ddir, picked, by, defaulted)
+        choices.choose(ddir, picked, by, defaulted, said)
     except ValueError as e:
         return {"chosen": False, "reason": str(e)}
     gitops.commit(f"{job['ideaSlug']}: the user's design choices")
@@ -770,7 +778,8 @@ def choose(db, job_id, picked, by="user", defaulted=()):
     db.actions.insert_one({"jobId": job["_id"], "gateId": "design_choices", "kind": "plan", "label": "the user chose", "status": "verified",
                            "attempt": 1, "planned": False, "ts": ledger.now(), "result": "; ".join(f"{c['question']} {c['name']}" for c in made)[:600]})
     thread.say(db, job["createdBy"], job["ideaSlug"],
-               "[From Gadget Forge, not the user] The user has chosen: " + "; ".join(f"{c['question']} -> {c['name']}" for c in made)
+               "[From Gadget Forge, not the user] The user has chosen: "
+               + "; ".join(f"{c['question']} -> {c['name']}" + (f" (in their words: {c['said']})" if c.get("said") else "") for c in made)
                + ". Call forge_brief and carry on with the design, to these choices exactly.", "system", role="user", status="queued")
     return {"chosen": True, "choices": made}
 
