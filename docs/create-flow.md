@@ -114,3 +114,29 @@ Kept here so the thinking is not lost; none of it is decided.
 1. May the crew read the one folder the brief's pictures are saved in? Today it can read no files at all, so it cannot see pictures.
 2. Is the community a public Git repository, or a hosted service?
 3. Will Gadget Forge ever be charged for? If yes, SponsorBlock, Reddit and YouTube reading each need a different answer.
+
+## UI sweep (2026-11-30, branch `ui-sweep`)
+
+Nikhil's four points and what changed:
+
+| Point | Change |
+|---|---|
+| A card's pictures were hard to step through | Arrows on every card with more than one picture, a "2 of 3" count, swipe, and arrow keys on a focused card. Only that card's media is redrawn. The build leads: the video first, then photos of the build, then pictures of the design. |
+| A card must take one short video | One video per project, 10 seconds or less, MP4 or MOV. The length is read from the file on the server (`forge/media.py`, no install) and checked in the browser before uploading. The video plays muted and looped on the card, or with controls when the person has reduced motion on. |
+| Banner and title said the same thing | The home page has no visible title; the bar carries the name on every screen. A hidden heading remains for screen readers. |
+| The account page did not match | Same bar (name, page name, account circle, shown as current), same width, same wording; its second title is gone. |
+| Project titles were too long | A gadget has a name of 1 to 3 words, at most 24 characters: Steve gives it in the spec and the spec gate checks it. A project without one is named from the first words of the idea. The full idea stays on the card and as the title's tooltip. |
+
+Found in the sweep and fixed:
+
+- Three different costs ($32.90 on the card, $0.50 on the stage, a "To buy" that included parts already owned) now each say what they are: "total" on the card, "to buy" on the stage, and both lines in the parts list.
+- Stored gate results read "1 checks", "1 requirements", "piece(s)", and "waiting for the user to choose" after the choice was made. Read back correctly now.
+- The stage's "Home" button reset the camera, not the page: renamed "Reset view". On a phone the stage buttons are icons with labels for screen readers.
+- On a phone the gate pills overflowed the bar; the bar now keeps the name and the panel lists the gates.
+- "Share" showed on projects not yet designed; it now shows only on finished ones.
+- Labels in capitals (PROOF, NEW IDEA) are sentence case. Figures use the body face with even digits, not the code face.
+- One spelling, GadgetForge, in every bar and page title.
+- Keyboard focus is visible everywhere; animations stop for people who turn motion off.
+- Videos are served so Safari can play them (range requests).
+
+Not checked: on a real phone and in Safari; with real build photos; with many cards.

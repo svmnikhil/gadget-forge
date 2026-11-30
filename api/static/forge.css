@@ -283,3 +283,38 @@ input.measure.saved{border-color:var(--go,#2e7d60)}
 .card,.card header,.cbody>*{min-width:0}.card{overflow:hidden}.cards{grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr))}
 
 .card header .ver{font-size:11px;font-weight:600;padding:1px 6px;border-radius:8px;background:var(--line,#e5e5e5);margin-left:6px}
+
+/* UI sweep, 2026-11-30. One bar on every screen carries the name and the page; nothing repeats it below.
+   The card's media leads: what was built comes first, and it can be stepped through. Everything else stays quiet. */
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
+.brand{text-decoration:none;color:var(--ink)}
+.acct.on{background:var(--ink);color:var(--paper)}
+.home{padding-top:clamp(24px,5vh,48px)}.homerow{margin-top:0}
+.jk,.stepk{text-transform:none;letter-spacing:0;font-size:12.5px}
+/* cards */
+.card header{align-items:center;gap:8px}
+.cname{font-family:var(--display);font-size:20px;font-weight:600;letter-spacing:-.01em;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card header .ver{margin-left:0;background:var(--sunk);color:var(--pencil);border-radius:6px}
+.card .by{font-size:13.5px}
+.cfacts span{font-family:var(--body);font-variant-numeric:tabular-nums;font-size:13px;background:none;border:1px solid var(--rule);color:var(--ink)}
+.cfacts span:first-child{font-weight:600}
+.blurb{color:var(--ink)}
+.media{position:relative;aspect-ratio:4/3;background:var(--sunk);border:1px solid var(--rule);border-radius:10px;overflow:hidden;display:grid;place-items:center;touch-action:pan-y;user-select:none}
+.media img,.media video{width:100%;height:100%;object-fit:cover;display:block}
+.media .nopic{padding:0 18px;text-align:center;font-size:13px;color:var(--pencil);line-height:1.35}
+.mwhat{position:absolute;top:8px;left:8px;font-size:12px;font-weight:600;background:var(--surface);color:var(--ink);border-radius:999px;padding:2px 9px}
+.mwhat.built{background:var(--bench);color:#fff}
+.mnav{position:absolute;top:50%;translate:0 -50%;width:34px;height:34px;border-radius:50%;border:1px solid var(--rule);background:var(--surface);color:var(--ink);display:grid;place-items:center;padding:0;box-shadow:0 2px 8px -2px rgba(22,33,31,.35)}
+.mnav.prev{left:8px}.mnav.next{right:8px}.mnav:hover{border-color:var(--ink)}.mnav svg.i{width:18px;height:18px}
+.mcount{position:absolute;bottom:8px;right:8px;font-size:12px;font-variant-numeric:tabular-nums;background:rgba(22,33,31,.72);color:#fff;border-radius:999px;padding:1px 8px}
+/* share sheet upload */
+.addproof{gap:2px;text-align:center}.addproof small{font-weight:400;color:var(--pencil);font-size:12px}
+/* parts list */
+.partlist .tot.buy td{color:var(--bench)}
+/* project bar on a phone: the gate names become dots so the bar fits */
+@media(max-width:720px){.bar .rail{display:none}.bar .title{flex:1}}  /* the panel below lists every gate; the bar keeps the name */
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* account page */
+.vx{font-size:16px;line-height:1;padding:4px 10px}
+@media(max-width:720px){.layer span{display:none}.layer{padding:7px}}

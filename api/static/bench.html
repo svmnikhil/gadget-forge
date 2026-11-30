@@ -1,9 +1,9 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bench · Gadget Forge</title>
+<title>Account · GadgetForge</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/forge.css">
 <style>
-.bench{max-width:1180px;margin:0 auto;padding:22px 20px 60px;width:100%}.bench h1{font-size:28px}.bench h2{font-size:19px;margin:30px 0 4px}
+.bench{max-width:1080px;margin:0 auto;padding:28px 16px 60px;width:100%}.bench h2{font-size:21px;margin:34px 0 4px}.bench h2.first{margin-top:0}
 .bench .sub{color:var(--pencil);margin:6px 0 16px;font-size:14.5px;max-width:70ch}
 .setup{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:16px}
 .setup label{display:grid;gap:5px;font-size:13px;color:var(--pencil);font-weight:600}
@@ -16,38 +16,38 @@
 .convo .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 @media(max-width:760px){.setup{grid-template-columns:1fr}}
 </style></head><body>
-<header class="bar"><button class="brand" onclick="location.href='/'"><i></i>Gadget Forge</button><span class="title">Bench setup</span><span class="grow"></span><a href="/">Back to ideas</a></header>
+<header class="bar"><a class="brand" href="/"><i></i>GadgetForge</a><span class="title">Account</span><span class="grow"></span><a class="acct on" id="acct" href="/bench.html" aria-current="page" aria-label="Account" title="Account"></a></header>
 <main><section class="bench">
-  <h1>Your bench</h1>
-  <p class="sub">Tell Gadget Forge what you have. Every idea is designed for your board, and every 3D model is checked against your printer.</p>
+  <h2 class="first">Your bench</h2>
+  <p class="sub">What you build with. Every gadget is designed for your board, and every printed part is checked against your printer.</p>
   <div class="setup">
     <label>Dev board<select id="board"></select></label>
     <label>Breadboard<select id="bb"></select></label>
     <label>3D printer<select id="printer"></select></label>
-    <div class="row"><button class="btn go2" id="save">Save</button><span id="saved"></span></div>
+    <div class="row"><button class="btn go2" id="save">Save bench</button><span id="saved"></span></div>
   </div>
   <h2>Tools on this computer</h2>
-  <p class="sub">What Gadget Forge can check here. A missing tool never fails a design: the check is recorded as "not checked" and shown as unproven.</p>
+  <p class="sub">What GadgetForge can check on this computer. A missing tool never fails a design: its check is shown as not checked.</p>
   <div class="tools" id="tools"></div>
 
   <h2 id="claude">Claude Code</h2>
-  <p class="sub">What you type in Gadget Forge goes to Claude Code on this computer, signed in with your own Claude plan. Gadget Forge never sees your login, removes any API key before starting Claude Code, and never lets it merge: merging stays a button you press.</p>
+  <p class="sub">The crew runs in Claude Code on this computer, on your own Claude plan. GadgetForge never sees your login and removes any API key before starting it.</p>
   <div class="convo" id="convo"></div>
 
   <h2>Part vendors</h2>
-  <p class="dim">Where Gadget Forge points you for parts and datasheets. Edit to match where you actually buy.</p>
+  <p class="sub">Where GadgetForge sends you for parts and datasheets. Change them to the shops you use.</p>
   <div class="vendors" id="vendors"></div>
   <div class="row" style="margin:8px 0 26px"><button class="btn ghost sm" id="vaddbtn" onclick="vAdd()">Add a vendor</button><button class="btn go2 sm" id="vsavebtn" onclick="vSave()">Save vendors</button><span class="dim" id="vmsg"></span></div>
 </section></main>
 <script type="module">
-const $=i=>document.getElementById(i),user=new URLSearchParams(location.search).get('user')||'demo';
+const $=i=>document.getElementById(i),user=new URLSearchParams(location.search).get('user')||'demo';$('acct').textContent=user[0].toUpperCase();
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function opts(sel,items,val,none){sel.innerHTML=(none?`<option value="">${none}</option>`:'')+items.map(i=>`<option value="${esc(i.id)}" ${i.id===val?'selected':''}>${esc(i.name)}</option>`).join('')}
 let V=[];
-function vRow(v,i){return `<div class="vrow"><input value="${esc(v.name||'')}" placeholder="Name" oninput="V[${i}].name=this.value"><input value="${esc(v.url||'')}" placeholder="https://..." oninput="V[${i}].url=this.value"><input value="${esc(v.country||'')}" placeholder="Country" oninput="V[${i}].country=this.value"><button class="btn ghost sm" onclick="V.splice(${i},1);vPaint()">x</button></div>`}
+function vRow(v,i){return `<div class="vrow"><input aria-label="Vendor name" value="${esc(v.name||'')}" placeholder="Name" oninput="V[${i}].name=this.value"><input aria-label="Website" value="${esc(v.url||'')}" placeholder="https://..." oninput="V[${i}].url=this.value"><input aria-label="Country" value="${esc(v.country||'')}" placeholder="Country" oninput="V[${i}].country=this.value"><button class="btn ghost sm vx" aria-label="Remove ${esc(v.name||'this vendor')}" onclick="V.splice(${i},1);vPaint()">&times;</button></div>`}
 function vPaint(){document.getElementById('vendors').innerHTML=V.map(vRow).join('')}
 window.vAdd=()=>{V.push({name:'',url:'',country:''});vPaint()};
-window.vSave=async()=>{const r=await fetch('/vendors',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,vendors:V})});const d=await r.json();V=d.vendors;vPaint();document.getElementById('vmsg').textContent=r.ok?'Saved.':'Save failed.';setTimeout(()=>document.getElementById('vmsg').textContent='',3000)};
+window.vSave=async()=>{const r=await fetch('/vendors',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,vendors:V})});const d=await r.json();V=d.vendors;vPaint();document.getElementById('vmsg').textContent=r.ok?'Vendors saved.':'Vendors were not saved. Try again.';setTimeout(()=>document.getElementById('vmsg').textContent='',3000)};
 fetch('/vendors?user='+encodeURIComponent(user)).then(r=>r.json()).then(d=>{V=d.vendors;vPaint()});
 function render(d){
   opts($('board'),d.boards.map(b=>({id:b.partId,name:b.name})),d.settings.boardId,'Choose your board');
@@ -61,6 +61,6 @@ async function convo(){const r=await (await fetch('/runner?user='+encodeURICompo
   $('convo').innerHTML=`<div>Claude Code ${r.claude?'installed':'not found on this computer'}${r.signedOut?' · <span style="color:var(--red)">signed out: run <code>claude</code> once in Terminal</span>':''}</div>`+
     (r.lastError&&!r.signedOut?`<div class="dim">Last run: ${esc(r.lastError)}</div>`:'')}
 $('save').onclick=async()=>{const r=await fetch('/bench',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,printerId:$('printer').value,boardId:$('board').value||null,breadboardId:$('bb').value||null})});
-  if(r.ok){render(await r.json());$('saved').textContent='Saved.'}else{$('saved').textContent='Could not save: '+(await r.text()).slice(0,120)}};
+  if(r.ok){render(await r.json());$('saved').textContent='Bench saved.'}else{$('saved').textContent='Bench not saved: '+(await r.text()).slice(0,120)}};
 load();
 </script></body></html>

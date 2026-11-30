@@ -23,7 +23,7 @@ SOIL = {
     "interface": None,
 }
 SPEC = {
-    "intent": "A plant companion that shows on a small screen whether the plant needs water",
+    "name": "Plant Buddy", "intent": "A plant companion that shows on a small screen whether the plant needs water",
     "use_context": "stands in a plant pot on a windowsill; a person glances at the screen; powered over USB",
     "functional": [{"id": "F1", "text": "when the soil is dry the screen shows a sad face"},
                    {"id": "F2", "text": "when the soil is wet the screen shows a happy face"}],

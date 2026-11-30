@@ -187,7 +187,8 @@ def bom(job_id: str):
         lines.append({"partId": line.get("partId"), "name": part.get("name", "?") + (f" {line['value']}" if line.get("value") else ""), "qty": qty,
                       "ref": line.get("ref", ""), "reusable": bool(line.get("reusable")),
                       "vendor": part.get("vendor", ""), "cost": round(part.get("unitCost1", 0) * qty, 2)})
-    return {"lines": lines, "total": round(sum(x["cost"] for x in lines), 2)}
+    return {"lines": lines, "total": round(sum(x["cost"] for x in lines), 2),
+            "to_buy": round(sum(x["cost"] for x in lines if not x["reusable"]), 2)}
 
 
 @app.get("/jobs/{job_id}/bench")
@@ -330,7 +331,11 @@ def thread_view(slug: str, user: str = "demo", after: int = 0):
                      "actions": list(db().actions.find({"jobId": j["_id"]}).sort("ts", 1)),
                      "reviews": _review_summaries(j["_id"])})
     run = db().runs.find_one({"userId": user, "slug": slug, "status": "running"}, sort=[("startedAt", -1)])
-    return _j({"jobs": jobs, "messages": thread.messages(db(), user, slug), "run": run,
+    idea = db().ideas.find_one({"userId": user, "slug": slug}) or {}
+    spec = views.branch_json(jobs[-1]["job"], "phase-1/goalspec.json") if jobs else None
+    name = idea.get("name") or ((spec or {}).get("name") or "").strip()[:views.NAME_MAX] or \
+        views.short_name(jobs[0]["job"]["prompt"] if jobs else slug)
+    return _j({"jobs": jobs, "messages": thread.messages(db(), user, slug), "run": run, "name": name,
                "runner": runner().status(db())})
 
 
@@ -690,7 +695,7 @@ async def _upload(request, dest, limit):
             f.write(chunk)
     if size > limit or not size:
         dest.unlink()
-        raise HTTPException(413 if size else 400, f"that file is over {limit // 1024 // 1024} MB" if size else "that file is empty")
+        raise HTTPException(413 if size else 400, f"That file is over {limit // 1024 // 1024} MB." if size else "That file is empty.")
     return size
 
 
@@ -713,10 +718,11 @@ def _file(path, root):
         raise HTTPException(404)
     ext = f.suffix.lower().lstrip(".")
     media = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "heic": "image/heic",
-             "mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/quicktime", "webm": "video/webm"}.get(ext)
+             "mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/quicktime"}.get(ext)
     if not media:
         raise HTTPException(404)
-    return Response(f.read_bytes(), media_type=media)
+    from fastapi.responses import FileResponse
+    return FileResponse(f, media_type=media)          # answers range requests, which Safari needs to play a video
 
 
 @app.get("/brief/pictures/{user}/{name}")
@@ -798,8 +804,9 @@ async def proof_add(slug: str, name: str, request: Request, user: str = "demo"):
     tmp = _cards.data_dir() / "tmp" / f"{time.time_ns()}"
     await _upload(request, tmp, _community.MAX_FILE)
     try:
-        with tmp.open("rb") as f:
-            return _cards.add_proof(db(), user, slug, name, iter(lambda: f.read(1 << 20), b""))
+        return _cards.add_proof(db(), user, slug, name, tmp)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
     finally:
         tmp.unlink(missing_ok=True)
 

@@ -6,6 +6,7 @@
 - summary:     the change summary shown above Merge and returned by forge_merge.
 """
 import json
+import re
 import os
 import subprocess
 from datetime import timedelta
@@ -82,6 +83,35 @@ def job_state(db, job, cur=None, active_run=False):
             "canMerge": st == "awaiting_merge" and not stale and not stalled}
 
 
+NAME_MAX = 24
+_FILLER = re.compile(r"^(?:(?:i|we)\s+(?:want|need|would like)(?:\s+to\s+(?:build|make|design))?|(?:build|make|design)(?:\s+me)?|"
+                     r"ok(?:ay)?\s+so|so|please|hey)\b[\s,:-]*", re.I)
+_ARTICLE = re.compile(r"^(?:an?|the|my|some|like\s+an?)\s+", re.I)
+_CUT = re.compile(r"\s*(?:[:,;.(!?]|\s[-–—]\s|\b(?:that|which|who|with|for|to|so|where|when|because|using|on|in|under|and)\b).*$", re.I)
+
+
+def short_name(text):
+    """A name that fits on a card: the crew's name for the gadget when it gave one, else the first words of the idea
+    before its first clause, at most three words and NAME_MAX characters, cut at a word."""
+    t = " ".join(str(text or "").split())
+    for _ in range(3):
+        t = _ARTICLE.sub("", _FILLER.sub("", t)).strip()
+    head = _CUT.sub("", t).strip() or t
+    words = head.split()[:3]
+    while words and len(" ".join(words)) > NAME_MAX:
+        words.pop()
+    name = " ".join(words) or head[:NAME_MAX].rstrip()
+    return (name[:1].upper() + name[1:]) if name else "Untitled gadget"
+
+
+def branch_json(job, rel):
+    raw = _branch_file(job, rel)
+    try:
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return None
+
+
 def overview(db, user, active_slugs=()):
     """One entry per idea, newest first: the design on main and the change waiting for the user."""
     cur = _Hashes()
@@ -109,6 +139,7 @@ def overview(db, user, active_slugs=()):
         e["version"] = (i or {}).get("version") or (1 if i else None)
         e["earlier"] = [a["slug"] for a in ideas.values() if a.get("versionOf") == slug]
         e["title"] = (i or {}).get("summary") or e["title"]
+        e["name"] = (i or {}).get("name")        # set when a version lands; until then the card names it
         if e["main"] is None and i is not None:
             e["main"] = {"jobId": None, "stale": False, "label": "on main"}
     return json.loads(json.dumps(sorted(out.values(), key=lambda e: e["updated"], reverse=True), default=str))

@@ -26,7 +26,7 @@ Nets (6):
 CALCS = 'import json\nprint(json.dumps({"led_current_a":1.4,"power_w":4.3,"runtime_h":2.0,"junction_temp_c":85}))\n'
 
 
-SPEC = {"intent": "A desk indicator light toggled by its push button",
+SPEC = {"name": "Desk light", "intent": "A desk indicator light toggled by its push button",
         "use_context": "sits on a desk; one person presses the button",
         "functional": [{"id": "F1", "text": "pressing the button toggles the LED"}],
         "constraints": [{"id": "C1", "text": "parts cost under 25 dollars"}],
