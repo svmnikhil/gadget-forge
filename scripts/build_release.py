@@ -6,7 +6,8 @@ Writes dist/gadgetforge-<version>.tar.gz and dist/release.json (version, sha256,
 is the tracked files at the commit, minus what a user never runs (tests, the community site, docs, demos), plus:
   VERSION            the version, which is how the app knows it was installed by the launcher
   COMMIT             the commit it was built from
-  requirements.lock  every library pinned with its hashes (uv, universal, Python 3.12), so each install is the same
+  requirements.lock  every library pinned with its hashes (uv, universal, Python 3.12), so each install is the same.
+                     Kept in the repo too; refresh it on purpose with:  python scripts/build_release.py --relock
 
 Versions are dates with the build number: <year>.<month>.<day>.<GitHub run number>. Every push to main makes one,
 they sort in order, and none is ever reused (the site refuses a second upload under the same version).
@@ -39,6 +40,11 @@ def default_version(now=None):
 
 
 def lock(out_file):
+    """Pin every library with its hashes. Starts from the committed requirements.lock, so pins only move when
+    requirements.txt asks for something they do not satisfy: the same commit builds the same release."""
+    committed = ROOT / "requirements.lock"
+    if committed.exists():
+        out_file.write_bytes(committed.read_bytes())
     subprocess.run(["uv", "pip", "compile", "requirements.txt", "--universal", "--python-version", "3.12",
                     "--generate-hashes", "--no-header", "-q", "-o", str(out_file)], cwd=ROOT, check=True)
     return out_file.read_bytes()
@@ -88,7 +94,12 @@ if __name__ == "__main__":
     ap.add_argument("--version", default=None)
     ap.add_argument("--ref", default="HEAD")
     ap.add_argument("--out", default=str(ROOT / "dist"))
+    ap.add_argument("--relock", action="store_true", help="move every pin to the newest allowed version, then stop")
     a = ap.parse_args()
+    if a.relock:
+        subprocess.run(["uv", "pip", "compile", "requirements.txt", "--universal", "--python-version", "3.12", "--upgrade",
+                        "--generate-hashes", "--no-header", "-q", "-o", "requirements.lock"], cwd=ROOT, check=True)
+        sys.exit(print("requirements.lock refreshed; commit it."))
     meta = build(a.version or default_version(), a.ref, a.out)
     json.dump(meta, sys.stdout, indent=1)
     print()

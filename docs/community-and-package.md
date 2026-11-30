@@ -1,7 +1,7 @@
 # The community site and the download package
 
-Written 2026-11-30. Part 1 is built (`community/`, `forge/community_site.py`). Part 2 is a design: nothing in it is
-built yet.
+Written 2026-11-30. Both parts are built: the site in `community/` and `forge/community_site.py`; the package in
+`plugin/gadgetforge/bin/launch`, `scripts/build_release.py`, `forge/paths.py` and `.github/workflows/release.yml`.
 
 Both rest on the strategy settled earlier: GadgetForge is a free plugin, its data is open, and the moat is
 distribution. The plugin is the tool; the community site is the product people find, share and come back to.
@@ -47,95 +47,77 @@ Not done: deploying it (needs your Cloudflare account, a GitHub OAuth app and a 
 share a project, crediting the maker, and must share changes the same way. It was the earlier recommendation;
 it needs a lawyer's read before launch.
 
-## Part 2: the download package (design)
+## Part 2: the download package (built)
+
+Decided 2026-11-30: the package lives in `saisturaga/gadgetforge-runner`; the window starts crews itself, on the
+maker's plan; the site is `gadgetforge.dev`; macOS first (Apple silicon and Intel).
 
 ### What a maker does
 
-1. In Claude Code: `/plugin install gadgetforge --marketplace saisturaga/gadgetforge-runner`. Once the plugin is in
-   Anthropic's directory: Customize, Plugins, GadgetForge, in the Claude desktop app.
-2. They say "forge a desk lamp with a dimmer knob".
-3. The first time, GadgetForge says it is setting up (a few minutes, once) and opens its window when ready.
-
-No clone, no `start.command`, no terminal for anyone who uses the Claude desktop app.
+1. In Claude Code: `/plugin marketplace add saisturaga/gadgetforge-runner`, then
+   `/plugin install gadgetforge@gadgetforge`. (Optional, ahead of time: `curl -fsSL https://gadgetforge.dev/install.sh | bash`.)
+2. Says "forge a desk lamp". The first start downloads the newest release, checks its checksum, and sets up
+   Python and the libraries with uv: about 11 seconds on a fast connection with nothing cached, longer at home.
+   MongoDB (about 120 MB) downloads on first use, as before.
+3. From then on, a new release installs in the background the next time Claude starts the plugin; the version
+   already installed keeps working, and the new one takes over on the following start.
 
 ### What is in the package
 
-The repository is both the marketplace and the plugin:
+- **The plugin** (from the repo, which is its own marketplace: `.claude-plugin/marketplace.json`):
+  `plugin/gadgetforge` with the skills, `.mcp.json` and `bin/launch`. `plugin.json` has no version on purpose:
+  Claude Code's docs say a version pins users to it until it changes, so without one, updates follow the repository
+  and skill changes reach people. (`claude plugin validate` warns about the missing version; that is expected.)
+- **A release** (from the site): `gadgetforge-<version>.tar.gz`, the code at one commit minus tests, docs, demos
+  and the site, plus `VERSION`, `COMMIT` and `requirements.lock` (every library pinned with its hash). About
+  1.5 MB. The same commit always builds the same bytes.
 
-```
-.claude-plugin/marketplace.json        lists one plugin, source ./plugin/gadgetforge
-plugin/gadgetforge/
-  .claude-plugin/plugin.json           name, displayName, version = the app's version, homepage = the community site
-  .mcp.json                            the gadgetforge server: ${CLAUDE_PLUGIN_ROOT}/bin/launch
-  bin/launch                           a short shell script (below)
-  skills/forge-gadget/SKILL.md         the design workflow (exists)
-  skills/bench-setup/SKILL.md          board, breadboard, printer (exists)
-  skills/setup/SKILL.md                first run and "GadgetForge isn't working": runs forge_doctor
-  skills/remix/SKILL.md                "remix <community address>": runs forge_remix (later)
-  README.md
-```
+### The launcher (`bin/launch`)
 
-The plugin folder holds text only: no binaries, no Python. The app itself ships as a Python package
-(`gadgetforge-X.Y.Z` wheel on the repository's GitHub releases, later PyPI) with two entry points:
-`gadgetforge-mcp` (the tools Claude calls) and `gadgetforge` (the window).
-
-### The launcher
-
-`bin/launch` does three things, and nothing else:
-
-1. Finds `uv` (Astral's Python installer), or downloads one pinned release from GitHub into GadgetForge's data
-   folder and checks its SHA-256 before running it.
-2. Runs `uv tool run --python 3.12 --from gadgetforge==<the plugin's version> gadgetforge-mcp`. uv fetches Python
-   and the app the first time and reuses them after. The plugin and the app share one version number, so a
-   plugin update is an app update.
-3. Writes nothing to stdout itself: that is Claude's channel to the tools.
+- `mcp` (what Claude runs), `viewer`, `prepare`, `where`.
+- Installs uv 0.11.32, checked against its published checksum, into the data folder; uv brings Python 3.12. No
+  system Python, Homebrew or Xcode tools needed.
+- Reads `/api/releases/latest.txt` (or `GF_VERSION`), downloads, checks the SHA-256 the site recorded, unpacks
+  into `versions/<v>/`, installs the locked libraries with `--require-hashes`, checks the code imports, and only
+  then marks it ready. A failed or interrupted install is never run; the previous version stays.
+- Never keeps Claude waiting past its start-up limit: an update installs behind the running version; a first
+  install waits 25 seconds, then answers with a small stand-in server whose one tool tells the person setup is
+  still running and to reconnect.
+- Offline, it starts the last version that installed. Keeps the newest three versions.
+- One viewer per computer: a newer version asks the running viewer to step aside (`/app/quit`), which it refuses
+  while a crew is working; then the newer one takes over at the next start.
+- A developer checkout (`~/Desktop/code/gadgetforge-runner` with its `.venv`, or `GADGETFORGE_HOME`) is used
+  instead; `GF_PACKAGED=1` forces the installed versions.
 
 ### Where things live on the Mac
 
-`~/Library/Application Support/GadgetForge/`: the ideas repository, the local database and its MongoDB binary,
-runs, proof photos and videos, brief pictures, downloaded tools. Today these paths hang off the code folder
-(`ROOT / "data"`, `./ideas-repo`, in about eight places); they move behind one `data_dir()`. A developer checkout
-keeps working: `GADGETFORGE_HOME` points the launcher at it, and the git self-updater stays for that case only.
+`~/Library/Application Support/GadgetForge` (`GF_HOME`): `data/` (database, runs, proof media, logs),
+`ideas-repo/` (designs), `.mongodb/`, `.env`, `versions/`, `bin/uv`, `python/`, `cache/`. In a checkout,
+everything stays in the checkout as before (`forge/paths.py`).
 
-### What is downloaded, and when
+### Releases: every push to main
 
-Only what the next step needs, from each tool's own publisher, at a pinned version:
-
-| Piece | About | When | From |
-|---|---|---|---|
-| uv | 15 MB | first start | Astral's GitHub release, checksum checked |
-| Python 3.12 | 30 MB | first start | uv's builds |
-| The app and its core packages | 60 MB | first start | the GadgetForge release |
-| MongoDB Community | 120 MB | first start (as today) | MongoDB's servers |
-| The CAD modeller (solidcraft) | 300 MB | the first body gate | PyPI, as an optional extra |
-| arduino-cli and the AVR core | 150 MB | the first firmware gate | Arduino's GitHub release |
-| Node and avr8js | | used when present | not downloaded |
-
-The sizes are estimates to measure on a clean Mac. A missing optional tool never fails a design: its check is
-shown as not checked, as now. `forge_doctor` reports each piece and fixes what it can.
+`.github/workflows/release.yml` deploys the site, runs the tests, builds the release, uploads it with
+`GF_RELEASE_TOKEN`, downloads it back to check it, and keeps a second copy as a GitHub release. The site stores
+each release for good in R2 and lists every one on `/get`, with its date, change, commit, size and checksum. A
+version is never replaced; a bad one can be withdrawn (still listed and downloadable, never offered as latest).
 
 ### Running on the maker's Claude plan, never an API key
 
-The model works in two places. Neither uses an API key.
+1. **In the maker's own Claude Code conversation**: the skills and local tools; ordinary use of Claude.
+2. **The crews the GadgetForge window starts** (Create New, the side pane, Carry on): the window runs the
+   `claude` command the maker installed and signed in to, unmodified, on the same Mac. Before it starts, every
+   setting that would bill elsewhere is removed: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, and the Bedrock,
+   Vertex and Foundry switches. GadgetForge never reads, stores or passes on the sign-in itself.
 
-1. **In the maker's own Claude conversation**, in the desktop app or Claude Code. The plugin adds skills and local
-   tools; Claude does the design in that conversation, on their plan. This is ordinary use of Claude.
-2. **The crew the GadgetForge window starts** (Create New, the side pane, Carry on). The app runs the official
-   `claude` command on the same Mac, signed in with the maker's own account, and removes any API key from its
-   environment first, so it can never bill an API account.
-
-Anthropic changed its terms in February and April 2026: sign-in tokens from Free, Pro and Max plans may not be
-used in any other product, tool or service, and third-party tools can no longer use them. Guides written since describe
-running the unmodified Claude Code command under your own login as allowed, which is what (2) does. I could not
-read Anthropic's own legal page for this design. **Confirm (2) on that page before listing the plugin.** If it
-is not allowed, the window stops starting crews: Create New and the side pane hand the conversation to Claude
-("Continue in Claude") and everything runs as (1). The cost of that is the unattended forge from the window.
+Still open: Anthropic's legal page on plan sign-ins in other tools could not be read for this. What (2) does
+(the official command, the person's own login, on their own computer) is the pattern reported as allowed;
+confirm on the page before submitting to Anthropic's directory.
 
 Plan limits apply in five-hour windows. Every run already records its usage; the window should show what a
-forge used and warn before a long forge near the limit.
+forge used and warn before a long forge near the limit (not built yet).
 
-The swarm (epochs, the test user, benchmark projects) is a development tool and does not ship switched on: it
-stays in the code behind `GF_SWARM=1`.
+The swarm is a development tool and does not ship switched on: it stays behind `GF_SWARM=1`.
 
 ### Anthropic's directory
 
@@ -155,25 +137,17 @@ ships, `REMIX_READY` turns on the remix line on project pages.
 
 ### Updates and removal
 
-- A release bumps `plugin.json` and the app together. People with auto-update on, or who run
-  `claude plugin update gadgetforge`, get both.
-- Removing the plugin leaves the data folder; the setup skill tells people where it is if they want it gone.
-- No telemetry. The window listens only on this computer (127.0.0.1). Nothing leaves the Mac except Share,
-  part lookups, and the downloads above.
+- Updates are automatic, as above. To stay on a version: `GF_VERSION=<version>` in the plugin's environment.
+- Removing the plugin leaves the data folder. `bash bin/launch where` prints it.
+- No telemetry. The window listens only on this computer (127.0.0.1). Nothing leaves the Mac except Share, part
+  lookups and the downloads above.
 
-### Order of work
+### Still to do
 
-1. One `data_dir()` for every path, and the app packaged as a wheel with its two entry points.
-2. `bin/launch`, `.mcp.json`, `marketplace.json`, and `forge_doctor` with the lazy downloads.
-3. A release workflow that builds the wheel, attaches it to a GitHub release and bumps `plugin.json`.
-4. Install on a clean macOS user account, start to first forge, and measure the downloads.
+1. Set up Cloudflare, the domain and the GitHub secrets (`community/README.md`), then merge to `main`.
+2. Make the repository public, so others can add it as a marketplace.
+3. Install on a clean macOS user account, start to first forge, and time it.
+4. Commit `tests/data/tray.json` (it was hidden by the `data/` ignore rule, now `/data/`); until then the release
+   workflow skips the four Solidcraft body tests and says so.
 5. Confirm the terms question, then submit to the directory.
 6. `forge_remix`, then turn on remixing on the site.
-
-### Decisions only you can make
-
-1. **Whose GitHub account holds the public package.** It is in `saisturaga/gadgetforge-runner` today. Installs are
-   by that address, and renaming it later breaks existing installs.
-2. **If the window may not start crews itself**: is "Continue in Claude" acceptable for v1?
-3. **The community site's domain.**
-4. **Windows and Linux**: macOS first (Apple silicon, then Intel) is assumed.

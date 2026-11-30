@@ -112,11 +112,11 @@ function day(t) {
 
 function versionRows(releases, source) {
   return releases.map((r) => `<tr${r.withdrawn ? ' class="withdrawn"' : ""}>
-    <td class="v"><a href="${esc(r.url)}" download>${esc(r.version)}</a>${r.withdrawn ? '<span class="tag">Withdrawn</span>' : ""}</td>
-    <td>${esc(day(r.created))}</td>
+    <td class="v"><a href="${esc(r.url)}" download>${esc(r.version)}</a>${r.withdrawn ? '<span class="tag">Withdrawn</span>' : ""}
+      <code class="sum" title="SHA-256 ${esc(r.sha256)}">sha256 ${esc(r.sha256.slice(0, 12))}…</code></td>
     <td class="what">${r.subject ? esc(r.subject) : ""} <a class="sha" href="https://github.com/${esc(source)}/commit/${esc(r.commit)}" title="The commit this version was built from">${esc(r.commit.slice(0, 7))}</a></td>
-    <td class="num">${esc(size(r.bytes))}</td>
-    <td><code title="SHA-256 ${esc(r.sha256)}">${esc(r.sha256.slice(0, 12))}…</code></td></tr>`).join("");
+    <td class="when">${esc(day(r.created))}</td>
+    <td class="num">${esc(size(r.bytes))}</td></tr>`).join("");
 }
 
 export function getPage({ me, source, origin, latest, releases = [] }) {
@@ -131,7 +131,7 @@ export function getPage({ me, source, origin, latest, releases = [] }) {
   <h2>Share what you build</h2><p>${me ? `<a class="btn" href="/key">Connect GadgetForge to your account</a>` : `<a class="btn" href="/signin">Sign in with GitHub</a>, then connect GadgetForge to your account.`} Your project is listed once it has a video of it working and three photos.</p>
   <h2 id="versions">Every version</h2>
   ${releases.length ? `<p>Each change to GadgetForge is published here as it is made, and every earlier version stays. To stay on one, put <code>GF_VERSION=&lt;version&gt;</code> in the plugin's environment.</p>
-  <div class="versions-wrap"><table class="versions"><thead><tr><th>Version</th><th>Published</th><th>Change</th><th class="num">Size</th><th>SHA-256</th></tr></thead>
+  <div class="versions-wrap"><table class="versions"><thead><tr><th>Version</th><th>Change</th><th>Published</th><th class="num">Size</th></tr></thead>
   <tbody>${versionRows(releases, source)}</tbody></table></div>` : `<p>No version has been published yet.</p>`}</section>`;
   return page({ title: "Get GadgetForge", desc: "A free Claude plugin that designs gadgets for the dev board you own and checks them before you build.", body, me, url: origin + "/get" });
 }

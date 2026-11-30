@@ -79,8 +79,21 @@ footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;paddin
 .versions tbody tr:first-child td{border-top:0}
 .versions .v{white-space:nowrap;font-family:var(--mono);font-size:13.5px}
 .versions .num{text-align:right;white-space:nowrap}
-.versions .what{min-width:16ch}
+.versions .what{min-width:22ch}
+.versions .when{white-space:nowrap;color:var(--pencil)}
+.versions .sum{display:block;margin-top:3px}
 .versions .sha{font-family:var(--mono);font-size:12.5px;color:var(--pencil);margin-left:4px}
 .versions code{font-size:12.5px;color:var(--pencil)}
 .versions .tag{margin-left:8px;font:600 11.5px var(--body);color:var(--pencil);border:1px solid var(--rule);border-radius:999px;padding:1px 7px}
 .versions tr.withdrawn .v a{color:var(--pencil);text-decoration:line-through}
+@media (max-width:620px){
+  .versions thead{display:none}
+  .versions,.versions tbody,.versions tr,.versions td{display:block;width:auto}
+  .versions tr{padding:12px 14px;border-top:1px solid var(--rule)}.versions tbody tr:first-child{border-top:0}
+  .versions td{border:0;padding:0}
+  .versions .when,.versions .num{display:inline;color:var(--pencil);font-size:13.5px}
+  .versions .when::before{content:"";display:block;margin-top:6px}
+  .versions .num::before{content:" · "}
+  .versions .what{margin-top:6px;min-width:0}
+  .versions .v,.versions .when{white-space:normal}
+}

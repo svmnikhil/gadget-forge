@@ -9,7 +9,7 @@ ideas-repo/
 vendor/
 .loop/
 .mongodb/
-data/
+/data/
 catalogue/datasheets/
 final-*.png
 shot*.mjs
