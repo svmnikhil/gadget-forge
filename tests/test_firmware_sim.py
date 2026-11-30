@@ -67,3 +67,16 @@ def test_named_buttons_are_held_and_the_sound_pin_is_heard(monkeypatch, tmp_path
     wrong = [{**beh[1], "expect_sound": "beep"}]
     bad, _ = fw.simulate(hexf, wrong, None, None, {}, True, buttons={"up": "D2", "down": "D3"}, sound="D9")
     assert not bad["ok"] and "no sound" in bad["scenarios"][0]["problems"][0]
+
+
+@needs_tools
+def test_a_screen_drawn_with_one_command_byte_per_message_is_decoded_whole(monkeypatch, tmp_path):
+    monkeypatch.delenv("GF_FW_OFF", raising=False)
+    hexf, log = fw.compile_sketch((Path(__file__).parent / "data" / "oled_horizontal.ino").read_text())
+    assert hexf, log
+    res, _ = fw.simulate(hexf, [{"name": "on", "expect_show": "bottom row lit"}], None, None, {}, True, screens=tmp_path)
+    assert res["scenarios"][0]["lit_pixels"] == 128 * 8                  # the bottom 8 rows, not the top
+    from PIL import Image
+    im = Image.open(tmp_path / res["scenarios"][0]["screen"]).convert("L")
+    w, h = im.size
+    assert im.getpixel((w // 2, h - 2)) > 128 and im.getpixel((w // 2, 2)) < 64

@@ -38,3 +38,5 @@ Give your reason for every choice. If a lesson from an earlier failed attempt is
   sees it from. Then cut each opening where its feature lands, not where it looks right.
 - Leave each module's outline empty: it lies over the breadboard and can reach past its edge.
 - When the build cannot be turned so that a feature faces the user, say so; do not hide it behind a wall.
+- A button a thumb presses has its top within 2 mm of the surface around its opening. When the build sits
+  deeper, give it a printed cap (a piece named "cap") that rests on the button and reaches the surface.

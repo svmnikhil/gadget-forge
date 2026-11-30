@@ -156,6 +156,11 @@ def gate_body(design_dir, printer=None):
         else:
             point, direction = tf
             body = trimesh.util.concatenate(list(meshes.values()))
+            is_cap = lambda p: any(w in (p["name"] + " " + p.get("purpose", "")).lower() for w in ("cap", "plunger", "key"))
+            capnames = {p["name"] for p in decl["pieces"] if is_cap(p)}
+            caps = [m for k, m in meshes.items() if k in capnames]
+            rest = [m for k, m in meshes.items() if k not in capnames]
+            shell_of = trimesh.util.concatenate(rest) if rest else body
             seen = _choices.setting(design_dir, "seen_from")
             want = {"front": {"-y"}, "above": {"+z"}, "side": {"+x", "-x"}}.get(seen)
             for ft in conn.get("features") or []:
@@ -168,12 +173,19 @@ def gate_body(design_dir, printer=None):
                 c = np.array(point(ft["center_mm"]), float)
                 hw, hh = ft["size_mm"][0] / 2 - 0.3, ft["size_mm"][1] / 2 - 0.3
                 starts = [c + n * 0.3 + u * i * hw + v * j * hh for i in (-1, 0, 1) for j in (-1, 0, 1)]
-                hits = body.ray.intersects_any(np.array(starts), np.array([n] * len(starts)))
+                pressed = ft["kind"] in ("press", "knob")
+                shell = shell_of if pressed else body           # a printed cap may stand in a button's hole; nothing else may
+                hits = shell.ray.intersects_any(np.array(starts), np.array([n] * len(starts)))
                 if hits.any():
                     a_bad.append(f"{name} is covered: {int(hits.sum())} of {len(starts)} lines from it out along {faces} hit "
                                  f"the body (it sits at {[round(x, 1) for x in c]} in your model)")
-                else:
-                    clear.append(name)
+                    continue
+                if pressed:
+                    why = reach_problem(shell_of, caps, c, n, u, v, hw, hh)
+                    if why:
+                        a_bad.append(f"a finger cannot press {name}: {why}")
+                        continue
+                clear.append(name)
             unanchored = [p["ref"] for p in conn["parts"] if p.get("position_unknown")]
 
             # the breadboard's space, and each module's space over it, are empty in the model
@@ -199,7 +211,6 @@ def gate_body(design_dir, printer=None):
           f"{len(clear)} clear: {', '.join(clear)}" if clear else "nothing a person meets has a known position")
     if unanchored:
         not_checked.append(f"where {', '.join(unanchored)} sit behind their openings: no drawing or model of the part gives the position")
-    not_checked.append("how deep a button or knob sits behind its opening")
 
     # everything a person meets has an opening
     need = needs_opening(design, cat)
@@ -218,3 +229,33 @@ def gate_body(design_dir, printer=None):
         return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files
     return True, (f"ok: {len(checks)} checks passed on {len(decl['pieces'])} printed piece(s). "
                   f"Not proven: {'; '.join(not_checked)}.")[:900], files
+
+
+REACH_MM = 2.0          # a fingertip presses a cap up to this far below the surface around it
+
+
+def reach_problem(shell, caps, c, n, u, v, hw, hh):
+    """Why a finger cannot press the cap at c (facing n), or None. It can when the cap's top is within REACH_MM of the
+    outer surface around its opening, or when a printed cap rests on it and reaches that surface."""
+    import numpy as np
+    far = c + n * 300
+    around = [far + u * (hw + 3) * i + v * (hh + 3) * j for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+    locs, rays, _ = shell.ray.intersects_location(np.array(around), np.array([-n] * 4), multiple_hits=False)
+    if not len(locs):
+        return None                                   # nothing around it: the cap stands free
+    outer = max(float(np.dot(p, n)) for p in locs)
+    top = float(np.dot(c, n))
+    depth = outer - top
+    if depth <= REACH_MM:
+        return None
+    for cap in caps:
+        hit, _, _ = cap.ray.intersects_location(np.array([c - n * 2.0]), np.array([n]), multiple_hits=True)   # from below its top
+        if len(hit):
+            reach = max(float(np.dot(p, n)) for p in cap.vertices[np.abs((cap.vertices - c) @ u) < hw + 4])
+            bottom = min(float(np.dot(p, n)) for p in hit)
+            if bottom - top <= 1.5 and reach >= outer - 0.5:
+                return None
+            return (f"the printed cap over it starts {bottom - top:.1f} mm above the button and reaches {outer - reach:.1f} mm "
+                    "short of the surface; it must rest on the button and reach the surface")
+    return (f"its top is {depth:.1f} mm below the outer surface around its opening (a fingertip reaches about {REACH_MM:.0f} mm). "
+            "Raise the build in its seat, or add a printed cap (a piece named 'cap') that rests on it and reaches the surface")

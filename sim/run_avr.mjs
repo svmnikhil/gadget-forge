@@ -75,16 +75,22 @@ function screenOf(sent) {
   let page = 0, col = 0, mode = 2, c0 = 0, c1 = W - 1, p0 = 0, p1 = 7, maxCol = 0, wrote = false;
   const tx = [];
   for (const b of sent) { if (b >= 0x100) tx.push([]); else if (tx.length) tx[tx.length - 1].push(b); }
+  // the controller reads commands as one stream: a command's arguments may come in later transmissions, as they do
+  // in sketches that send every command byte on its own
+  let pending = null;
+  const apply = (c, a) => {
+    if (c >= 0xB0 && c <= 0xB7) page = c & 7;
+    else if (c <= 0x0F) col = (col & 0xF0) | c;
+    else if (c >= 0x10 && c <= 0x1F) col = (col & 0x0F) | ((c & 0x0F) << 4);
+    else if (c === 0x20) mode = a[0] & 3;
+    else if (c === 0x21) { c0 = a[0]; c1 = a[1]; col = c0; }
+    else if (c === 0x22) { p0 = a[0] & 7; p1 = a[1] & 7; page = p0; }
+  };
   const command = bytes => {
-    for (let i = 0; i < bytes.length; i++) {
-      const c = bytes[i], n = ARGS[c] || 0, a = bytes.slice(i + 1, i + 1 + n);
-      if (c >= 0xB0 && c <= 0xB7) page = c & 7;
-      else if (c <= 0x0F) col = (col & 0xF0) | c;
-      else if (c >= 0x10 && c <= 0x1F) col = (col & 0x0F) | ((c & 0x0F) << 4);
-      else if (c === 0x20 && a.length) mode = a[0] & 3;
-      else if (c === 0x21 && a.length === 2) { c0 = a[0]; c1 = a[1]; col = c0; }
-      else if (c === 0x22 && a.length === 2) { p0 = a[0] & 7; p1 = a[1] & 7; page = p0; }
-      i += n;
+    for (const b of bytes) {
+      if (pending) { pending.a.push(b); if (pending.a.length === pending.n) { apply(pending.c, pending.a); pending = null; } continue; }
+      const n = ARGS[b] || 0;
+      if (n) pending = {c: b, n, a: []}; else apply(b, []);
     }
   };
   for (const t of tx) {

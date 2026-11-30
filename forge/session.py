@@ -583,6 +583,8 @@ def brief(db, job_id):
             "(its centre, edges and corners) must leave the body without touching plastic: cut the opening where the feature is",
             "the breadboard's space and every module's outline, taken through your seat, are empty in your model",
             "a display faces where the user sees it from",
+            "a button or knob a person presses: its top is within 2 mm of the outer surface around its opening, or a printed "
+            "piece named 'cap' rests on it and reaches that surface",
             "the finished size is within size_limit_mm, if the spec gives one"]
         b["the_code_cannot_check"] = ["whether each opening lines up with its part", "wall thickness and printing without supports",
                                       "whether the shape suits the use: the reviewer and the red team judge that from the picture"]

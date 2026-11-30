@@ -195,3 +195,50 @@ def test_a_module_poking_out_of_the_body_fails(monkeypatch, tmp_path):
     room = next(c for c in json.loads((d / "phase-6" / "checks.json").read_text())["checks"] if c["id"] == "room")
     assert not room["ok"] and "DS1 reaches outside the body" in room["detail"]
     assert "not published" not in room["detail"]
+
+
+def test_a_button_must_be_in_reach_of_a_finger_or_have_a_printed_cap(tmp_path):
+    from build123d import Box, Cylinder, Pos, export_stl
+    from forge import bench
+    board, bb, cat = bench.load_board("board-nano", "bb-830")
+    design = {"boardId": "board-nano", "breadboardId": "bb-830", "parts": [{"ref": "SW1", "partId": "btn-tact-6mm"}],
+              "nets": [], "pin_modes": []}
+    conn, _ = bench.place(design, board, bb, cat)
+    seat = {"min_mm": [-82.55, -27.3, 2.0], "max_mm": [82.55, 27.3, 10.5], "top_faces": "+z", "usb_end": "-x"}
+    full = bench.dimension(json.loads(json.dumps(conn)), cat)
+    point, direction = bench.to_product(full, seat)
+    cap = point(next(f for f in full["features"] if f["ref"] == "SW1")["center_mm"])
+    usb = point(next(f for f in full["features"] if f["kind"] == "usb")["center_mm"])
+
+    def gate(lid_top, with_cap=False, island=None):
+        d = tmp_path / f"idea-{lid_top}-{with_cap}-{island}"
+        (d / "phase-5").mkdir(parents=True)
+        (d / "phase-6").mkdir()
+        (d / "phase-5" / "design.json").write_text(json.dumps(design))
+        (d / "phase-5" / "connections.json").write_text(json.dumps(conn))
+        walls = Pos(0, 0, lid_top / 2) * Box(174, 62, lid_top) - Pos(0, 0, lid_top / 2 + 2) * Box(170, 58, lid_top)
+        if island:                         # open-topped walls, and a small raised plate around the button with its hole
+            lid = (Pos(cap[0], cap[1], island - 1) * Box(20, 20, 2)) - Pos(cap[0], cap[1], island - 1) * Box(9, 9, 4)
+        else:
+            lid = (Pos(0, 0, lid_top - 1) * Box(174, 62, 2)) - Pos(cap[0], cap[1], lid_top - 1) * Box(9, 9, 4)
+        body = (walls + lid) - Pos(-87, usb[1], usb[2]) * Box(8, 12, 8)
+        export_stl(body, str(d / "phase-6" / "shell.stl"))
+        pieces = [{"name": "shell", "file": "shell.stl", "purpose": "the body"}]
+        if with_cap:
+            h = lid_top - cap[2] - 0.1
+            export_stl(Pos(cap[0], cap[1], cap[2] + 0.1 + h / 2) * Cylinder(3.5, h), str(d / "phase-6" / "cap.stl"))
+            pieces.append({"name": "cap", "file": "cap.stl", "purpose": "button cap that rests on SW1"})
+        (d / "phase-6" / "body.json").write_text(json.dumps({"breadboard_seat": seat, "source": "body.sc", "pieces": pieces,
+            "openings": [{"for_ref": "SW1", "piece": "shell", "size_mm": [9, 9], "face": "+z", "why": "press it"},
+                         {"for_ref": "U1 USB", "piece": "shell", "size_mm": [12, 8], "face": "-x", "why": "cable"}],
+            "how_it_goes_together": ["a", "b"], "rationale": "r"}))
+        (d / "phase-6" / "body.sc").write_text("x")
+        gates_body.gate_body(d)
+        return next(c for c in json.loads((d / "phase-6" / "checks.json").read_text())["checks"] if c["id"] == "anchors")
+
+    deep = gate(30)
+    assert not deep["ok"] and "a finger cannot press SW1" in deep["detail"] and "below the outer surface" in deep["detail"]
+    near = gate(30, island=round(cap[2] + 1.5, 1))
+    assert near["ok"], near
+    capped = gate(30, with_cap=True)
+    assert capped["ok"], capped
