@@ -114,7 +114,7 @@ def _with_module(monkeypatch, tmp_path, feature, half_hint="top"):
     """A wiring with one fetched display module that has a feature, placed by the real placer."""
     from forge import bench, parts
     from test_parts import OLED
-    rec = parts.PartRecord.model_validate({**OLED, "feature": feature})
+    rec = parts.PartRecord.model_validate({**OLED, **({"feature": feature} if feature else {})})
     part = parts.to_part(rec)
     monkeypatch.setattr(parts, "load_fetched", lambda: {part["partId"]: part})
     board, bb, cat = bench.load_board("board-nano", "bb-830")
@@ -154,9 +154,9 @@ def test_a_covered_screen_fails_and_an_open_one_passes(monkeypatch, tmp_path):
     usb = point(next(f for f in conn["features"] if f["kind"] == "usb")["center_mm"])
 
     def body(window):
-        shape = Pos(0, 0, 15) * Box(174, 62, 30) - Pos(0, 0, 17) * Box(170, 58, 30)        # an open box, then a lid on top
+        shape = Pos(0, 4, 15) * Box(174, 84, 30) - Pos(0, 4, 17) * Box(170, 80, 30)        # an open box with room for the module's overhang, then a lid
         shape = shape - Pos(-87, usb[1], usb[2]) * Box(8, 12, 8)
-        lid = Pos(0, 0, 31) * Box(174, 62, 2)
+        lid = Pos(0, 4, 31) * Box(174, 84, 2)
         if window:
             lid = lid - Pos(screen[0], screen[1], 31) * Box(26, 15, 6)
         export_stl(shape + lid, str(d / "phase-6" / "shell.stl"))
@@ -174,3 +174,24 @@ def test_a_covered_screen_fails_and_an_open_one_passes(monkeypatch, tmp_path):
     opened = body(window=True)
     assert opened["anchors"]["ok"] and "DS1 lit area" in opened["anchors"]["detail"], opened["anchors"]
     assert opened["room"]["ok"], opened["room"]
+
+
+def test_a_module_poking_out_of_the_body_fails(monkeypatch, tmp_path):
+    from build123d import Box, Pos, export_stl
+    from forge import bench
+    conn, part = _with_module(monkeypatch, tmp_path, None)
+    d = tmp_path / "idea"
+    (d / "phase-5").mkdir(parents=True)
+    (d / "phase-6").mkdir()
+    (d / "phase-5" / "design.json").write_text(json.dumps({"boardId": "board-nano", "breadboardId": "bb-830",
+                                                           "parts": [{"ref": "DS1", "partId": part["partId"]}], "nets": [], "pin_modes": []}))
+    (d / "phase-5" / "connections.json").write_text(json.dumps({k: v for k, v in conn.items() if k not in ("features", "frame")}))
+    seat = {"min_mm": [-82.55, -27.3, 2.0], "max_mm": [82.55, 27.3, 10.5], "top_faces": "+z", "usb_end": "-x"}
+    export_stl(Pos(0, 0, 15) * Box(174, 62, 30) - Pos(0, 0, 17) * Box(170, 58, 30), str(d / "phase-6" / "shell.stl"))
+    (d / "phase-6" / "body.json").write_text(json.dumps({"breadboard_seat": seat, "source": "body.sc",
+        "pieces": [{"name": "shell", "file": "shell.stl", "purpose": "x"}], "openings": [], "how_it_goes_together": ["a", "b"], "rationale": "r"}))
+    (d / "phase-6" / "body.sc").write_text("x")
+    gates_body.gate_body(d)
+    room = next(c for c in json.loads((d / "phase-6" / "checks.json").read_text())["checks"] if c["id"] == "room")
+    assert not room["ok"] and "DS1 reaches outside the body" in room["detail"]
+    assert "not published" not in room["detail"]

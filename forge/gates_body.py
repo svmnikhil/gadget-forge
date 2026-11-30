@@ -181,13 +181,20 @@ def gate_body(design_dir, printer=None):
             boxes = [("the breadboard", [0.8, 0.8, 0.8], [L - 0.8, Wd - 0.8, T - 0.8])]
             boxes += [(f"{p['ref']}", [x + 0.5 for x in p["outline_mm"]["min"]], [x - 0.5 for x in p["outline_mm"]["max"]])
                       for p in conn["parts"] if p.get("outline_mm")]
+            hull = body.convex_hull
             for what, lo, hi in boxes:
                 grid = np.array([[lo[0] + (hi[0] - lo[0]) * i / 4, lo[1] + (hi[1] - lo[1]) * j / 4, lo[2] + (hi[2] - lo[2]) * k / 2]
                                  for i in range(5) for j in range(5) for k in range(3)])
-                inside = body.contains(np.array([point(list(q)) for q in grid]))
+                pts = np.array([point(list(q)) for q in grid])
+                inside = body.contains(pts)
                 if inside.any():
                     s_bad.append(f"the body's plastic fills part of the space {what} takes ({int(inside.sum())} of {len(grid)} points)")
-    check("room", "The breadboard and every module have room inside the body", s_bad, "their space is empty in the model")
+                out = ~hull.contains(pts)
+                if out.any():                       # empty is not enough: it must also be inside the body, not poking out of it
+                    far = pts[out]
+                    s_bad.append(f"{what} reaches outside the body ({int(out.sum())} of {len(grid)} points), e.g. at "
+                                 f"{[round(float(v), 1) for v in far[0]]} in your model")
+    check("room", "The breadboard and every module fit inside the body", s_bad, "their space is inside the body and empty")
     check("anchors", "What a person meets can be seen or reached through the body, facing them", a_bad,
           f"{len(clear)} clear: {', '.join(clear)}" if clear else "nothing a person meets has a known position")
     if unanchored:
