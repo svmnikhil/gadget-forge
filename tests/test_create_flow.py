@@ -186,7 +186,7 @@ def test_an_answer_in_words_rides_with_the_pick_and_stands_on_the_crew_pick_when
     assert r.status_code == 200 and r.json()["chosen"]
     ddir = gitops.design_dir("nikhil", job["slug"])
     got = choices.picks(ddir)
-    assert got["picks"] == {"place": "shelf", "power": "usb"} and got["defaulted"] == ["power"] and got["said"] == {"power": "whatever my old phone charger gives"}
+    assert got["picks"] == {"place": "shelf", "power": "usb", "wall": "solid"} and got["defaulted"] == ["power", "wall"] and got["said"] == {"power": "whatever my old phone charger gives"}
     chose = session.brief(db, job["jobId"])["the_user_chose"]
     assert chose["choices"][1]["said"] == "whatever my old phone charger gives" and "said" not in chose["choices"][0]
     assert "in their words: whatever my old phone charger gives" in db.messages.find_one({"source": "system", "status": "queued"})["text"]

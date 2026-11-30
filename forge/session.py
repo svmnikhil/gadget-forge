@@ -245,8 +245,9 @@ RUN = {"gate_acceptance": gate_checks.gate_acceptance, "gate_choices": choices.g
 def _write_choices(design, ddir, record, _job, db=None):
     f = choices.files(ddir)[0]
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(design.model_dump(), indent=1))
-    record("write", "phase-0/choices.json", result=", ".join(d.question for d in design.decisions)[:400])
+    data = choices.with_standard(design.model_dump())
+    f.write_text(json.dumps(data, indent=1))
+    record("write", "phase-0/choices.json", result=", ".join(d["question"] for d in data["decisions"])[:400])
 
 
 def _write_spec(design, ddir, record, _job, db=None):
@@ -777,6 +778,14 @@ def brief(db, job_id, reviewer=True):
                                     "in": "the breadboard frame, wires included",
                                     "rule": f"held in the hand, the body's outer size along each direction is at most the build's "
                                             f"size there plus {2 * WRAP_MM:.0f} mm"}
+        from .gates_body import FRAME_MIN, GRID, OPEN_SIDES, SOLID_MAX, WALL_FIX, WALL_NAME
+        wall = choices.setting(ddir, "wall") or "solid"
+        b["walls"] = {"the_user_chose": WALL_NAME[wall], "what_to_make": WALL_FIX[wall],
+                      "measured_as": "from each of the four sides and from above, the share of straight lines aimed at the build "
+                                     "that reach it without meeting plastic. "
+                                     + {"solid": f"Every side shows at most {SOLID_MAX:.0%}.",
+                                        "grid": f"At least {OPEN_SIDES} sides show {GRID[0]:.0%} to {GRID[1]:.0%}; none shows more.",
+                                        "frame": f"At least {OPEN_SIDES} sides show {FRAME_MIN:.0%} or more."}[wall]}
         seen = choices.setting(ddir, "seen_from")
         if seen:
             b["the_user_sees_it_from"] = {"front": "the front (-y): a display must face -y",
@@ -809,7 +818,8 @@ def brief(db, job_id, reviewer=True):
             "the base of that thumb; a control that cannot be reached without letting go fails",
             "controls are at least 10 mm apart centre to centre; a button pressed as 'up' is not below 'down', and "
             "'right' is not left of 'left', as the person sees them",
-            "held in the hand: the body's outer size is at most the_build_takes plus 12 mm along each direction"]
+            "held in the hand: the body's outer size is at most the_build_takes plus 12 mm along each direction",
+            "the walls are the kind the user chose (walls): how much of the build shows from outside is measured"]
         b["the_code_cannot_check"] = ["whether each opening lines up with its part", "wall thickness and printing without supports",
                                       "whether the shape suits the use: the reviewer and the red team judge that from the picture"]
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]

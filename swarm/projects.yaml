@@ -27,3 +27,26 @@ projects:
     reference:
       site: Hackaday.io
       url: https://hackaday.io/project/28416-handheld-arduino-pong-console
+  - id: tamagotchi
+    title: Pocket Virtual Pet
+    description: >-
+      A pocket virtual pet like a Tamagotchi: a little creature lives on a small screen, gets hungry and bored
+      over time, and you feed it, play with it and clean up after it with three buttons. It beeps when it needs you.
+    picks: {power: usb, wall: solid}
+    reference:
+      site: Instructables
+      url: https://www.instructables.com/Arduino-Tamagotchi-Clone-Digital-Pet/
+  - id: focus-timer
+    title: Desk Focus Timer
+    description: >-
+      A desk timer for focused work: turn a knob to set the minutes, press it to start, watch the time count down
+      on a small screen, and hear a beep when the time is up.
+    # no reference build: this one tests grid walls and a knob on a gadget that stands on a desk
+    picks: {power: usb, wall: grid}
+  - id: night-light
+    title: Dark-Sensing Night Light
+    description: >-
+      A bedside night light that turns itself on when the room gets dark and off when it is light, with a button
+      to switch it off for the night.
+    # no reference build: this one tests a frame-only shell, a light and a light sensor
+    picks: {power: usb, wall: frame}

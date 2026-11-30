@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / "roles" / "skills"
 FACTS = ("always", "has_press", "has_knob", "has_display", "has_light", "has_sound", "has_sensor", "handheld",
-         "on_a_surface", "battery", "usb", "on_screens")
+         "on_a_surface", "battery", "usb", "on_screens", "open_walls")
 GATES = {"gate_choices": "choices", "gate_goal_spec": "spec", "gate_physics": "numbers", "gate_electrical_bench": "wiring",
          "gate_firmware_bench": "firmware", "gate_body": "body", "gate_acceptance": "acceptance"}       # a skill's `at:` names the gates it is used at
 
@@ -28,6 +28,8 @@ def facts(ddir):
                        ("sound", "has_sound"), ("sense", "has_sensor"), ("sense_light", "has_sensor")):
         if kind in kinds:
             out.add(fact)
+    if choices.setting(ddir, "wall") in ("grid", "frame"):
+        out.add("open_walls")
     place = (choices.setting(ddir, "place") or "").lower()
     grip = ((json.loads(spec_f.read_text()).get("use") or {}).get("grip") if spec_f.exists() else None)
     if grip in ("two_hands", "one_hand"):            # the spec's own word on how it is held comes before a guess from the place

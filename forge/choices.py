@@ -17,6 +17,25 @@ from pydantic import BaseModel, Field
 CREW = ("Steve", "Tesla", "Archie", "Linus")
 REQUIRED = {"place": "Steve", "power": "Tesla"}      # decision id -> who owns it; asked for every gadget
 POWER = ("usb", "battery", "rechargeable")
+WALLS = ("solid", "grid", "frame")
+# The shell's walls are the same choice for every gadget, so code offers it and no model writes it. A user who is
+# not asked gets solid walls.
+WALL_DECISION = {
+    "id": "wall", "owner": "Archie", "question": "What kind of walls should the shell have?", "about": None, "standard": True,
+    "options": [
+        {"id": "solid", "name": "Solid walls", "line": "Closed all round. Only what you use shows.", "extra_cost_cad": 0, "size": "same",
+         "sets": {"wall": "solid"}, "recommended": True},
+        {"id": "grid", "name": "Grid walls", "line": "Walls of open lattice. You see the electronics inside.", "extra_cost_cad": 0, "size": "same",
+         "sets": {"wall": "grid"}, "recommended": False},
+        {"id": "frame", "name": "Frame only", "line": "A bare frame holds the build. Everything shows.", "extra_cost_cad": 0, "size": "smaller",
+         "sets": {"wall": "frame"}, "recommended": False}]}
+
+
+def with_standard(data):
+    """The offered decisions with the ones code asks of every gadget added, unless the crew already offered them."""
+    if any((o.get("sets") or {}).get("wall") for d in data["decisions"] for o in d["options"]) or any(d["id"] == "wall" for d in data["decisions"]):
+        return data
+    return {**data, "decisions": [*data["decisions"], json.loads(json.dumps(WALL_DECISION))]}
 MAX_DECISIONS, MAX_WORDS = 5, {"question": 10, "name": 4, "line": 14, "about": 12}
 
 
@@ -26,6 +45,7 @@ class Sets(BaseModel):
     breadboardId: Optional[str] = Field(None, description="a breadboard partId from the brief, when the option changes the breadboard the build is made on")
     place: Optional[str] = Field(None, description="for the place decision: where it lives, in two or three words, e.g. 'desk, by the pot'")
     seen_from: Optional[str] = Field(None, description="for the place decision: front, above or side: where the person's eyes are")
+    wall: Optional[str] = Field(None, description="leave out: the shell's wall type (solid, grid, frame) is offered to every user by the code")
 
 
 class Option(BaseModel):
@@ -88,7 +108,7 @@ def chosen(ddir):
 
 
 def setting(ddir, key):
-    """What the user's picks fix for `key` (power, breadboardId, place, seen_from), or None."""
+    """What the user's picks fix for `key` (power, breadboardId, place, seen_from, wall), or None."""
     return next((c["sets"][key] for c in chosen(ddir) if c["sets"].get(key)), None)
 
 
@@ -135,6 +155,8 @@ def problems(data, breadboards, idea=None):
                 out.append(f"{where}, option '{o['id']}': power is one of {', '.join(POWER)}")
             if s.get("breadboardId") and s["breadboardId"] not in breadboards:
                 out.append(f"{where}, option '{o['id']}': {s['breadboardId']} is not a breadboard in the catalogue")
+            if s.get("wall") and s["wall"] not in WALLS:
+                out.append(f"{where}, option '{o['id']}': wall is one of {', '.join(WALLS)}")
             if s.get("seen_from") and s["seen_from"] not in ("front", "above", "side"):
                 out.append(f"{where}, option '{o['id']}': seen_from is front, above or side")
         if d["id"] == "power" and any(not (o.get("sets") or {}).get("power") for o in d["options"]):
@@ -171,7 +193,11 @@ def choose(ddir, picked, by, defaulted=(), said=None):
         raise ValueError("no choices have been offered for this idea yet")
     if picks(ddir):
         raise ValueError("the choices for this idea are already made")
+    picked, defaulted = dict(picked), list(defaulted)
     for d in off["decisions"]:
+        if d.get("standard") and d["id"] not in picked:          # not asked: the plain option, and the record says so
+            picked[d["id"]] = next(o["id"] for o in d["options"] if o.get("recommended"))
+            defaulted.append(d["id"])
         if picked.get(d["id"]) not in [o["id"] for o in d["options"]]:
             raise ValueError(f"'{d['id']}' needs one of: {', '.join(o['id'] for o in d['options'])}")
     data = {"picks": {d["id"]: picked[d["id"]] for d in off["decisions"]}, "by": by, "defaulted": sorted(defaulted)}

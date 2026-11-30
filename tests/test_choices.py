@@ -38,7 +38,7 @@ def test_a_new_idea_starts_with_choices_and_waits_for_the_user(db):
     bad = session.choose(db, jid, {"place": "desk"})
     assert not bad["chosen"] and "'power' needs one of: usb, cells" in bad["reason"]
     done = session.choose(db, jid, {"place": "shelf", "power": "cells"})
-    assert done["chosen"] and [c["name"] for c in done["choices"]] == ["On a shelf", "AA batteries"]
+    assert done["chosen"] and [c["name"] for c in done["choices"]] == ["On a shelf", "AA batteries", "Solid walls"]   # walls: offered by code, plain when not picked
     assert not session.choose(db, jid, {"place": "desk", "power": "usb"})["chosen"]      # picked once
     wake = db.messages.find_one({"status": "queued", "source": "system"})
     assert "How is it powered? -> AA batteries" in wake["text"]
@@ -117,3 +117,14 @@ def test_unattended_crew_cannot_cancel_and_null_sets_do_not_block_fixed_picks(tm
         for o in d["options"]:
             o["sets"] = {"power": None, "place": None, "seen_from": None, "breadboardId": None, **o["sets"]}
     assert forge_run.fixed_picks({"picks": {"power": "usb", "seen_from": "front"}}, off) == {"place": "shelf", "power": "usb"}
+
+
+@pytest.mark.choices
+def test_every_user_is_offered_the_shells_wall_type_by_code(db_env=None):
+    from forge import choices
+    data = choices.with_standard(copy.deepcopy(CHOICES))
+    wall = data["decisions"][-1]
+    assert wall["id"] == "wall" and wall["owner"] == "Archie" and [o["id"] for o in wall["options"]] == ["solid", "grid", "frame"]
+    assert [o["sets"]["wall"] for o in wall["options"]] == list(choices.WALLS)
+    assert choices.problems(data, {"bb-400", "bb-830"}) == []
+    assert choices.with_standard(data) == data                                     # offered once

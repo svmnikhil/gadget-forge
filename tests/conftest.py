@@ -37,3 +37,11 @@ def _choices_already_made(request, monkeypatch):
             db.messages.delete_many({"slug": r["slug"], "source": "system", "status": "queued"})   # the wake-up, not part of these tests
         return r
     monkeypatch.setattr(session, "start", start)
+
+
+@pytest.fixture(autouse=True)
+def _stand_in_bodies_are_not_judged_as_walls(request, monkeypatch):
+    """The stand-in body most tests hand in is an open tray: no wall type at all. Tests marked `walls` judge real ones."""
+    if not request.node.get_closest_marker("walls"):
+        from forge import gates_body
+        monkeypatch.setattr(gates_body, "wall_problem", lambda wall, shows: None)

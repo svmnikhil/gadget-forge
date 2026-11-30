@@ -242,3 +242,62 @@ def test_a_button_must_be_in_reach_of_a_finger_or_have_a_printed_cap(tmp_path):
     assert near["ok"], near
     capped = gate(30, with_cap=True)
     assert capped["ok"], capped
+
+
+def _walls(tmp_path, wall, lid):
+    """A box over a bare breadboard with the given lid and side cut-outs, judged as the wall type the user chose."""
+    import json
+    from build123d import Box, Pos, export_stl
+    from forge import bench, choices, gates_body
+    board, bb, cat = bench.load_board("board-nano", "bb-830")
+    design = {"boardId": "board-nano", "breadboardId": "bb-830", "parts": [], "nets": [], "pin_modes": []}
+    conn, _ = bench.place(design, board, bb, cat)
+    seat = {"min_mm": [-82.55, -27.3, 2.0], "max_mm": [82.55, 27.3, 10.5], "top_faces": "+z", "usb_end": "-x"}
+    full = bench.dimension(json.loads(json.dumps(conn)), cat)
+    point, _ = bench.to_product(full, seat)
+    usb = point(next(f for f in full["features"] if f["kind"] == "usb")["center_mm"])
+    d = tmp_path / wall / "idea"
+    for sub in ("phase-0", "phase-5", "phase-6"):
+        (d / sub).mkdir(parents=True, exist_ok=True)
+    offered = choices.with_standard({"decisions": []})
+    (d / "phase-0" / "choices.json").write_text(json.dumps(offered))
+    (d / "phase-0" / "picks.json").write_text(json.dumps({"picks": {"wall": wall}, "by": "t", "defaulted": []}))
+    (d / "phase-5" / "design.json").write_text(json.dumps(design))
+    (d / "phase-5" / "connections.json").write_text(json.dumps(conn))
+    shape = Pos(0, 0, 16) * Box(180, 64, 32) - Pos(0, 0, 18) * Box(176, 60, 32)       # an open tray, floor 2 mm
+    shape = lid(shape) - Pos(-90, usb[1], usb[2]) * Box(8, 12, 8)
+    export_stl(shape, str(d / "phase-6" / "shell.stl"))
+    (d / "phase-6" / "body.json").write_text(json.dumps({"breadboard_seat": seat, "source": "body.sc",
+        "pieces": [{"name": "shell", "file": "shell.stl", "purpose": "the body"}],
+        "openings": [{"for_ref": "U1 USB", "piece": "shell", "size_mm": [12, 8], "face": "-x", "why": "cable"}],
+        "how_it_goes_together": ["a", "b"], "rationale": "r"}))
+    (d / "phase-6" / "body.sc").write_text("x")
+    gates_body.gate_body(d)
+    return next(c for c in json.loads((d / "phase-6" / "checks.json").read_text())["checks"] if c["id"] == "wall")
+
+
+@pytest.mark.walls
+def test_the_walls_are_measured_against_the_kind_the_user_chose(tmp_path):
+    from build123d import Box, Pos
+    closed = lambda s: s + Pos(0, 0, 33) * Box(180, 64, 2)
+
+    def lattice(s):
+        s = closed(s)
+        for x in range(-80, 81, 8):                                                     # slots through the lid and both long walls
+            s = s - Pos(x, 0, 33) * Box(4, 52, 6) - Pos(x, 0, 21) * Box(4, 80, 14)
+        return s
+
+    def frame(s):
+        s = closed(s) - Pos(0, 0, 33) * Box(168, 52, 6)                                 # a rim where the lid was
+        return s - Pos(0, 0, 18) * Box(168, 80, 26) - Pos(0, 0, 18) * Box(200, 48, 26)  # posts at the corners, rails top and bottom
+
+    assert _walls(tmp_path / "a", "solid", closed)["ok"]
+    tray = _walls(tmp_path / "b", "solid", lambda s: s)
+    assert not tray["ok"] and "the user chose solid walls" in tray["detail"] and "the top shows more" in tray["detail"] and "top 100%" in tray["detail"]
+    grid = _walls(tmp_path / "c", "grid", lattice)
+    assert grid["ok"] and "grid walls" in grid["detail"], grid
+    assert not _walls(tmp_path / "d", "grid", closed)["ok"]                             # asked for a lattice, given a closed box
+    assert "Make the walls a lattice" in _walls(tmp_path / "e", "grid", closed)["detail"]
+    bare = _walls(tmp_path / "f", "frame", frame)
+    assert bare["ok"] and "a frame only" in bare["detail"], bare
+    assert not _walls(tmp_path / "g", "frame", lattice)["ok"]

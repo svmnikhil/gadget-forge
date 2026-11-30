@@ -67,3 +67,17 @@ def test_no_role_file_is_longer_than_a_short_core():
     from pathlib import Path
     for f in (Path(skills.ROOT) / "roles").glob("*.md"):
         assert len(f.read_text().splitlines()) <= 15, f.name
+
+
+def test_open_walls_bring_their_own_skill(tmp_path):
+    import json
+    from forge import choices
+    d = _design(tmp_path / "a", ["display", "usb"], place="desk")
+    assert "open-walls" not in session._skill_names({"role": "Archie", "check": "gate_body"}, d)["skills"]
+    off = json.loads((d / "phase-0" / "choices.json").read_text())
+    off = choices.with_standard(off)
+    (d / "phase-0" / "choices.json").write_text(json.dumps(off))
+    got = json.loads((d / "phase-0" / "picks.json").read_text())
+    got["picks"]["wall"] = "frame"
+    (d / "phase-0" / "picks.json").write_text(json.dumps(got))
+    assert "open-walls" in session._skill_names({"role": "Archie", "check": "gate_body"}, d)["skills"]

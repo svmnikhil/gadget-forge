@@ -151,6 +151,8 @@ def gate_body(design_dir, printer=None):
     from . import skills as _skills
     have = _skills.facts(design_dir)
     hand_bad, hand_ok, wrap_bad, wrap_ok, wrap_skipped = [], "", [], "", None
+    from . import choices as _choices
+    wall, wall_bad, wall_ok = _choices.setting(design_dir, "wall") or "solid", [], ""
     if seat and meshes and conn_file.exists():
         conn = bench.dimension(json.loads(conn_file.read_text()), bench_parts())
         tf = bench.to_product(conn, seat)
@@ -183,7 +185,7 @@ def gate_body(design_dir, printer=None):
                     if share == 0:
                         a_bad.append(f"{name} is sealed in: no line from it out along {faces} leaves the body. Cut a vent of "
                                      f"small holes or slots in the wall in front of it (it sits at {[round(x, 1) for x in c]})")
-                    elif share > VENT_MAX:
+                    elif share > VENT_MAX and wall == "solid":
                         a_bad.append(f"{name} is on show: {share:.0%} of it is open to the outside along {faces}. It is heard, "
                                      f"not seen: keep the wall over it and cut a vent of small holes or slots, at most {VENT_MAX:.0%} open")
                     else:
@@ -217,6 +219,15 @@ def gate_body(design_dir, printer=None):
             use = ergo.use_model(spec_, have, sorted(set(named.values())))
             scored = ergo.judge(ergo.things_in_product(conn, named, point, direction), (blo, bhi), direction("+z"), direction("-x"), use)
             hand_bad, hand_ok = control_problems(presses, named, scored)
+
+            # the walls are the kind the user chose: how much of the build shows through them, measured
+            shows = build_shows(body, conn, point, blo, bhi)
+            if shows:
+                said = ", ".join(f"{k} {v:.0%}" for k, v in shows.items())
+                why = wall_problem(wall, shows)
+                if why:
+                    wall_bad.append(f"the user chose {WALL_NAME[wall]}: {why} This body shows, of the build from each side: {said}. {WALL_FIX[wall]}")
+                wall_ok = f"{WALL_NAME[wall]}; of the build, each side shows: {said}"
 
             # the body is shaped around what is in it: its outer size against the build's own size
             if "handheld" in have:
@@ -257,6 +268,8 @@ def gate_body(design_dir, printer=None):
           f"{len(clear)} clear: {', '.join(clear)}" if clear else "nothing a person meets has a known position")
     if "has_press" in have or "has_knob" in have:
         check("controls", "Every control is where the hand that uses it already is", hand_bad, hand_ok or "nothing to place")
+    if wall_bad or wall_ok:
+        check("wall", "The walls are the kind the user chose", wall_bad, wall_ok)
     if "handheld" in have and not wrap_skipped and (wrap_bad or wrap_ok):
         check("wrap", "The body is shaped closely around what is inside it", wrap_bad, wrap_ok)
     if wrap_skipped:
@@ -281,6 +294,67 @@ def gate_body(design_dir, printer=None):
         return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files
     return True, (f"ok: {len(checks)} checks passed on {len(decl['pieces'])} printed piece(s). "
                   f"Not proven: {'; '.join(not_checked)}.")[:900], files
+
+
+# How much of the build can be seen from outside, as a share of straight lines from each side and from above that
+# reach it without meeting plastic. Solid walls show only what is used; a grid shows the build through a lattice
+# that is still a wall; a frame is mostly air.
+SOLID_MAX, GRID = 0.25, (0.20, 0.75)       # per side: a solid wall shows at most this; a lattice shows between these
+FRAME_MIN, OPEN_SIDES = 0.60, 3            # a frame's open sides show at least this; how many of the five sides must be the chosen kind
+
+
+def wall_problem(wall, shows):
+    """Why these walls are not the kind chosen, or None. `shows` is {side: share of the build seen from it}."""
+    if wall == "solid":
+        bad = [k for k, v in shows.items() if v > SOLID_MAX]
+        return f"each side shows at most {SOLID_MAX:.0%} of the build, and the {', '.join(bad)} shows more." if bad else None
+    if wall == "grid":
+        lattice = [k for k, v in shows.items() if GRID[0] <= v <= GRID[1]]
+        gone = [k for k, v in shows.items() if v > GRID[1]]
+        if gone:
+            return f"a lattice is still a wall, and the {', '.join(gone)} is more than {GRID[1]:.0%} open."
+        return (None if len(lattice) >= OPEN_SIDES else
+                f"at least {OPEN_SIDES} of the five sides are lattice ({GRID[0]:.0%} to {GRID[1]:.0%} open), and only {len(lattice)} are.")
+    opened = [k for k, v in shows.items() if v >= FRAME_MIN]
+    return (None if len(opened) >= OPEN_SIDES else
+            f"at least {OPEN_SIDES} of the five sides are open ({FRAME_MIN:.0%} or more), and only {len(opened)} are.")
+
+
+WALL_NAME = {"solid": "solid walls", "grid": "grid walls", "frame": "a frame only"}
+WALL_FIX = {"solid": "Close the walls: leave openings only for what a person sees, presses or plugs in.",
+            "grid": "Make the walls a lattice: regular openings 3 to 8 mm across with ribs between them, on the sides and the top, "
+                    "but keep them walls (under 60% open).",
+            "frame": "Cut the walls away to a frame: a base that holds the breadboard, corner posts and rails, and only the "
+                     "panels that carry a screen, button caps or the cable's opening."}
+
+
+def build_shows(body, conn, point, blo, bhi, n=12):
+    """{side: share} of the build seen from outside, from each of the four sides and from above (not from beneath):
+    of n x n straight lines aimed at the build's own space from outside, the share that reach it before any plastic."""
+    import numpy as np
+    lo, hi = contents_box(conn)
+    pts = np.array([point([x, y, z]) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
+    clo, chi = pts.min(axis=0), pts.max(axis=0)
+    out = {}
+    for name, a, s in (("left", 0, -1), ("right", 0, 1), ("front", 1, -1), ("back", 1, 1), ("top", 2, 1)):
+        b, c = [i for i in range(3) if i != a]
+        start = (bhi[a] + 5.0) if s > 0 else (blo[a] - 5.0)
+        reach = abs(start - (chi[a] if s > 0 else clo[a]))          # how far a line travels before it meets the build's space
+        origins = []
+        for i in range(n):
+            for j in range(n):
+                p = [0.0, 0.0, 0.0]
+                p[a] = start
+                p[b] = clo[b] + (chi[b] - clo[b]) * (i + 0.5) / n
+                p[c] = clo[c] + (chi[c] - clo[c]) * (j + 0.5) / n
+                origins.append(p)
+        d = [0.0, 0.0, 0.0]
+        d[a] = -float(s)
+        origins = np.array(origins)
+        locs, rays, _ = body.ray.intersects_location(origins, np.array([d] * len(origins)), multiple_hits=False)
+        blocked = {int(r) for r, p in zip(rays, locs) if abs(p[a] - start) < reach - 0.05}
+        out[name] = 1 - len(blocked) / len(origins)
+    return out
 
 
 VENT_MAX = 0.5          # a vent leaves at least half the wall in front of a buzzer: more than that is a hole, not a vent
