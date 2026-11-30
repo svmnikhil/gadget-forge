@@ -101,9 +101,13 @@ def overview(db, user, active_slugs=()):
         elif s["open"]:
             e["pending"] = {"jobId": str(j["_id"]), "status": j["status"], "label": s["label"], "stale": bool(s["stale"]),
                             "prompt": j["prompt"]}
+    for slug in [s for s, i in ideas.items() if i.get("archived")]:
+        out.pop(slug, None)                     # an earlier forge of a project, folded into the project's card
     for slug, e in out.items():
         i = ideas.get(slug)
         e["onMain"] = i is not None
+        e["version"] = (i or {}).get("version") or (1 if i else None)
+        e["earlier"] = [a["slug"] for a in ideas.values() if a.get("versionOf") == slug]
         e["title"] = (i or {}).get("summary") or e["title"]
         if e["main"] is None and i is not None:
             e["main"] = {"jobId": None, "stale": False, "label": "on main"}

@@ -477,3 +477,55 @@ def test_a_crowded_half_size_board_is_packed_instead_of_refused():
     assert not [p for p in problems if "is full" in p], problems
     holes = [h for p in conn["parts"] for hs in p["pins"].values() for h in hs]
     assert len(holes) == len(set(holes))                              # no two pins share a hole
+
+
+def test_a_clean_rerun_is_the_next_version_of_the_same_idea(env):
+    """A rerun designs the idea again from nothing, in the same folder, and lands as version 2: one idea, one card."""
+    db = env
+    first = session.start(db, PROMPT, "nikhil")
+    run_to_electrical(db, first["jobId"])
+    assert wire_then_code(db, first["jobId"], bench_submission())["state"] == "done"
+    d = gitops.design_dir("nikhil", first["slug"])
+    assert db.ideas.find_one({"slug": first["slug"]})["version"] == 1
+
+    again = session.start(db, PROMPT, "nikhil", slug=first["slug"], fresh=True)
+    assert again["slug"] == first["slug"] and again["kind"] == "version"
+    assert again["gates"][0] == "design_choices" and "merge_review" not in again["gates"]
+    assert sorted(p.name for p in d.iterdir()) == ["idea.md", "phase-0"]   # only this version's picks: the last design is gone
+    assert "Change request" not in (d / "idea.md").read_text()
+    run_to_electrical(db, again["jobId"])
+    r = wire_then_code(db, again["jobId"], bench_submission("330"))
+    assert r["state"] == "done"
+    idea = db.ideas.find_one({"slug": first["slug"]})
+    assert idea["version"] == 2 and [v["n"] for v in idea["versions"]] == [1, 2] and idea["versions"][1]["kind"] == "version"
+    assert db.ideas.count_documents({"userId": "nikhil"}) == 1
+    home = views.overview(db, "nikhil")
+    assert len(home) == 1 and home[0]["version"] == 2
+    # the first version is still in the design's history on main
+    log = gitops.git("log", "--format=%H", "main", "--", f"ideas/nikhil/{first['slug']}")
+    assert idea["versions"][0]["sha"] in log.split()
+
+
+def test_earlier_forges_of_a_project_fold_into_one_card(env, tmp_path, monkeypatch):
+    from swarm import forge_run
+    db = env
+    user = "nikhil"                                            # the bench these tests set up
+    monkeypatch.setattr(forge_run, "TEST_USER", user)
+    runs = tmp_path / "runs"
+    slugs = []
+    for i in range(3):
+        s = session.start(db, PROMPT, user)
+        slugs.append(s["slug"])
+        if i < 2:                                              # the third never landed
+            run_to_electrical(db, s["jobId"])
+            wire_then_code(db, s["jobId"], bench_submission())
+        (runs / f"2026010{i}").mkdir(parents=True)
+        (runs / f"2026010{i}" / "record.json").write_text(json.dumps(
+            {"runId": f"2026010{i}", "project": {"id": "flashlight"}, "slug": s["slug"], "jobId": s["jobId"], "endedAt": f"2026-01-0{i+1}"}))
+    monkeypatch.setattr(forge_run, "RUNS", runs)
+    db.ideas.update_many({}, {"$unset": {"versions": 1, "version": 1}})   # as they were before versions existed
+    keep = forge_run.project_slug(db, {"id": "flashlight"})
+    assert keep == slugs[1]                                    # the newest that landed carries on
+    home = views.overview(db, user)
+    assert [e["slug"] for e in home] == [keep] and home[0]["version"] == 2 and set(home[0]["earlier"]) == {slugs[0], slugs[2]}
+    assert forge_run.project_slug(db, {"id": "flashlight"}) == keep    # the same on every rerun

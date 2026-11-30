@@ -77,7 +77,7 @@ def card(db, user, e, catalogue=None):
            "status": "working" if e.get("pending") else "stalled" if e.get("stalled") else "done" if e.get("onMain") else "started",
            "waiting": (e.get("pending") or {}).get("status") in ("awaiting_merge", "awaiting_choices"),
            "proof": proof(db, user, e["slug"]), "built": bool((db.built.find_one({"_id": f"{user}:{e['slug']}"}) or {}).get("built")),
-           "readings": {"done": 0, "of": 0}, "updated": e.get("updated")}
+           "readings": {"done": 0, "of": 0}, "updated": e.get("updated"), "version": e.get("version")}
     if not job:
         return out
     spec, conn, body = _json(job, "phase-1/goalspec.json"), _json(job, "phase-5/connections.json"), _json(job, "phase-6/body.json")

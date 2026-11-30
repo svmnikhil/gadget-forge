@@ -28,8 +28,8 @@ def _choices_already_made(request, monkeypatch):
     from forge import session
     real = session.start
 
-    def start(db, idea, user="demo", slug=None):
-        r = real(db, idea, user, slug)
+    def start(db, idea, user="demo", slug=None, **kw):
+        r = real(db, idea, user, slug, **kw)
         if r["gates"] and r["gates"][0] == "design_choices":
             assert session.submit(db, r["jobId"], "design_choices", CHOICES)["passed"]
             power = "cells" if request.node.get_closest_marker("battery") else "usb"

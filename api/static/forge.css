@@ -281,3 +281,5 @@ input.measure.saved{border-color:var(--go,#2e7d60)}
 .addproof{display:grid;place-items:center;width:150px;height:64px;border:1.5px dashed var(--ink);border-radius:8px;font-size:13.5px;font-weight:600;cursor:pointer}.proofs{margin-bottom:16px}
 @media(max-width:560px){.homerow{grid-template-columns:1fr}.btn.create{padding:12px}.cbody{grid-template-columns:1fr}}
 .card,.card header,.cbody>*{min-width:0}.card{overflow:hidden}.cards{grid-template-columns:repeat(auto-fill,minmax(min(420px,100%),1fr))}
+
+.card header .ver{font-size:11px;font-weight:600;padding:1px 6px;border-radius:8px;background:var(--line,#e5e5e5);margin-left:6px}

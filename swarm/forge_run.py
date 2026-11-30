@@ -114,6 +114,39 @@ def _progress(db, job, slug):
     return (tuple(g.get("status") for g in job["gates"]), tries, asked, job["status"])
 
 
+def project_slug(db, project):
+    """The one idea a project's forges all go to. Before versions each forge made its own idea (plant-buddy-...,
+    -2, -3); the newest of those that landed becomes the project's idea, so its card carries on, and the others are
+    folded into it: hidden from the home page, kept in git, listed as its earlier versions."""
+    pid = project["id"]
+    mine = [r for r in reversed(records()) if (r.get("project") or {}).get("id") == pid and r.get("slug")]   # oldest first
+    landed = [r for r in mine if db.ideas.find_one({"userId": TEST_USER, "slug": r["slug"], "archived": {"$ne": True}})]
+    if db.ideas.find_one({"userId": TEST_USER, "slug": pid}):
+        keep = pid
+    elif landed:
+        keep = landed[-1]["slug"]
+    else:
+        return pid
+    idea = db.ideas.find_one({"userId": TEST_USER, "slug": keep}) or {}
+    if not idea.get("versions"):                 # number the forges that landed before versions existed
+        seen, versions = set(), []
+        for r in landed:
+            i = db.ideas.find_one({"userId": TEST_USER, "slug": r["slug"]})
+            if r["slug"] in seen or not i:
+                continue
+            seen.add(r["slug"])
+            versions.append({"n": len(versions) + 1, "sha": i.get("mainSha"), "jobId": r.get("jobId"), "slug": r["slug"],
+                             "kind": "earlier forge", "runId": r["runId"], "ts": r.get("endedAt")})
+        if versions:
+            db.ideas.update_one({"_id": idea["_id"]}, {"$set": {"versions": versions, "version": len(versions)}})
+    for r in mine:
+        if r["slug"] != keep:
+            db.ideas.update_one({"userId": TEST_USER, "slug": r["slug"]},
+                                {"$set": {"archived": True, "versionOf": keep}, "$setOnInsert": {"status": "earlier forge"}},
+                                upsert=True)
+    return keep
+
+
 def _mine(db, slug):
     return [m for m in thread.queued(db) if m["userId"] == TEST_USER and m["slug"] == slug]
 
@@ -170,8 +203,15 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
         db.settings.update_one({"_id": TEST_USER}, {"$set": {k: v for k, v in BENCH.items() if not saved.get(k)} or {"_seen": True}},
                                upsert=True)
         idea = idea_text(project)
-        thread.queue(db, TEST_USER, thread.NEW_IDEA, idea)
-        pending, at = _mine(db, thread.NEW_IDEA), thread.NEW_IDEA
+        if project.get("id"):                     # each project is one idea: a rerun is its next version, same card
+            from forge import session
+            slug = session.start(db, idea, TEST_USER, slug=project_slug(db, project), fresh=True)["slug"]
+            thread.queue(db, TEST_USER, slug, f"{idea}\n\nThis design is already started as {slug}: call forge_brief "
+                                              f"with its job and work its gates. Do not start another design.")
+            pending, at = _mine(db, slug), slug
+        else:
+            thread.queue(db, TEST_USER, thread.NEW_IDEA, idea)
+            pending, at = _mine(db, thread.NEW_IDEA), thread.NEW_IDEA
         while True:
             if turns >= max_turns:
                 status = "stalled"

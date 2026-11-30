@@ -38,10 +38,11 @@ def crew(db, script):
 
 
 def start_and_ask(d, state, slug, msgs):
-    job = session.start(d, msgs[0]["text"], U)
-    state["jid"], state["slug"] = job["jobId"], job["slug"]
-    d.messages.update_many({"userId": U, "slug": thread.NEW_IDEA}, {"$set": {"slug": job["slug"]}})   # as the runner adopts them
-    thread.say(d, U, job["slug"], "Should it stay on after one press, or only while you hold the button?", "headless")
+    """The forge has already started the project's design: the crew picks it up and asks a question."""
+    job = d.jobs.find_one({"createdBy": U, "ideaSlug": slug}, sort=[("createdAt", -1)])
+    assert "forge_brief" in msgs[0]["text"] and "Do not start another design" in msgs[0]["text"]
+    state["jid"], state["slug"] = str(job["_id"]), slug
+    thread.say(d, U, slug, "Should it stay on after one press, or only while you hold the button?", "headless")
 
 
 def spec_then_need_a_part(d, state, slug, msgs):
@@ -66,7 +67,7 @@ def test_a_project_is_forged_end_to_end_with_nobody_present(db):
     asked = []
     rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: asked.append(p) or "It should stay on after one press.")
 
-    assert rec["status"] == "done" and rec["turns"] == 3 and rec["slug"] == state["slug"]
+    assert rec["status"] == "done" and rec["turns"] == 3 and rec["slug"] == state["slug"] == PROJECT["id"]
     assert rec["idea"] == "Desk indicator. A light I can switch with a button."            # title and description, nothing else
     assert "example.org" not in state["seen"][0][1][0]
     assert [g["status"] for g in rec["gates"]] == ["verified"] * 6 and rec["gates"][4]["role"] == "Linus" and rec["gates"][5]["role"] == "Archie"
@@ -107,8 +108,9 @@ def test_a_forge_that_stops_moving_ends_as_blocked_and_is_still_saved(db):
 
 
 def test_a_crew_that_never_starts_a_design_is_recorded_as_such(db):
+    """Only a project with no id leaves the start to the crew."""
     turn, _ = crew(db, [lambda d, state, slug, msgs: None])
-    rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: None)
+    rec = forge_run.run(db, {k: v for k, v in PROJECT.items() if k != "id"}, turn=turn, ask_user=lambda p: None)
     assert rec["status"] == "no_job" and rec["turns"] == 1 and rec["files"] == {}
 
 
@@ -184,3 +186,14 @@ def test_the_crews_own_forges_sit_in_the_one_project_list_with_no_section_of_the
     assert forge_run.TEST_USER == "test-user"
     steve = (Path(forge_run.ROOT) / "roles" / "Steve.md").read_text()
     assert "does not get a new section" in steve
+
+
+def test_a_rerun_of_a_project_is_its_next_version_on_the_same_card(db):
+    from forge import views
+    for _ in range(2):
+        turn, state = crew(db, [start_and_ask, spec_then_need_a_part, wire_and_code])
+        rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: "It should stay on after one press.")
+        assert rec["status"] == "done" and rec["slug"] == PROJECT["id"]
+    idea = db.ideas.find_one({"userId": U, "slug": PROJECT["id"]})
+    assert idea["version"] == 2 and [v["kind"] for v in idea["versions"]] == ["new", "version"]
+    assert [e["slug"] for e in views.overview(db, U)] == [PROJECT["id"]]

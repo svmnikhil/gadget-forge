@@ -26,14 +26,22 @@ def design_dir(user, slug):
     return repo() / "ideas" / user / slug
 
 
-def ensure_branch(branch, user, slug, prompt):
-    """Create the job branch from main with idea.md as c0. Idempotent on resume."""
+def ensure_branch(branch, user, slug, prompt, fresh=False):
+    """Create the job branch from main with idea.md as c0. Idempotent on resume. `fresh` starts a new version of an
+    existing idea from nothing: its folder is emptied on this branch, so the crew designs it again without seeing
+    the last version, which stays in main's history until this one lands."""
     ensure_repo()
     if branch in git("branch", "--list", branch):
         git("checkout", "-q", branch)
         return git("rev-parse", "HEAD")
     git("checkout", "-q", "-b", branch, "main")
     d = design_dir(user, slug)
+    if fresh and d.exists():
+        import shutil
+        shutil.rmtree(d)
+        d.mkdir(parents=True)
+        (d / "idea.md").write_text(prompt + "\n")
+        return commit(f"{slug}: new version, started clean (c0)")
     d.mkdir(parents=True, exist_ok=True)
     idea = d / "idea.md"
     if idea.exists():                      # existing idea: this branch is a requested change to it

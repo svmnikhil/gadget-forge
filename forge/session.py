@@ -396,21 +396,36 @@ def _attempt(db, job, gate):
 
 
 def _land(db, job, note):
+    """The job's design becomes the idea's current version on main. Every version is kept: its number, the commit
+    it landed as, and what made it (the first design, a change, or a clean new version)."""
     sha = gitops.merge_to_main(job["branch"])
     db.actions.insert_one({"jobId": job["_id"], "gateId": None, "kind": "commit", "label": note, "status": "verified",
                            "commitSha": sha, "attempt": 1, "planned": False, "ts": ledger.now()})
     first = db.jobs.find_one({"createdBy": job["createdBy"], "ideaSlug": job["ideaSlug"]}, sort=[("createdAt", 1)])
+    idea = db.ideas.find_one({"userId": job["createdBy"], "slug": job["ideaSlug"]}) or {}
+    n = len(idea.get("versions") or []) + 1
     db.ideas.update_one({"userId": job["createdBy"], "slug": job["ideaSlug"]},
-                        {"$set": {"mainSha": sha, "status": "verified", "summary": first["prompt"]}}, upsert=True)
+                        {"$set": {"mainSha": sha, "status": "verified", "summary": first["prompt"], "version": n},
+                         "$push": {"versions": {"n": n, "sha": sha, "jobId": str(job["_id"]), "kind": job.get("kind", "new"),
+                                                "prompt": job["prompt"][:300], "ts": ledger.now()}}}, upsert=True)
     ledger.set_job(db, job["_id"], status="done")
     return sha
 
 
 # ---- the four calls ------------------------------------------------------------------------------------
 
-def start(db, idea, user="demo", slug=None):
+def start(db, idea, user="demo", slug=None, fresh=False):
     """A new idea gets its own folder and lands on main when its gates pass. Naming the slug of an existing idea
-    starts a change on a branch of it, which ends in a merge review."""
+    starts a change on a branch of it, which ends in a merge review. With `fresh`, naming a slug designs that idea
+    again from nothing, as its next version, in the same folder: no new idea and no new card."""
+    if fresh and slug:
+        job_id = ledger.create_job(db, slug, idea, user, fresh=True)
+        job = _job(db, job_id)
+        sha = gitops.ensure_branch(job["branch"], user, slug, idea, fresh=True)
+        db.actions.insert_one({"jobId": job_id, "gateId": None, "kind": "commit", "label": "c0", "status": "verified",
+                               "commitSha": sha, "attempt": 1, "planned": False, "ts": ledger.now()})
+        ledger.set_job(db, job_id, status="running", runnerId=OWNER)
+        return {"jobId": str(job_id), "slug": slug, "kind": job["kind"], "gates": [g["gateId"] for g in job["gates"]]}
     if slug and db.jobs.find_one({"createdBy": user, "ideaSlug": slug}):
         evolve = True
     else:
@@ -741,7 +756,7 @@ def submit(db, job_id, gate_id, design, lesson=None):
     job = _job(db, job_id)
     nxt = brief(db, job_id)
     if nxt["state"] == "ready_to_land":
-        result.update({"state": "done", "commit": _land(db, job, "new idea created on main")})
+        result.update({"state": "done", "commit": _land(db, job, "new version on main" if job.get("kind") == "version" else "new idea created on main")})
     else:
         result.update({"state": nxt["state"], "next_gate": nxt.get("gate"), "next": nxt.get("next") or "Call forge_brief for the next gate."})
     return result
