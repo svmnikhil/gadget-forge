@@ -184,7 +184,7 @@ def test_the_crews_own_forges_sit_in_the_one_project_list_with_no_section_of_the
     assert page.count('id="lib"') == 1 and "swarmlib" not in page and "Forged by the swarm" not in page
     assert "$('composer').hidden=true" in page                              # a crew forge cannot be steered from the page
     assert forge_run.TEST_USER == "test-user"
-    steve = (Path(forge_run.ROOT) / "roles" / "Steve.md").read_text()
+    steve = (Path(forge_run.ROOT) / "roles" / "skills" / "steve" / "screens.md").read_text()
     assert "does not get a new section" in steve
 
 

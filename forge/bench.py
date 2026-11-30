@@ -40,19 +40,66 @@ def split_pin(p):
 
 # ---- placement and routing (code, not the model) ----------------------------------------------------
 
-def place(design, board, breadboard, catalogue, gap=1):
-    """-> (connections dict, problems). Deterministic: the same design always gets the same layout. Parts are spaced a
-    column apart for room to work; when that does not fit, they are packed into neighbouring columns, which are
-    separate strips and so still separate connections."""
+def place(design, board, breadboard, catalogue, gap=1, layout=None):
+    """-> (connections dict, problems). Deterministic: the same design always gets the same layout. Each part goes in
+    the first columns where its pins have their own strips and its body, at its real size, touches no other body.
+    Parts are spaced a column apart for room to work; when that does not fit, they are packed closer. `layout` is
+    {"wishes": {ref: {"to": "usb_end" | "middle" | "far_end", "half": "top" | "bottom"}}, "kinds": {"press": "far_end"}}:
+    where a part goes along the breadboard, by its reference (Archie's wish) or by what a person does with it (policy)."""
     if gap:
-        out, problems = _place(design, board, breadboard, catalogue, 1)
+        out, problems = _place(design, board, breadboard, catalogue, 1, layout)
         if any("is full" in p for p in problems):
-            return _place(design, board, breadboard, catalogue, 0)
+            return _place(design, board, breadboard, catalogue, 0, layout)
         return out, problems
-    return _place(design, board, breadboard, catalogue, 0)
+    return _place(design, board, breadboard, catalogue, 0, layout)
 
 
-def _place(design, board, breadboard, catalogue, gap):
+def policy(facts):
+    """Where kinds of part go when nobody has asked otherwise, from the facts about the gadget. Held in the hand, the
+    dev board's end sits in one palm and the far end under the other thumb: controls go there. A buzzer stays out
+    from under the hands when held, and off in the far corner when the gadget stands on a surface."""
+    if "handheld" in facts:
+        return {"press": "far_end", "knob": "far_end", "sound": "middle"}
+    return {"sound": "far_end"}
+
+
+FINGER_MM = 10.0        # a pressed or turned part keeps this much of the board's length to itself, for the fingertip
+BODY_SLACK_MM = 0.3     # legs bend: two bodies may be drawn this far into each other and still seat
+ZONES = ("usb_end", "middle", "far_end")
+
+
+def body_rect(cat, half, pin_cols, flipped=False):
+    """The space a part's body takes over the breadboard, as (x0, y0, x1, y1) in millimetres on the hole grid: x is
+    (column - 1) x 2.54, y is the row's place x 2.54 (ROW_AT). None when its size is not known or it hangs on a cable.
+    A discrete part sits centred over its pins; a module lies flat from its pin row out towards the board's edge."""
+    box = cat.get("footprint_mm") or (cat.get("mech") or {}).get("bbox")
+    if not box or cat.get("adapter"):
+        return None
+    lo, hi = (min(pin_cols) - 1) * PITCH, (max(pin_cols) - 1) * PITCH
+    if is_module(cat) and half in ("top", "bottom"):
+        L, Wd = box[0], box[1]
+        row = ROW_AT[PART_ROW[half]] * PITCH
+        x = (hi + 1.27 - L, hi + 1.27) if flipped else (lo - 1.27, lo - 1.27 + L)
+        y = (row + 1.27 - Wd, row + 1.27) if half == "top" else (row - 1.27, row - 1.27 + Wd)
+        return (x[0], y[0], x[1], y[1])
+    along, across = max(box[0], box[1]), min(box[0], box[1])
+    if (cat.get("interface") or {}).get("kind") in ("press", "knob"):
+        along = max(along, FINGER_MM)
+    cx = (lo + hi) / 2
+    cy = (9.0 if half == "both" else ROW_AT[PART_ROW[half]]) * PITCH
+    return (cx - along / 2, cy - across / 2, cx + along / 2, cy + across / 2)
+
+
+def _touch(a, b, slack=BODY_SLACK_MM):
+    return a[0] < b[2] - slack and b[0] < a[2] - slack and a[1] < b[3] - slack and b[1] < a[3] - slack
+
+
+def board_rect(n):
+    """The dev board's own body: over columns 1 to n, from just outside pin row c to just outside pin row g."""
+    return (-PITCH, ROW_AT[BOARD_ROWS[0]] * PITCH - 1.5, (n - 1) * PITCH + 1.5, ROW_AT[BOARD_ROWS[1]] * PITCH + 1.5)
+
+
+def _place(design, board, breadboard, catalogue, gap, layout=None):
     problems = []
     cols = breadboard["strips"]["columns"]
     n = board["mech"]["header"]["pins_per_row"]
@@ -66,8 +113,13 @@ def _place(design, board, breadboard, catalogue, gap):
         board_holes.setdefault(name, []).append(hole)
         used[hole] = name
     under_board = set(range(1, n + 1))
+    layout = layout or {}
+    wishes = layout.get("wishes") or {}
 
-    parts_out, cursor = [], {"top": n + 2, "bottom": n + 2}
+    parts_out, first = [], n + 2
+    taken = {"top": set(), "bottom": set()}                # columns whose strip a part's pin is already in
+    rects = [("the board", board_rect(n))]
+    end_mm = (cols - 1) * PITCH + 3.0                      # the breadboard's far end
     straddles = lambda pt: any(h == "both" for pin in (catalogue.get(pt["partId"]) or {}).get("pins", []) for _, h in pin["at"])
     for part in sorted(design["parts"], key=lambda pt: not straddles(pt)):
         cat = catalogue.get(part["partId"])
@@ -75,19 +127,34 @@ def _place(design, board, breadboard, catalogue, gap):
             continue
         width = max(dc for pin in cat["pins"] for dc, _ in pin["at"]) + 1
         both = any(h == "both" for pin in cat["pins"] for _, h in pin["at"])
-        half = next((h for h in ("top", "bottom") if cursor[h] + width - 1 <= cols), None)
-        if both:
-            start = max(cursor.values())
-            half = "top" if start + width - 1 <= cols else None
-        if half is None:
-            problems.append(f"{part['ref']} does not fit: the {breadboard['name']} is full")
-            continue
-        start = max(cursor.values()) if both else cursor[half]
-        holes = {}
+        wish = dict(wishes.get(part["ref"]) or {})
+        kind = (cat.get("interface") or {}).get("kind")
+        if "to" not in wish and (layout.get("kinds") or {}).get(kind):
+            wish["to"] = layout["kinds"][kind]
+        halves = ["top"] if both else [wish["half"]] if wish.get("half") in ("top", "bottom") else ["top", "bottom"]
         # pins are recorded as seen from the side a person sees, pins along the bottom edge, left to right. A module
         # lies face up reaching away from the centre: in the top half that keeps the order, in the bottom half it
         # is turned round, so its columns run the other way
-        flip = (not both) and half == "bottom" and is_module(cat)
+        spots = []                                         # every place its pins and its body are free
+        for half in halves:
+            flip = (not both) and half == "bottom" and is_module(cat)
+            for start in range(first, cols - width + 2):
+                pin_cols = [start + ((width - 1 - dc) if flip else dc) for pin in cat["pins"] for dc, _ in pin["at"]]
+                near = {c + g for c in pin_cols for g in range(-gap, gap + 1)}       # a strip joins its five holes: one pin each
+                if any(c in taken[h] for h in (("top", "bottom") if both else (half,)) for c in near):
+                    continue
+                rect = body_rect(cat, "both" if both else half, pin_cols, flip)
+                if rect and any(_touch(rect, r) for _, r in rects):
+                    continue
+                spots.append((start, half, flip, rect))
+        if not spots:
+            problems.append(f"{part['ref']} does not fit: the {breadboard['name']} is full")
+            continue
+        inside = [sp for sp in spots if not sp[3] or sp[3][2] <= end_mm] or spots      # past the far end only if nowhere else
+        mid = (first + cols - width + 1) / 2
+        rank = {"far_end": lambda sp: (-sp[0], sp[1] != "top"), "middle": lambda sp: (abs(sp[0] - mid), sp[1] != "top")}
+        start, half, flip, rect = min(inside, key=rank.get(wish.get("to"), lambda sp: (sp[0], sp[1] != "top")))
+        holes = {}
         for pin in cat["pins"]:
             hs = []
             for dc, h in pin["at"]:
@@ -96,16 +163,16 @@ def _place(design, board, breadboard, catalogue, gap):
             holes[pin["name"]] = hs
             for h in hs:
                 used[h] = f"{part['ref']}.{pin['name']}"
-        if both:
-            cursor["top"] = cursor["bottom"] = start + width + gap
-        else:
-            cursor[half] = start + width + gap
+        for h in (("top", "bottom") if both else (half,)):
+            taken[h] |= {int(x[1:]) for hs in holes.values() for x in hs}
+        if rect:
+            rects.append((part["ref"], rect))
         parts_out.append({"ref": part["ref"], "partId": part["partId"], "name": cat["name"], "value": part.get("value"),
                           "half": "both" if both else half, "col": start, "pins": holes, "shape3d": cat.get("shape3d"),
-                          **({"flipped": True} if flip else {})})
+                          **({"flipped": True} if flip else {}), **({"placed_for": wish} if wish else {})})
         # a module lying over the board covers the holes between its pins and the edge: no jumper goes under it
-        if is_module(cat) and not cat.get("adapter") and not both:
-            for c in range(start, start + max(width, 1)):
+        if is_module(cat) and not cat.get("adapter") and not both and rect:
+            for c in range(max(1, int(rect[0] // PITCH) + 1), min(cols, int(rect[2] // PITCH) + 1) + 1):
                 for r in (("a", "b", "T+", "T-") if half == "top" else ("i", "j", "B-", "B+")):
                     used.setdefault(f"{r}{c}", f"under {part['ref']}")
 
@@ -213,6 +280,7 @@ def _place(design, board, breadboard, catalogue, gap):
     out = {"schema": 1, "board": {"ref": BOARD_REF, "partId": board["partId"], "name": board["name"], "col": 1, "rows": list(BOARD_ROWS),
                                   "pins": board_holes},
            "breadboard": {"partId": breadboard["partId"], "name": breadboard["name"], "columns": cols},
+           **({"layout": layout} if layout else {}),
            "parts": parts_out, "nets": nets_out, "wires": wires, "pinModes": design.get("pin_modes", []),
            "bringup": design.get("bringup", [])}
     return out, problems
@@ -776,7 +844,7 @@ def dimension(conn, cat):
         if p.get("meets_a_person") and not is_module(c) and not p["on_cable"] and (c.get("mech") or {}).get("bbox"):
             bx = c["mech"]["bbox"]
             conn["features"].append({"ref": p["ref"], "what": {"press": "button cap", "knob": "knob", "light": "light",
-                                                               "sense_light": "light sensor"}.get(p["meets_a_person"], "part"),
+                                                               "sense_light": "light sensor", "sound": "buzzer"}.get(p["meets_a_person"], "part"),
                                      "kind": p["meets_a_person"], "center_mm": [p["at_mm"][0], p["at_mm"][1], round((thick or 0) + bx[2], 2)],
                                      "size_mm": [bx[0], bx[1]], "axes": ["+x", "+y"], "faces": "+z", "source": "pin geometry"})
         if p.get("meets_a_person") and not p["on_cable"] and not any(f["ref"] == p["ref"] for f in conn["features"]):
@@ -785,6 +853,28 @@ def dimension(conn, cat):
         p["source"] = {"vendor": src.get("vendor") or c.get("vendor"), "url": src.get("url"), "price": c.get("unitCost1"),
                        "datasheet": (c.get("datasheet") or {}).get("url"), "held": bool(c.get("verified"))}
     return conn
+
+
+def collisions(conn, cat):
+    """Pairs of bodies that share space on the breadboard, judged from the holes each part's pins are in and its
+    real size. -> (problems, sizes_unknown). The dev board's own body counts."""
+    n = max((int(h[1:]) for hs in conn["board"]["pins"].values() for h in hs), default=0)
+    rects, unknown = [("the dev board", board_rect(n))], []
+    for p in conn["parts"]:
+        c = cat.get(p["partId"]) or {}
+        cols_ = [int(h[1:]) for hs in p["pins"].values() for h in hs if h[:2] not in RAILS]
+        r = body_rect(c, p.get("half"), cols_, bool(p.get("flipped"))) if cols_ else None
+        if r:
+            rects.append((p["ref"], r))
+        elif not c.get("adapter"):
+            unknown.append(p["ref"])
+    bad = []
+    for i, (a, ra) in enumerate(rects):
+        for b, rb in rects[i + 1:]:
+            if _touch(ra, rb):
+                over = (min(ra[2], rb[2]) - max(ra[0], rb[0]), min(ra[3], rb[3]) - max(ra[1], rb[1]))
+                bad.append(f"{a} and {b} share {over[0]:.1f} x {over[1]:.1f} mm of the breadboard")
+    return bad, unknown
 
 
 AXIS = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}

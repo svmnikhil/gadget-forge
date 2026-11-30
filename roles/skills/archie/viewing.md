@@ -1,6 +1,7 @@
 ---
 name: viewing
 applies_when: has_display or has_light
+at: body
 ---
 ## Things a person looks at
 

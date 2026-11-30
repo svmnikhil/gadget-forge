@@ -129,6 +129,15 @@ def forge_choose(job_id: str, picks: dict) -> dict:
 
 
 @mcp.tool()
+def forge_layout(job_id: str, moves: dict) -> dict:
+    """Archie's, at the body gate: move parts along the breadboard so the body can be shaped around the person using
+    it. `moves` is {ref: {"to": "usb_end" | "middle" | "far_end", "half": "top" | "bottom"}}; give either key or both.
+    Code places every part again with no two bodies touching and reruns all wiring checks; pins, nets and firmware
+    stay as they are. Returns the new where_things_are, or the reason nothing changed."""
+    return _quiet(session.layout, db(), job_id, moves)
+
+
+@mcp.tool()
 def forge_need_part(job_id: str, what: str, must: list[str]) -> dict:
     """The design needs a part that is not in bench_parts. Say `what` it is in plain words and list what it `must`
     do, with numbers where they matter (supply voltage, size, range, resolution). Never substitute a weaker part

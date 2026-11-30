@@ -12,7 +12,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / "roles" / "skills"
 FACTS = ("always", "has_press", "has_knob", "has_display", "has_light", "has_sound", "has_sensor", "handheld",
-         "on_a_surface", "battery", "usb")
+         "on_a_surface", "battery", "usb", "on_screens")
+GATES = {"gate_choices": "choices", "gate_goal_spec": "spec", "gate_physics": "numbers", "gate_electrical_bench": "wiring",
+         "gate_firmware_bench": "firmware", "gate_body": "body"}       # a skill's `at:` names the gates it is used at
 
 
 def facts(ddir):
@@ -58,14 +60,25 @@ def problems():
         for term in head.get("applies_when", "").split(" or "):
             if term.strip() not in FACTS:
                 out.append(f"{f.relative_to(ROOT)}: unknown fact '{term.strip()}'")
+        at = [a.strip() for a in head.get("at", "").split(",") if a.strip()]
+        if not at:
+            out.append(f"{f.relative_to(ROOT)}: no 'at:' line naming the gates it is used at")
+        out += [f"{f.relative_to(ROOT)}: unknown gate '{a}'" for a in at if a not in (*GATES.values(), "review")]
+        if head.get("name") != f.stem:
+            out.append(f"{f.relative_to(ROOT)}: its name is not its file name")
     return out
 
 
-def for_member(member, have):
-    """[(name, text)] of the member's skills that apply, in file order."""
+def for_member(member, have, at=None):
+    """[(name, text)] of the member's skills that apply at this gate (`at`: a name from GATES, or 'review'), in file
+    order. Before a goal spec exists the facts it would give are unknown, so nothing is held back for want of them."""
     out = []
     for f in sorted((SKILLS / member.lower()).glob("*.md")):
         head, body = _read(f)
-        if applies(head.get("applies_when", "always"), have):
+        gates = [a.strip() for a in head.get("at", "").split(",") if a.strip()]
+        if at and at not in gates:
+            continue
+        early = at in ("choices", "spec") and "on_screens" not in head.get("applies_when", "")
+        if early or applies(head.get("applies_when", "always"), have):
             out.append((head.get("name", f.stem), body.strip()))
     return out

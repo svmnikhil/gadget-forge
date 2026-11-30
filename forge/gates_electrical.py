@@ -109,6 +109,12 @@ def gate_electrical_bench(design_dir):
     if not files[2].exists():
         checks.append({"id": "bom", "title": "A parts list exists", "ok": False, "detail": "missing bom.json"})
 
+    if conn:                                        # no two bodies share space on the breadboard, at their real sizes
+        hit, unknown = bench.collisions(conn, cat)
+        checks.append({"id": "collisions", "title": "No two parts share space on the breadboard", "ok": not hit,
+                       "detail": "; ".join(hit) or f"{len(conn['parts'])} part(s) clear of each other and of the board"
+                                 + (f"; size not known for {', '.join(unknown)}" if unknown else "")})
+
     # every sensor a scenario names must be read by exactly one ADC pin
     behfile = Path(design_dir) / "phase-3" / "behaviour.json"
     behaviour = json.loads(behfile.read_text()) if behfile.exists() else []

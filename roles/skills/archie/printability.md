@@ -1,6 +1,7 @@
 ---
 name: printability
 applies_when: always
+at: body
 ---
 ## Designing for the printer
 

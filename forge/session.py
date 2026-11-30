@@ -188,20 +188,23 @@ def _role_text(gate, ddir=None):
     the design's folder, each member's skills that apply to this gadget follow their role."""
     from . import skills
     have = skills.facts(ddir) if ddir else {"always"}
+    at = skills.GATES.get(gate.get("check"))
     parts = []
     for name in [gate["role"], *gate.get("with", [])]:
         f = ROOT / "roles" / f"{name}.md"
         if f.exists():
             parts.append(f.read_text().strip())
-        if ddir:
-            parts += [text for _, text in skills.for_member(name, have)]
+        everything = set(skills.FACTS) - {"on_screens"}          # with no design to judge by, nothing is held back
+        parts += [text for _, text in skills.for_member(name, have if ddir else everything, at)]
     return "\n\n".join(parts)
 
 
 def _skill_names(gate, ddir):
     from . import skills
     have = skills.facts(ddir)
-    return {"facts": sorted(have), "skills": [n for name in [gate["role"], *gate.get("with", [])] for n, _ in skills.for_member(name, have)]}
+    at = skills.GATES.get(gate.get("check"))
+    return {"facts": sorted(have), "gate": at,
+            "skills": [n for name in [gate["role"], *gate.get("with", [])] for n, _ in skills.for_member(name, have, at)]}
 
 
 SCHEMAS = {"gate_choices": choices.ChoiceSet, "gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_firmware_bench": FirmwareDesign,
@@ -254,6 +257,54 @@ def _bench_ids(db, user, ddir=None):
     return s.get("boardId") or "board-nano", picked or s.get("breadboardId") or "bb-830"
 
 
+def _layout(ddir, wishes=None):
+    """Where parts go along the breadboard: the policy for this kind of gadget, then what Archie asked for by name."""
+    from . import skills
+    f = ddir / "phase-5" / "layout.json"
+    saved = json.loads(f.read_text()).get("wishes", {}) if f.exists() else {}
+    return {"kinds": bench.policy(skills.facts(ddir)), "wishes": {**saved, **(wishes or {})}}
+
+
+def layout(db, job_id, moves):
+    """Archie moves parts along the breadboard before shaping the body. `moves` is {ref: {"to": usb_end | middle |
+    far_end, "half": top | bottom}}. Code places everything again and reruns every wiring check; the pins, nets and
+    firmware do not change. Only at the body gate, and only if the wiring still passes."""
+    import tempfile
+    job = _job(db, job_id)
+    _idx, gate, _sysh = _current(db, job)
+    if gate is None or gate["check"] != "gate_body":
+        return {"moved": False, "reason": "parts are moved at the body gate, after the wiring and firmware have passed"}
+    ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+    design = json.loads((ddir / "phase-5" / "design.json").read_text())
+    refs = {p["ref"] for p in design["parts"]}
+    bad = [f"{r}: not a part of this design" for r in moves if r not in refs]
+    bad += [f"{r}: 'to' is one of {', '.join(bench.ZONES)}" for r, m in moves.items() if m.get("to") not in (None, *bench.ZONES)]
+    bad += [f"{r}: 'half' is top or bottom" for r, m in moves.items() if m.get("half") not in (None, "top", "bottom")]
+    if bad or not moves:
+        return {"moved": False, "reason": "; ".join(bad) or "no moves given"}
+    board, breadboard, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
+    lay = _layout(ddir, {r: {k: v for k, v in m.items() if k in ("to", "half") and v} for r, m in moves.items()})
+    conn, problems = bench.place(design, board, breadboard, cat, layout=lay)
+    with tempfile.TemporaryDirectory(prefix="gf-layout-") as tmp:
+        trial = Path(tmp) / "d"
+        shutil.copytree(ddir, trial, ignore=shutil.ignore_patterns("phase-6"))
+        (trial / "phase-5" / "connections.json").write_text(json.dumps(conn, indent=1))
+        passed, output, _ = gate_checks.gate_electrical_bench(trial)
+        if problems or not passed:
+            return {"moved": False, "reason": ("; ".join(problems) + " " if problems else "") + ("" if passed else output),
+                    "nothing_changed": True}
+        shutil.copyfile(trial / "phase-5" / "checks.json", ddir / "phase-5" / "checks.json")
+    (ddir / "phase-5" / "connections.json").write_text(json.dumps(conn, indent=1))
+    (ddir / "phase-5" / "layout.json").write_text(json.dumps({"wishes": lay["wishes"], "by": "Archie"}, indent=1))
+    (ddir / "phase-5" / "wiring.md").write_text(bench.wiring_table(conn))
+    sha = gitops.commit(f"{job['ideaSlug']}: Archie moved {', '.join(sorted(moves))} on the breadboard; wiring rechecked")
+    db.actions.insert_one({"jobId": job["_id"], "gateId": "body_bench", "kind": "plan", "label": "parts moved on the breadboard",
+                           "status": "verified", "attempt": _attempt(db, job, gate), "planned": False, "ts": ledger.now(),
+                           "commitSha": sha, "result": json.dumps(moves)[:400]})
+    return {"moved": True, "wiring": output[:200], "where_things_are": brief(db, job_id).get("where_things_are"),
+            "next": "Model the body around these positions. Moving again later changes them again."}
+
+
 def _write_bench(design, ddir, record, job, db=None):
     board_id, bb_id = _bench_ids(db, job["createdBy"], ddir)
     board, breadboard, cat = bench.load_board(board_id, bb_id)
@@ -263,7 +314,7 @@ def _write_bench(design, ddir, record, job, db=None):
     p5.mkdir(parents=True, exist_ok=True)
     (p5 / "design.json").write_text(json.dumps(data, indent=1))
     record("write", "phase-5/design.json", result=f"{len(data['parts'])} parts, {len(data['nets'])} nets; {data['rationale']}"[:400])
-    conn, problems = bench.place(data, board, breadboard, cat)
+    conn, problems = bench.place(data, board, breadboard, cat, layout=_layout(ddir))
     (p5 / "connections.json").write_text(json.dumps(conn, indent=1))
     record("write", "phase-5/connections.json",
            result=(f"{len(conn['parts'])} parts placed, {len(conn['wires'])} jumper wires" + ("; " + "; ".join(problems) if problems else ""))[:400])
@@ -474,8 +525,7 @@ def brief(db, job_id):
                                     sort=[("ts", -1)])
     b = {**out, "state": "design", "gate": gate["gateId"], "role": gate["role"], "attempt": attempt, "max_attempts": MAX_ATTEMPTS,
          "crew": [gate["role"], *gate.get("with", [])],
-         "role_instructions": _role_text(gate, ddir if gate["check"] != "gate_choices" else None),
-         **({"skills_given": _skill_names(gate, ddir)} if gate["check"] != "gate_choices" else {}),
+         "role_instructions": _role_text(gate, ddir), "skills_given": _skill_names(gate, ddir),
          "previous_failure": (last_fail or {}).get("output"),
          "lessons": ledger.recent_lessons(db, job["createdBy"], gate["gateId"]),
          "submit_schema": SCHEMAS[gate["check"]].model_json_schema()}
@@ -498,7 +548,6 @@ def brief(db, job_id):
         from .tray import bench_parts, printers
         _bid, bb_id = _bench_ids(db, job["createdBy"])
         cat = bench_parts()
-        b["role_instructions"] = "\n\n".join((ROOT / "roles" / f"{n}.md").read_text() for n in choices.CREW if (ROOT / "roles" / f"{n}.md").exists())
         b["task"] = ("Before anything is designed, offer the user the few decisions that will shape this gadget most. Each "
                      "crew member offers at most the decisions that are truly theirs, as two to four options. The user's "
                      "idea is fixed: an option changes how the gadget is made, never what it is or does. Steve asks where "
@@ -591,6 +640,31 @@ def brief(db, job_id):
                                  "position_unknown": [p["ref"] for p in conn["parts"] if p.get("position_unknown")],
                                  "note": "features are in the breadboard frame; code takes them through your seat into the product frame "
                                          "and checks each opening against them. A part with an unknown position gets an opening, unchecked."}
+        from .gates_body import APART_MM, THUMB_MM, WRAP_MM, button_names, contents_box
+        from . import skills as _sk
+        facts_ = _sk.facts(ddir)
+        names_ = button_names(design)
+        b["layout"] = {
+            "who_placed_the_parts": "Code, not Tesla: each part went in the first free place where no two bodies touch, "
+                                    "controls and sound by the policy below. Tesla chose the parts and pins only. Where a "
+                                    "part sits is yours to change.",
+            "policy_used": conn.get("layout", {}).get("kinds") or {},
+            "parts": [{"ref": p["ref"], "name": p["name"], "half": p["half"], "column": p["col"],
+                       **({"pressed_as": names_[p["ref"]]} if p["ref"] in names_ else {}),
+                       **({"placed_for": p["placed_for"]} if p.get("placed_for") else {})} for p in conn["parts"]],
+            "columns": conn["breadboard"]["columns"],
+            "to_move_a_part": "Call forge_layout(job_id, {ref: {to: usb_end | middle | far_end, half: top | bottom}}) before "
+                              "you model. Code places everything again, reruns the wiring checks and returns the new "
+                              "where_things_are. It does not use up an attempt. A part whose pins straddle the centre gap "
+                              "(a push button) has no half.",
+            "first_decide": "how the person holds or faces it, which end each hand is at, and which way is up for them; "
+                            "then the seat (which way the breadboard lies), then moves, then the shape."}
+        if "handheld" in facts_ and not any(p.get("on_cable") for p in conn["parts"]):
+            clo, chi = contents_box(conn)
+            b["the_build_takes"] = {"low_corner_mm": [round(v, 1) for v in clo], "high_corner_mm": [round(v, 1) for v in chi],
+                                    "in": "the breadboard frame, wires included",
+                                    "rule": f"held in the hand, the body's outer size along each direction is at most the build's "
+                                            f"size there plus {2 * WRAP_MM:.0f} mm"}
         seen = choices.setting(ddir, "seen_from")
         if seen:
             b["the_user_sees_it_from"] = {"front": "the front (-y): a display must face -y",
@@ -614,9 +688,16 @@ def brief(db, job_id):
             "(its centre, edges and corners) must leave the body without touching plastic: cut the opening where the feature is",
             "the breadboard's space and every module's outline, taken through your seat, are empty in your model",
             "a display faces where the user sees it from",
+            "a buzzer is heard, not seen: the wall stays over it, with a vent of small holes or slots in front of it that "
+            "leaves at least half that wall (no opening is listed for it in needs_an_opening)",
             "a button or knob a person presses: its top is within 2 mm of the outer surface around its opening, or a printed "
             "piece named 'cap' rests on it and reaches that surface",
-            "the finished size is within size_limit_mm, if the spec gives one"]
+            "the finished size is within size_limit_mm, if the spec gives one",
+            "held in the hand: every button on the top or front is 8 to 45 mm in from the left or right end of the body, "
+            "where a thumb lands",
+            "controls are at least 10 mm apart centre to centre; a button pressed as 'up' is not below 'down', and "
+            "'right' is not left of 'left', as the person sees them",
+            "held in the hand: the body's outer size is at most the_build_takes plus 12 mm along each direction"]
         b["the_code_cannot_check"] = ["whether each opening lines up with its part", "wall thickness and printing without supports",
                                       "whether the shape suits the use: the reviewer and the red team judge that from the picture"]
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]

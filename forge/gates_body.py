@@ -148,6 +148,9 @@ def gate_body(design_dir, printer=None):
     import numpy as np
     conn_file = Path(design_dir) / "phase-5" / "connections.json"
     clear, unanchored, a_bad, s_bad = [], [], [], []
+    from . import skills as _skills
+    have = _skills.facts(design_dir)
+    hand_bad, hand_ok, wrap_bad, wrap_ok, wrap_skipped = [], "", [], "", None
     if seat and meshes and conn_file.exists():
         conn = bench.dimension(json.loads(conn_file.read_text()), bench_parts())
         tf = bench.to_product(conn, seat)
@@ -172,6 +175,20 @@ def gate_body(design_dir, printer=None):
                 u, v = (np.array(bench.AXIS[direction(ax)], float) for ax in ft["axes"])
                 c = np.array(point(ft["center_mm"]), float)
                 hw, hh = ft["size_mm"][0] / 2 - 0.3, ft["size_mm"][1] / 2 - 0.3
+                if ft["kind"] == "sound":
+                    # a buzzer is heard, not seen: it stays behind the wall, and the wall in front of it has a vent
+                    grid = [c + n * 0.3 + u * hw * i / 3 + v * hh * j / 3 for i in range(-3, 4) for j in range(-3, 4)]
+                    out = ~body.ray.intersects_any(np.array(grid), np.array([n] * len(grid)))
+                    share = float(out.mean())
+                    if share == 0:
+                        a_bad.append(f"{name} is sealed in: no line from it out along {faces} leaves the body. Cut a vent of "
+                                     f"small holes or slots in the wall in front of it (it sits at {[round(x, 1) for x in c]})")
+                    elif share > VENT_MAX:
+                        a_bad.append(f"{name} is on show: {share:.0%} of it is open to the outside along {faces}. It is heard, "
+                                     f"not seen: keep the wall over it and cut a vent of small holes or slots, at most {VENT_MAX:.0%} open")
+                    else:
+                        clear.append(f"{name} (behind a vent, {share:.0%} open)")
+                    continue
                 starts = [c + n * 0.3 + u * i * hw + v * j * hh for i in (-1, 0, 1) for j in (-1, 0, 1)]
                 pressed = ft["kind"] in ("press", "knob")
                 shell = shell_of if pressed else body           # a printed cap may stand in a button's hole; nothing else may
@@ -187,6 +204,31 @@ def gate_body(design_dir, printer=None):
                         continue
                 clear.append(name)
             unanchored = [p["ref"] for p in conn["parts"] if p.get("position_unknown")]
+
+            allb = [m.bounds for m in meshes.values()]
+            blo = [min(b[0][i] for b in allb) for i in range(3)]
+            bhi = [max(b[1][i] for b in allb) for i in range(3)]
+            # controls sit where the hand is: judged on where each button ends up in the finished body
+            named = button_names(design)
+            presses = [(ft, np.array(point(ft["center_mm"]), float), direction(ft["faces"])) for ft in conn.get("features") or []
+                       if ft["kind"] in ("press", "knob")]
+            hand_bad, hand_ok = control_problems(presses, named, blo, bhi, "handheld" in have)
+
+            # the body is shaped around what is in it: its outer size against the build's own size
+            if "handheld" in have:
+                cables = [p["ref"] for p in conn["parts"] if p.get("on_cable")]
+                if cables:
+                    wrap_skipped = f"how closely the body wraps the build: {', '.join(cables)} hang on a cable and have no fixed place"
+                else:
+                    clo, chi = contents_box(conn)
+                    corners = np.array([point([x, y, z]) for x in (clo[0], chi[0]) for y in (clo[1], chi[1]) for z in (clo[2], chi[2])])
+                    need3 = corners.max(axis=0) - corners.min(axis=0)
+                    for i, axis in enumerate(("width (x)", "depth (y)", "height (z)")):
+                        got, most = bhi[i] - blo[i], need3[i] + 2 * t.get("wrap_mm", WRAP_MM)
+                        if got > most + 0.5:
+                            wrap_bad.append(f"{axis} is {got:.0f} mm; the build with its wires is {need3[i]:.0f} mm there, so at most {most:.0f} mm")
+                    wrap_ok = (f"{' x '.join(f'{bhi[i] - blo[i]:.0f}' for i in range(3))} mm around a build of "
+                               f"{' x '.join(f'{v:.0f}' for v in need3)} mm")
 
             # the breadboard's space, and each module's space over it, are empty in the model
             L, Wd, T = conn["breadboard"]["size_mm"]
@@ -209,6 +251,12 @@ def gate_body(design_dir, printer=None):
     check("room", "The breadboard and every module fit inside the body", s_bad, "their space is inside the body and empty")
     check("anchors", "What a person meets can be seen or reached through the body, facing them", a_bad,
           f"{len(clear)} clear: {', '.join(clear)}" if clear else "nothing a person meets has a known position")
+    if "has_press" in have or "has_knob" in have:
+        check("controls", "Every control is where the hand that uses it already is", hand_bad, hand_ok or "nothing to place")
+    if "handheld" in have and not wrap_skipped and (wrap_bad or wrap_ok):
+        check("wrap", "The body is shaped closely around what is inside it", wrap_bad, wrap_ok)
+    if wrap_skipped:
+        not_checked.append(wrap_skipped)
     if unanchored:
         not_checked.append(f"where {', '.join(unanchored)} sit behind their openings: no drawing or model of the part gives the position")
 
@@ -229,6 +277,80 @@ def gate_body(design_dir, printer=None):
         return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files
     return True, (f"ok: {len(checks)} checks passed on {len(decl['pieces'])} printed piece(s). "
                   f"Not proven: {'; '.join(not_checked)}.")[:900], files
+
+
+VENT_MAX = 0.5          # a vent leaves at least half the wall in front of a buzzer: more than that is a hole, not a vent
+WRAP_MM = 6.0           # held in the hand: wall, clearance and a rounded edge on each side of the build, no more
+THUMB_MM = (8.0, 45.0)  # a thumb on a held gadget lands this far in from the end it grips
+APART_MM = 10.0         # two controls nearer than this, centre to centre, are pressed together by one fingertip
+WIRES_MM = 15.0         # jumper wires stand this far above the breadboard
+
+
+def button_names(design):
+    """{part ref: the name the scenarios press it by}, through the net that joins the part to its pull-up pin."""
+    out = {}
+    for m in design.get("pin_modes", []):
+        if m.get("reads") and m.get("mode") == "din_pullup":
+            for net in design.get("nets", []):
+                if f"U1.{m['pin']}" in net["pins"]:
+                    for pin in net["pins"]:
+                        if not pin.startswith("U1."):
+                            out[pin.split(".")[0]] = m["reads"]
+    return out
+
+
+def contents_box(conn):
+    """The space the build takes, in the breadboard's frame: the breadboard, every part at its real size, the dev
+    board, and the jumper wires standing over it. -> (low corner, high corner)."""
+    L, Wd, T = conn["breadboard"]["size_mm"]
+    lo, hi = [0.0, 0.0, 0.0], [L, Wd, T + WIRES_MM]
+    for p in conn["parts"]:
+        if p.get("outline_mm"):
+            a, b = p["outline_mm"]["min"], p["outline_mm"]["max"]
+        elif p.get("size_mm") and not p.get("on_cable"):
+            sx, sy, sz = p["size_mm"]
+            a = [p["at_mm"][0] - sx / 2, p["at_mm"][1] - sy / 2, T]
+            b = [p["at_mm"][0] + sx / 2, p["at_mm"][1] + sy / 2, T + (sz or 0)]
+        else:
+            continue
+        lo, hi = [min(x, y) for x, y in zip(lo, a)], [max(x, y) for x, y in zip(hi, b)]
+    for ft in conn.get("features") or []:
+        if ft["kind"] == "usb":                       # the dev board's socket end
+            lo[0], hi[2] = min(lo[0], ft["center_mm"][0] - 1.0), max(hi[2], ft["center_mm"][2] + ft["size_mm"][1] / 2)
+    return lo, hi
+
+
+def control_problems(presses, named, blo, bhi, handheld):
+    """What is wrong with where the controls ended up, in the product's frame (x across the person, -y towards them,
+    z up). `presses` is [(feature, centre, the way it faces)]. -> (problems, a line for when there are none)."""
+    import numpy as np
+    bad, notes = [], []
+    up_of = {"+z": 1, "-y": 2}                       # on a top face 'up' is away from the person; on the front it is z
+    at = {}
+    for ft, c, faces in presses:
+        name = named.get(ft["ref"], ft["ref"])
+        at[name] = (c, faces)
+        if handheld and faces in up_of:
+            d = min(c[0] - blo[0], bhi[0] - c[0])
+            if not THUMB_MM[0] <= d <= THUMB_MM[1]:
+                bad.append(f"{ft['ref']} ('{name}') is {d:.0f} mm in from the nearest end the hand grips; a thumb lands "
+                           f"{THUMB_MM[0]:.0f} to {THUMB_MM[1]:.0f} mm in. Move it with forge_layout, turn the breadboard in "
+                           f"its seat, or shape the grip so an end comes to it")
+            else:
+                notes.append(f"{ft['ref']} {d:.0f} mm from the grip end")
+    items = list(at.items())
+    for i, (a, (ca, _)) in enumerate(items):
+        for b, (cb, _) in items[i + 1:]:
+            gap = float(np.linalg.norm(ca - cb))
+            if gap < APART_MM:
+                bad.append(f"'{a}' and '{b}' are {gap:.0f} mm apart, centre to centre; one fingertip presses both under {APART_MM:.0f} mm")
+    for hi_name, lo_name, axis_of, word in (("up", "down", up_of, "above"), ("right", "left", {"+z": 0, "-y": 0}, "to the right of")):
+        if hi_name in at and lo_name in at and at[hi_name][1] == at[lo_name][1] and at[hi_name][1] in axis_of:
+            ax = axis_of[at[hi_name][1]]
+            if at[hi_name][0][ax] < at[lo_name][0][ax] - 2.0:
+                bad.append(f"'{hi_name}' sits {'below' if word == 'above' else 'to the left of'} '{lo_name}' as the person sees "
+                           f"it; it must be {word} it or level with it. Turn the breadboard in its seat or move one with forge_layout")
+    return bad, "; ".join(notes) or f"{len(presses)} control(s) placed"
 
 
 REACH_MM = 2.0          # a fingertip presses a cap up to this far below the surface around it

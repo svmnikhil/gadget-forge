@@ -1,6 +1,7 @@
 ---
 name: fits-and-assembly
 applies_when: always
+at: body
 ---
 ## Fits and assembly
 

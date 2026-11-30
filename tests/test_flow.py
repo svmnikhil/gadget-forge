@@ -73,6 +73,14 @@ def bench_submission(resistor="220"):
     return {**d, "firmware": BENCH_FW, "rationale": "a button on a pull-up input toggles an LED through a series resistor"}
 
 
+def spread_for_cover(db, jid):
+    """The old flat cover cuts a wide finger hole: its tests keep the light away from the button."""
+    job = session._job(db, jid)
+    p5 = gitops.design_dir(job["createdBy"], job["ideaSlug"]) / "phase-5"
+    p5.mkdir(parents=True, exist_ok=True)
+    (p5 / "layout.json").write_text(json.dumps({"wishes": {"D1": {"to": "far_end"}}}))
+
+
 def cover_gate(db, jid, design):
     """No job plans the mechanical stage now: write the cover and run its gate directly. -> (passed, output, design dir)"""
     from forge import gates
@@ -380,6 +388,7 @@ def test_bench_gate_passes_a_sound_design_and_names_each_fault(tmp_path):
 def test_cover_gate_rejects_an_unknown_part_and_a_tampered_record(env):
     db = env
     jid = session.start(db, PROMPT, "nikhil")["jobId"]
+    spread_for_cover(db, jid)
     run_to_electrical(db, jid)
     session.submit(db, jid, "electrical_bench", bench_submission())
     ok, out, _ = cover_gate(db, jid, {**COVER, "apertures": COVER["apertures"] + [{"ref": "R9", "treatment": "hole", "diameter_mm": None}]})
@@ -458,6 +467,7 @@ def test_shadow_review_records_and_never_blocks(env):
 def test_cover_write_produces_reviewer_renders(env):
     db = env
     jid = session.start(db, PROMPT, "nikhil")["jobId"]
+    spread_for_cover(db, jid)
     run_to_electrical(db, jid)
     session.submit(db, jid, "electrical_bench", bench_submission())
     ok, out, _ = cover_gate(db, jid, COVER)

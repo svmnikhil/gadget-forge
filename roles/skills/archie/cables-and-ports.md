@@ -1,6 +1,7 @@
 ---
 name: cables-and-ports
 applies_when: always
+at: body
 ---
 ## Cables and ports
 

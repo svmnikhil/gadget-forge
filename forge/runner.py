@@ -30,7 +30,7 @@ RUNS = ROOT / "data" / "runs"
 SERVER = "gadgetforge"
 ALLOWED = ["forge_bench", "forge_ideas", "forge_start", "forge_brief", "forge_submit", "forge_status",
            "forge_evidence", "forge_review", "forge_cancel", "forge_summary", "forge_thread", "forge_say",
-           "forge_need_part"]
+           "forge_need_part", "forge_layout"]
 READER_ALLOWED = ["forge_add_part", "forge_part_not_found"]          # the part-reading session's only tools, plus the web
 READER_WEB = ["WebSearch", "WebFetch"]
 READER_DISALLOWED = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "Task", "Read", "Glob", "Grep", "LS"]

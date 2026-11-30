@@ -1,6 +1,7 @@
 ---
 name: cad-modelling
 applies_when: always
+at: body
 ---
 ## Modelling in Solidcraft
 

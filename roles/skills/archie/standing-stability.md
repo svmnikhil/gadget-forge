@@ -1,6 +1,7 @@
 ---
 name: standing-stability
 applies_when: on_a_surface
+at: body
 ---
 ## A gadget that stands on a surface
 

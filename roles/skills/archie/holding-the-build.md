@@ -1,6 +1,7 @@
 ---
 name: holding-the-build
 applies_when: always
+at: body
 ---
 ## Holding the build
 
