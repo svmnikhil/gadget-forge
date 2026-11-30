@@ -13,3 +13,5 @@ matplotlib
 pillow
 solidcraft
 rtree
+youtube-transcript-api
+yt-dlp

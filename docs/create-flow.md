@@ -1,0 +1,87 @@
+# Home page, the create flow and community projects
+
+Written 2026-11-29 on branch `create-flow` (from `crew-v2` at `d8710c1`). This is Steve's record of these screens:
+what Nikhil asked for, what is built, what each open-source piece is, and what is still open.
+
+## What was asked
+
+Wireframes: `docs/wireframes/home.png`, `docs/wireframes/create-flow.png`.
+
+1. A new project must promote creativity. The brief field tidies word-vomit into a structured prompt, and takes a spoken monologue.
+2. A community page. A valid submission proves it works: one completely built prototype, videos and pictures.
+3. A YouTube tool: transcript, ads skipped, screenshots.
+4. A Reddit thread reader.
+5. Research: how community sites earn money, and the case for and against a subscription.
+
+## What is built
+
+| Screen | What it does | Code |
+|---|---|---|
+| Home | The name, a search of community projects, Create New, an account circle, a card per project (name, by, pictures of design and proof, one line, cost, complexity, a star on community projects). The crew's own forges stay in the same list. | `api/static/index.html`, `forge/cards.py`, `GET /cards` |
+| Create, page 1 | A notebook page: the brief, + images, + youtube, + reddit thread, Talk it through, Tidy my words, Cancel, Start. A draft survives a reload. | `forge/brief.py`, `POST /brief` |
+| Create, pages 2 to N | The existing design choices screen as notebook pages. The crew member speaks, quotes the user's words when the question comes from them, offers tiles, and takes a reply in words. | `forge/choices.py`, `POST /jobs/{id}/choices` |
+| Share | The five requirements for a community listing, each with what is there, and where proof is added. | `forge/community.py`, `/ideas/{slug}/share` |
+
+### Rules that code holds
+
+- **Tidy adds nothing.** The tidy version is laid out under seven fixed headings. Code refuses it if it holds a number the user did not write, or more than 12% words they did not write. A refused version is never shown as theirs.
+- **Reference is not instruction.** Attached material reaches the crew in `forge_brief` as `reference_material`, at the choices and goal-spec gates only, under a header saying it is information and the user's words win. A video is cut at 9,000 characters and a thread at 6,000.
+- **A quote is the user's words.** A decision's `about` must appear in the idea, ignoring case and punctuation, at most 12 words.
+- **Words ride with a pick.** A reply in words is saved beside the pick and shown to every later gate as `said`. With no tile picked, the crew pick is used and recorded as defaulted.
+- **A listing needs five things:** the design on main with every check passed and none stale; the maker's statement that one complete prototype of exactly this design was built; one video; three photos; every meter reading from the Test steps.
+- **Complexity is a count:** parts placed + wires run + pieces printed. Up to 12 is Simple, up to 28 Moderate, above that Involved.
+- **Unknown is shown as unknown:** a cost with any unpriced part is "cost not known yet".
+
+## Open-source pieces
+
+| Job | Piece | Licence | How it plugs in | Limit |
+|---|---|---|---|---|
+| Transcript | `jdepoix/youtube-transcript-api` | MIT | `pip`, one call, no key | Uses an undocumented YouTube interface, so it can break. Fine from a home computer; cloud addresses get blocked, which matters if Gadget Forge is ever hosted. |
+| Skip ads | SponsorBlock API (`ajayyy/SponsorBlock`) | Data is CC BY-NC-SA 4.0 | One HTTPS call by hash prefix, no key | Non-commercial. A paid Gadget Forge needs the author's permission or must drop it. Only covers videos its viewers marked. It removes sponsor reads inside the video; YouTube's own ad breaks are never in the captions. |
+| Screenshot | `yt-dlp` (Unlicense) + `ffmpeg` | Unlicense; LGPL/GPL | Two commands, one frame at a second | Both must be on the computer (`brew install yt-dlp ffmpeg`). YouTube's terms do not allow downloading; one frame for the user's own brief is the smallest use, but it is still theirs to accept. |
+| Reddit thread | Reddit's Data API, read directly | Reddit's terms | The user's own free app key in `.env`; the public address is tried first | Reddit often refuses the public address. The free key is for personal use; a commercial product needs an agreement with Reddit. `praw` (BSD) is the standard wrapper if more than one call is ever needed. |
+| Dictation | The browser's Web Speech API | Built in | No install | Works in Chrome and Safari. Chrome sends the audio to Google. A local `whisper.cpp` (MIT) is the private alternative, not built. |
+
+Looked at and not used: `yt-dlp`'s own caption download (slower than the transcript library for text alone); Reddit MCP servers (`karanb192/reddit-mcp-buddy`, `jordanburke/reddit-mcp-server`, both MIT), which suit a chat session, where Gadget Forge needs a plain function its viewer can call; hosted scrapers (Apify and the like), which cost money per read and work around Reddit's terms.
+
+## How community sites earn money
+
+| Site | Owner | How it earns | What makers get |
+|---|---|---|---|
+| Printables | Prusa (printers, filament) | The site sells Prusa hardware. Takes 10% of Club memberships and 20% of Store sales. | Prusameters, redeemable for filament and printers; Club and Store income. |
+| MakerWorld | Bambu Lab (printers) | The site sells Bambu hardware. Takes 10% of commercial-licence memberships and 10% of crowdfunding. | Points; only Exclusive points turn into cash. Licence memberships. Crowdfunding. |
+| Thingiverse | MyMiniFactory since 2026 | Adverts. | Nothing so far. |
+| Cults3D | Independent | 20% of each file sale. | 80% of the sale. |
+| Thangs | Shapeways | 15 to 30% of file sales, 14% of memberships, a $14.99 a month bundle. | The rest. |
+| Instructables | Autodesk | Sponsored contests, adverts earlier. Its paid Pro tier was resented and is gone; Autodesk carries it for the audience. | Contest prizes. |
+| Hackster | Avnet (parts distributor) | Chip makers pay for contests and branded pages. Avnet sells the parts. | Prizes, free hardware. |
+| Blueprint (the rival) | Venture-funded | Subscription: free with 10 designs a week, Pro $20 a month, Ultra $200 a month. | A community of projects to browse; no payout. |
+
+The pattern: the community page itself is almost never what is charged for. It is free, and it earns by sending people to something else the owner sells (printers, parts, sponsors' products) or by taking a cut when makers sell to each other.
+
+## A subscription for Gadget Forge
+
+For:
+- Blueprint has set the price people expect: $20 a month.
+- Money that arrives every month, in step with the cost of running the crew.
+- A free tier with a paid one keeps the community open while charging the heavy users.
+
+Against:
+- Today the crew runs on the user's own Claude plan and the app on their own computer. There is nothing hosted to charge for; a subscription means building accounts, hosting and billing first, and then paying for the model yourself.
+- Makers build a few gadgets a year. A monthly fee fits badly; they subscribe, build, cancel.
+- Three pieces in use are free for non-commercial use only: SponsorBlock's data, Reddit's free key, and YouTube reading. Charging puts all three in question.
+- A paywall in front of a community starves it. Instructables is the cautionary tale.
+- The corpus was declared an open data project. Charging for access to it contradicts that.
+
+What fits better, in order of how little it disturbs: a cut of parts bought through the Shop page's vendor carts (the Hackster and Printables pattern: the community sends buyers to parts); sponsored builds, where a vendor pays for a contest on its board; kits of a verified community project; and, later, a paid tier for teams who need private projects and hosted crews.
+
+## Not built, or not proven
+
+- The community list lives in this computer's database. There is no shared server, so nobody else sees a listing yet.
+- The crew cannot see pictures. They are kept and shown; the page says so.
+- The check counts proof; it cannot tell whether a video shows the gadget working.
+- Nothing read YouTube, SponsorBlock or Reddit for real here: this build machine has no route to them. The readers are tested against recorded answers.
+- Dictation was not heard working: it needs a real browser and a microphone.
+- Tidy was tested with a stand-in for Claude Code.
+- A reply in words cannot yet make the crew offer new tiles.
+- The pages were looked at in a browser at desktop width with made-up projects; not at phone width.

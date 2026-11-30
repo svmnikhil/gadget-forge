@@ -8,6 +8,7 @@ bind every later gate. Two decisions are always asked: where the gadget lives (S
 Files, in the idea's folder: phase-0/choices.json (what was offered) and phase-0/picks.json (what was chosen).
 """
 import json
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -16,7 +17,7 @@ from pydantic import BaseModel, Field
 CREW = ("Steve", "Tesla", "Archie", "Linus")
 REQUIRED = {"place": "Steve", "power": "Tesla"}      # decision id -> who owns it; asked for every gadget
 POWER = ("usb", "battery", "rechargeable")
-MAX_DECISIONS, MAX_WORDS = 5, {"question": 10, "name": 4, "line": 14}
+MAX_DECISIONS, MAX_WORDS = 5, {"question": 10, "name": 4, "line": 14, "about": 12}
 
 
 class Sets(BaseModel):
@@ -42,6 +43,8 @@ class Decision(BaseModel):
     id: str = Field(description="short id, unique; 'place' and 'power' are required")
     owner: str = Field(description="whose decision this is: Steve, Tesla, Archie or Linus")
     question: str = Field(description="what the user is choosing, at most 10 words, about how it is made and never what it is")
+    about: Optional[str] = Field(None, description="the few words of the user's idea that made you ask, copied exactly as they wrote "
+                                 "them, at most 12 words; leave out when the question is asked of every gadget")
     options: list[Option] = Field(min_length=2, max_length=4)
 
 
@@ -79,6 +82,8 @@ def chosen(ddir):
         if o:
             out.append({"id": d["id"], "owner": d["owner"], "question": d["question"], "name": o["name"], "line": o["line"],
                         "sets": {k: v for k, v in o.get("sets", {}).items() if v}, "extra_cost_cad": o.get("extra_cost_cad", 0)})
+            if (got.get("said") or {}).get(d["id"]):
+                out[-1]["said"] = got["said"][d["id"]]
     return out
 
 
@@ -87,8 +92,13 @@ def setting(ddir, key):
     return next((c["sets"][key] for c in chosen(ddir) if c["sets"].get(key)), None)
 
 
-def problems(data, breadboards):
-    """What is wrong with an offered set of decisions. `breadboards` is the set of breadboard partIds that exist."""
+def _plain(s):
+    return re.sub(r"[^a-z0-9 ]+", "", re.sub(r"\s+", " ", (s or "").lower())).strip()
+
+
+def problems(data, breadboards, idea=None):
+    """What is wrong with an offered set of decisions. `breadboards` is the set of breadboard partIds that exist.
+    With the user's idea given, a decision's quote of it must be their own words."""
     out, ids = [], [d["id"] for d in data["decisions"]]
     if len(set(ids)) != len(ids):
         out.append("decision ids are not unique")
@@ -102,6 +112,11 @@ def problems(data, breadboards):
         where = f"decision '{d['id']}'"
         if d["owner"] not in CREW:
             out.append(f"{where}: owner must be one of {', '.join(CREW)}")
+        q = d.get("about")
+        if q and len(q.split()) > MAX_WORDS["about"]:
+            out.append(f"{where}: the quote is over {MAX_WORDS['about']} words")
+        if q and idea is not None and _plain(q) not in _plain(idea):
+            out.append(f"{where}: '{q}' is not in the user's idea; quote their words exactly or leave the quote out")
         if len(d["question"].split()) > MAX_WORDS["question"]:
             out.append(f"{where}: the question is over {MAX_WORDS['question']} words")
         oids = [o["id"] for o in d["options"]]
@@ -136,7 +151,9 @@ def gate_choices(design_dir):
     if not f.exists():
         return False, "missing choices.json", [f]
     data = json.loads(f.read_text())
-    bad = problems(data, {k for k, p in bench_parts().items() if p.get("category") == "breadboard"})
+    ideaf = Path(design_dir) / "idea.md"
+    bad = problems(data, {k for k, p in bench_parts().items() if p.get("category") == "breadboard"},
+                   ideaf.read_text() if ideaf.exists() else None)
     if bad:
         return False, "; ".join(bad)[:900], [f]
     n = sum(len(d["options"]) for d in data["decisions"])
@@ -147,7 +164,7 @@ def recommended(data):
     return {d["id"]: next(o["id"] for o in d["options"] if o.get("recommended")) for d in data["decisions"]}
 
 
-def choose(ddir, picked, by, defaulted=()):
+def choose(ddir, picked, by, defaulted=(), said=None):
     """Record the user's picks. Every decision must be answered with one of its options. Returns the picks file's content."""
     off = offered(ddir)
     if not off:
@@ -158,5 +175,9 @@ def choose(ddir, picked, by, defaulted=()):
         if picked.get(d["id"]) not in [o["id"] for o in d["options"]]:
             raise ValueError(f"'{d['id']}' needs one of: {', '.join(o['id'] for o in d['options'])}")
     data = {"picks": {d["id"]: picked[d["id"]] for d in off["decisions"]}, "by": by, "defaulted": sorted(defaulted)}
+    ids = {d["id"] for d in off["decisions"]}
+    said = {k: str(v).strip()[:600] for k, v in (said or {}).items() if k in ids and str(v).strip()}
+    if said:
+        data["said"] = said
     files(ddir)[1].write_text(json.dumps(data, indent=1))
     return data

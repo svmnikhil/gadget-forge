@@ -177,8 +177,9 @@ def test_a_forge_that_keeps_moving_but_never_finishes_ends_at_the_turn_cap(db):
 def test_the_crews_own_forges_sit_in_the_one_project_list_with_no_section_of_their_own():
     from pathlib import Path
     page = (Path(forge_run.ROOT) / "api" / "static" / "index.html").read_text()
-    assert "/ideas?user='+SWARM_USER" in page and "SWARM_USER='test-user'" in page
-    assert page.count('class="lib"') == 1 and "swarmlib" not in page and "Forged by the swarm" not in page
+    from forge import cards
+    assert cards.CREW_USER == "test-user" and "SWARM_USER='test-user'" in page       # /cards puts the crew's forges in the same list
+    assert page.count('id="lib"') == 1 and "swarmlib" not in page and "Forged by the swarm" not in page
     assert "$('composer').hidden=true" in page                              # a crew forge cannot be steered from the page
     assert forge_run.TEST_USER == "test-user"
     steve = (Path(forge_run.ROOT) / "roles" / "Steve.md").read_text()
