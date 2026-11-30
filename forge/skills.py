@@ -29,7 +29,12 @@ def facts(ddir):
         if kind in kinds:
             out.add(fact)
     place = (choices.setting(ddir, "place") or "").lower()
-    if re.search(r"\bhand|held|pocket|carr", place):
+    grip = ((json.loads(spec_f.read_text()).get("use") or {}).get("grip") if spec_f.exists() else None)
+    if grip in ("two_hands", "one_hand"):            # the spec's own word on how it is held comes before a guess from the place
+        out.add("handheld")
+    elif grip == "none" and place:
+        out.add("on_a_surface")
+    elif re.search(r"\bhand|held|pocket|carr", place):
         out.add("handheld")
     elif place:
         out.add("on_a_surface")
