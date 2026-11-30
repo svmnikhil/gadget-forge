@@ -53,7 +53,7 @@ Looked at and not used: `yt-dlp`'s own caption download (slower than the transcr
 | Thingiverse | MyMiniFactory since 2026 | Adverts. | Nothing so far. |
 | Cults3D | Independent | 20% of each file sale. | 80% of the sale. |
 | Thangs | Shapeways | 15 to 30% of file sales, 14% of memberships, a $14.99 a month bundle. | The rest. |
-| Instructables | Autodesk | Sponsored contests, adverts earlier. Its paid Pro tier was resented and is gone; Autodesk carries it for the audience. | Contest prizes. |
+| Instructables | Autodesk | Sponsored contests and adverts before Autodesk bought it; a paid Pro tier from 2009 that users resented for locking features. Autodesk now carries it for the audience. | Contest prizes. |
 | Hackster | Avnet (parts distributor) | Chip makers pay for contests and branded pages. Avnet sells the parts. | Prizes, free hardware. |
 | Blueprint (the rival) | Venture-funded | Subscription: free with 10 designs a week, Pro $20 a month, Ultra $200 a month. | A community of projects to browse; no payout. |
 
