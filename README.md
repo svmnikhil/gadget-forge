@@ -38,7 +38,7 @@ http://localhost:7610 (`GF_PORT` changes it). It runs as its own process, starte
 Two ways to forge:
 - **In the viewer.** Type the idea on the home page, or a change in an idea's conversation. The viewer hands it
   to Claude Code on this computer, signed in with your own Claude plan (install Claude Code and run `claude` once
-  in Terminal). Turn conversations on from the bench page after the spike passes (`python scripts/spike_headless.py`).
+  in Terminal).
 - **In the Claude desktop app.** Say "Forge a desk light with a push button that toggles an LED". What Claude says
   there shows in the viewer's conversation too.
 
