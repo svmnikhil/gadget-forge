@@ -1,0 +1,14 @@
+{
+ "note": "Where each bench part's 3D model comes from. Only hosts in forge/models.py ALLOWED are ever fetched. A part not listed here is drawn as a box at its datasheet size.",
+ "licence": "KiCad library models: CC-BY-SA 4.0 with the KiCad library exception, https://www.kicad.org/libraries/license/",
+ "parts": {
+  "led-5mm-red": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/LED_THT.3dshapes/LED_D5.0mm.step",
+  "led-5mm-white": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/LED_THT.3dshapes/LED_D5.0mm.step",
+  "res-tht": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/Resistor_THT.3dshapes/R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal.step",
+  "btn-tact-6mm": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/Button_Switch_THT.3dshapes/SW_PUSH_6mm.step",
+  "buzzer-active-5v": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/Buzzer_Beeper.3dshapes/Buzzer_12x9.5RM7.6.step",
+  "ldr-gl5528": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/OptoDevice.3dshapes/R_LDR_5.1x4.3mm_P3.4mm_Vertical.step",
+  "mosfet-irlz44n": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/Package_TO_SOT_THT.3dshapes/TO-220-3_Vertical.step",
+  "diode-1n5817": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/Diode_THT.3dshapes/D_DO-41_SOD81_P5.08mm_Vertical_AnodeUp.step"
+ }
+}

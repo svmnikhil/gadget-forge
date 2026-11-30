@@ -372,6 +372,31 @@ def toolchain_report():
     return toolchain.report()
 
 
+@app.get("/parts/{part_id}/model.stl")
+def part_model(part_id: str):
+    """A bench part's fitted 3D model: origin at the middle of its holes on the breadboard's top, x along the columns,
+    y towards the top rail, z up."""
+    from fastapi.responses import FileResponse
+    from forge import models
+    rec = models.records().get(part_id)
+    if not rec or not (models.DIR / rec["file"]).is_file():
+        raise HTTPException(404, "no model for this part")
+    return FileResponse(models.DIR / rec["file"], media_type="model/stl")
+
+
+@app.get("/parts/models")
+def part_models():
+    from forge import models
+    return {"fitted": models.records(), "listed": models.sources(), "allowed": list(models.ALLOWED)}
+
+
+@app.post("/parts/models")
+def fetch_part_models():
+    """Fetch and fit the model of every part listed in catalogue/models/sources.json."""
+    from forge import models
+    return {"results": models.fetch_all()}
+
+
 @app.post("/toolchain/solidcraft")
 def solidcraft_selftest():
     """Prove Solidcraft works on this computer: model a box, save it, rebuild it and measure it. The first call

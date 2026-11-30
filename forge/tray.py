@@ -40,6 +40,10 @@ def bench_parts():
     from .parts import load_fetched
     for pid, p in load_fetched().items():        # parts found during a forge; never replace a tracked part
         parts.setdefault(pid, p)
+    from .models import records
+    for pid, rec in records().items():          # a fitted 3D model, where one has been fetched
+        if pid in parts:
+            parts[pid] = {**parts[pid], "model": rec}
     return parts
 
 

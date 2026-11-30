@@ -82,12 +82,20 @@ def body_rect(cat, half, pin_cols, flipped=False):
         x = (hi + 1.27 - L, hi + 1.27) if flipped else (lo - 1.27, lo - 1.27 + L)
         y = (row + 1.27 - Wd, row + 1.27) if half == "top" else (row - 1.27, row - 1.27 + Wd)
         return (x[0], y[0], x[1], y[1])
-    along, across = max(box[0], box[1]), min(box[0], box[1])
-    if (cat.get("interface") or {}).get("kind") in ("press", "knob"):
-        along = max(along, FINGER_MM)
     cx = (lo + hi) / 2
     cy = (9.0 if half == "both" else ROW_AT[PART_ROW[half]]) * PITCH
-    return (cx - along / 2, cy - across / 2, cx + along / 2, cy + across / 2)
+    m = (cat.get("model") or {}).get("rect_mm")
+    along, across = max(box[0], box[1]), min(box[0], box[1])
+    if m:
+        # the fitted 3D model says where the body sits about its holes and which way its long side runs (its y runs
+        # up the page); the datasheet says how big it is, since a model's outline also takes in its bent leads
+        if m[2] - m[0] < m[3] - m[1]:
+            along, across = across, along
+        cx, cy = cx + (m[0] + m[2]) / 2, cy - (m[1] + m[3]) / 2
+    x0, y0, x1, y1 = cx - along / 2, cy - across / 2, cx + along / 2, cy + across / 2
+    if (cat.get("interface") or {}).get("kind") in ("press", "knob") and x1 - x0 < FINGER_MM:
+        x0, x1 = cx - FINGER_MM / 2, cx + FINGER_MM / 2
+    return (x0, y0, x1, y1)
 
 
 def _touch(a, b, slack=BODY_SLACK_MM):
@@ -816,6 +824,10 @@ def dimension(conn, cat):
         foot, box = c.get("footprint_mm"), (c.get("mech") or {}).get("bbox")
         if foot or box:
             p["size_mm"] = [(foot or box)[0], (foot or box)[1], box[2] if box else None]
+        if c.get("model"):                    # drawn from its fitted model; the taller of model and datasheet is the room it needs
+            p["model"] = {"url": f"/parts/{p['partId']}/model.stl", "height_mm": c["model"]["height_mm"], "source": c["model"].get("source")}
+            if p.get("size_mm"):
+                p["size_mm"][2] = max(p["size_mm"][2] or 0, c["model"]["height_mm"])
         p["on_cable"] = bool(c.get("adapter"))
         if c.get("adapter"):
             p["cable"] = c["adapter"].get("name")

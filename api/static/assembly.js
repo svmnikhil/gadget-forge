@@ -40,7 +40,17 @@ function partMesh(p, ctx) {
   const leg = mat('#b9bdc1', {metalness: .7, roughness: .3});
   for (const [x, z] of pts) { const l = cyl(.3, 5, leg, 8); l.position.set(x - cx, 2.5, z - cz); g.add(l); }
   const span = Math.max(...pts.map(q => q[0])) - Math.min(...pts.map(q => q[0]));
-  if (s.type === 'led5') {
+  if (p.model && !p.on_cable) {
+    // the part's own 3D model, already turned and moved so its legs stand in its holes; drawn when it has loaded
+    while (g.children.length) g.remove(g.children[0]);
+    const lit = s.type === 'led5' ? {transparent: true, opacity: .85, emissive: col, emissiveIntensity: .35} : {};
+    const stand = box(Math.max(span, 4), 5, 5, mat(col, {transparent: true, opacity: .25})); stand.position.y = 2.5; g.add(stand);
+    new STLLoader().loadAsync(p.model.url).then(geo => {
+      geo.rotateX(-Math.PI / 2); geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, mat(col, lit)); m.userData = {kind: 'part', ref: p.ref};
+      g.remove(stand); g.add(m); if (ctx.redraw) ctx.redraw();
+    }).catch(() => {});
+  } else if (s.type === 'led5') {
     const m = mat(col, {transparent: true, opacity: .85, emissive: col, emissiveIntensity: .35});
     const b = cyl(2.5, 6, m); b.position.y = 8; g.add(b);
     const d = new THREE.Mesh(new THREE.SphereGeometry(2.5, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), m); d.position.y = 11; g.add(d);

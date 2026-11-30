@@ -1,0 +1,186 @@
+{
+ "btn-tact-6mm": {
+  "datasheet_mm": [
+   6,
+   6,
+   5
+  ],
+  "file": "btn-tact-6mm.stl",
+  "height_mm": 4.3,
+  "leg_miss_mm": 0.59,
+  "legs": 4,
+  "partId": "btn-tact-6mm",
+  "rect_mm": [
+   -3.0,
+   -3.3,
+   3.0,
+   3.3
+  ],
+  "scale": 1.0,
+  "source": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/Button_Switch_THT.3dshapes/SW_PUSH_6mm.step",
+  "step": "btn-tact-6mm.step",
+  "turned_deg": 90,
+  "unit": "mm"
+ },
+ "buzzer-active-5v": {
+  "datasheet_mm": [
+   12,
+   12,
+   9.5
+  ],
+  "file": "buzzer-active-5v.stl",
+  "height_mm": 9.53,
+  "leg_miss_mm": 0.01,
+  "legs": 2,
+  "partId": "buzzer-active-5v",
+  "rect_mm": [
+   -6.0,
+   -5.98,
+   6.0,
+   5.98
+  ],
+  "scale": 1.0,
+  "source": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/Buzzer_Beeper.3dshapes/Buzzer_12x9.5RM7.6.step",
+  "step": "buzzer-active-5v.step",
+  "turned_deg": 0,
+  "unit": "mm"
+ },
+ "diode-1n5817": {
+  "datasheet_mm": [
+   5.3,
+   4,
+   8
+  ],
+  "file": "diode-1n5817.stl",
+  "height_mm": 7.4,
+  "leg_miss_mm": 0.0,
+  "legs": 2,
+  "partId": "diode-1n5817",
+  "rect_mm": [
+   -3.9,
+   -1.36,
+   2.94,
+   1.36
+  ],
+  "scale": 1.0,
+  "source": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/Diode_THT.3dshapes/D_DO-41_SOD81_P5.08mm_Vertical_AnodeUp.step",
+  "step": "diode-1n5817.step",
+  "turned_deg": 0,
+  "unit": "mm"
+ },
+ "ldr-gl5528": {
+  "datasheet_mm": [
+   5.1,
+   4.3,
+   2.4
+  ],
+  "file": "ldr-gl5528.stl",
+  "height_mm": 4.0,
+  "leg_miss_mm": 0.84,
+  "legs": 2,
+  "partId": "ldr-gl5528",
+  "rect_mm": [
+   -2.55,
+   -2.15,
+   2.55,
+   2.15
+  ],
+  "scale": 1.0,
+  "source": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/OptoDevice.3dshapes/R_LDR_5.1x4.3mm_P3.4mm_Vertical.step",
+  "step": "ldr-gl5528.step",
+  "turned_deg": 0,
+  "unit": "mm"
+ },
+ "led-5mm-red": {
+  "datasheet_mm": [
+   5,
+   5,
+   8.6
+  ],
+  "file": "led-5mm-red.stl",
+  "height_mm": 11.6,
+  "leg_miss_mm": 0.0,
+  "legs": 2,
+  "partId": "led-5mm-red",
+  "rect_mm": [
+   -2.5,
+   -2.9,
+   2.89,
+   2.9
+  ],
+  "scale": 1.0,
+  "source": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/LED_THT.3dshapes/LED_D5.0mm.step",
+  "step": "led-5mm-red.step",
+  "turned_deg": 0,
+  "unit": "mm"
+ },
+ "led-5mm-white": {
+  "datasheet_mm": [
+   5,
+   5,
+   8.6
+  ],
+  "file": "led-5mm-white.stl",
+  "height_mm": 11.6,
+  "leg_miss_mm": 0.0,
+  "legs": 2,
+  "partId": "led-5mm-white",
+  "rect_mm": [
+   -2.5,
+   -2.9,
+   2.89,
+   2.9
+  ],
+  "scale": 1.0,
+  "source": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/LED_THT.3dshapes/LED_D5.0mm.step",
+  "step": "led-5mm-white.step",
+  "turned_deg": 0,
+  "unit": "mm"
+ },
+ "mosfet-irlz44n": {
+  "datasheet_mm": [
+   10,
+   4.6,
+   20
+  ],
+  "file": "mosfet-irlz44n.stl",
+  "height_mm": 18.77,
+  "leg_miss_mm": 0.0,
+  "legs": 3,
+  "partId": "mosfet-irlz44n",
+  "rect_mm": [
+   -5.13,
+   -1.29,
+   5.12,
+   3.16
+  ],
+  "scale": 1.0,
+  "source": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/Package_TO_SOT_THT.3dshapes/TO-220-3_Vertical.step",
+  "step": "mosfet-irlz44n.step",
+  "turned_deg": 0,
+  "unit": "mm"
+ },
+ "res-tht": {
+  "datasheet_mm": [
+   2.4,
+   6.3,
+   2.4
+  ],
+  "file": "res-tht.stl",
+  "height_mm": 2.5,
+  "leg_miss_mm": 0.0,
+  "legs": 2,
+  "partId": "res-tht",
+  "rect_mm": [
+   -4.11,
+   -1.25,
+   4.11,
+   1.25
+  ],
+  "scale": 1.0,
+  "source": "https://raw.githubusercontent.com/KiCad/kicad-packages3D/master/Resistor_THT.3dshapes/R_Axial_DIN0207_L6.3mm_D2.5mm_P7.62mm_Horizontal.step",
+  "step": "res-tht.step",
+  "turned_deg": 0,
+  "unit": "mm"
+ }
+}
