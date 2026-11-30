@@ -15,7 +15,7 @@
 </header>
 <main>
 <section class="home" id="home">
-  <h1 class="sr">GadgetForge</h1>
+  <h1>GadgetForge</h1>
   <div class="homerow">
     <label class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input id="q" type="search" placeholder="Search for community projects" oninput="searchSoon()" aria-label="Search for community projects"></label>
     <button class="btn create" onclick="location.hash='#/new'">Create New</button>
@@ -87,7 +87,7 @@ window.act=async(id,a)=>{if(a==='cancel'&&!confirm('Discard this change? Main st
 window.tog=(k,el)=>{el.open?open.add(k):open.delete(k);if(el.open&&k.endsWith('rev'))loadReviews(el.dataset.job,el.dataset.gate,el)};
 function route(){if(SWARM)$('composer').hidden=true;
   const m=location.hash.match(/^#\/idea\/(.+)$/);slug=m?decodeURIComponent(m[1]):null;const making=!slug&&location.hash==='#/new';
-  $('home').hidden=!!slug||making;$('create').hidden=!making;$('idea').hidden=!slug;if(making)openCreate();else if(rec)rec.stop();
+  $('home').hidden=!!slug||making;document.body.classList.toggle('at-home',!slug&&!making);$('create').hidden=!making;$('idea').hidden=!slug;if(making)openCreate();else if(rec)rec.stop();
   $('title').textContent='';$('rail').innerHTML='';lastHtml='';lastPin='';$('chat').innerHTML='';$('pin').innerHTML='';shown={asm:null,bom:null,body:null};clearAsm();$('readouts').innerHTML='';window._facts=null;$('nosim').hidden=false;tick()}
 addEventListener('hashchange',route);
 const mark=s=>s==='verified'?'done':s==='running'?'open':s==='failed'?'fail':'';

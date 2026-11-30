@@ -123,7 +123,7 @@ Nikhil's four points and what changed:
 |---|---|
 | A card's pictures were hard to step through | Arrows on every card with more than one picture, a "2 of 3" count, swipe, and arrow keys on a focused card. Only that card's media is redrawn. The build leads: the video first, then photos of the build, then pictures of the design. |
 | A card must take one short video | One video per project, 10 seconds or less, MP4 or MOV. The length is read from the file on the server (`forge/media.py`, no install) and checked in the browser before uploading. The video plays muted and looped on the card, or with controls when the person has reduced motion on. |
-| Banner and title said the same thing | The home page has no visible title; the bar carries the name on every screen. A hidden heading remains for screen readers. |
+| Banner and title said the same thing | The home page keeps its big heading and its bar hides the name; every other screen shows the name in its bar. |
 | The account page did not match | Same bar (name, page name, account circle, shown as current), same width, same wording; its second title is gone. |
 | Project titles were too long | A gadget has a name of 1 to 3 words, at most 24 characters: Steve gives it in the spec and the spec gate checks it. A project without one is named from the first words of the idea. The full idea stays on the card and as the title's tooltip. |
 

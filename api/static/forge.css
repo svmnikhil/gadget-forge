@@ -290,7 +290,9 @@ input.measure.saved{border-color:var(--go,#2e7d60)}
 :focus-visible{outline:2px solid var(--ember);outline-offset:2px}
 .brand{text-decoration:none;color:var(--ink)}
 .acct.on{background:var(--ink);color:var(--paper)}
-.home{padding-top:clamp(24px,5vh,48px)}.homerow{margin-top:0}
+/* The home page shows the name as its heading, so its bar shows only the account circle. */
+.at-home .bar .brand{visibility:hidden}
+.homerow{margin-top:30px}
 .jk,.stepk{text-transform:none;letter-spacing:0;font-size:12.5px}
 /* cards */
 .card header{align-items:center;gap:8px}
