@@ -11,7 +11,7 @@
   <div class="rail" id="rail"></div>
   <span class="grow"></span>
 <a class="acct" id="acct" href="/bench.html" title="Your bench, vendors and settings" aria-label="Account and settings"></a>
-<span class="pill" id="runpill" title="Conversations"><i></i><span>conversations</span></span>
+<span class="pill" id="runpill" hidden><i></i><span></span></span>
 </header>
 <main>
 <section class="home" id="home">
@@ -157,8 +157,7 @@ async function render(s){
   if(ph!==lastPin){$('pin').innerHTML=ph;lastPin=ph}
   const wb=$('workingbar');if(s.run){wb.hidden=false;wb.innerHTML=`<span class="working"><i></i>Claude is working${s.run.doing?` · ${esc(s.run.doing)}`:''}</span><button class="btn ghost sm" onclick="stopRun()">Stop</button>`}else wb.hidden=true;
   const queued=(s.messages||[]).some(m=>m.status==='queued');
-  $('composernote').innerHTML=!R.claude?'Claude Code is not installed on this computer, so messages here cannot be answered yet. <a href="/bench.html#conversations">Setup</a>':
-    !R.enabled?(queued?'Conversations are off: your message waits until you turn them on in <a href="/bench.html#conversations">Bench settings</a>.':'Conversations are off. Turn them on in <a href="/bench.html#conversations">Bench settings</a>, or steer from the Claude desktop app.'):
+  $('composernote').innerHTML=!R.claude?'Claude Code is not installed on this computer, so messages here cannot be answered yet. <a href="/bench.html#claude">Setup</a>':
     (R.lastError&&!R.signedOut?`Last run: ${esc(String(R.lastError).slice(0,140))}`:'');
   runPill(R);
   const has=gate=>[...J].reverse().find(t=>t.actions.some(a=>a.gateId===gate&&a.kind==='commit'&&a.status==='verified'));
@@ -167,9 +166,11 @@ async function render(s){
   const bd=has('body_bench');if(bd&&shown.body!==bd.job._id){shown.body=bd.job._id;loadBody(bd.job._id)}
   $('nosim').hidden=!!shown.asm;renderReadouts();
 }
-function runPill(R){const p=$('runpill');if(!p||!R)return;p.className='pill '+(R.signedOut?'dead':R.enabled&&R.claude?'alive':'');
-  p.querySelector('span').textContent=R.signedOut?'Claude Code signed out':R.enabled&&R.claude?((R.active||[]).length?'Claude is working':'conversations on'):'conversations off';
-  p.title=R.enabled?'The viewer hands your messages to Claude Code on this computer':'Turn conversations on in Bench settings'}
+// shown only when it says something: Claude is working, signed out, or not installed
+function runPill(R){const p=$('runpill');if(!p||!R)return;const working=(R.active||[]).length;
+  p.hidden=!(R.signedOut||!R.claude||working);p.className='pill '+(R.signedOut||!R.claude?'dead':'alive');
+  p.querySelector('span').textContent=R.signedOut?'Claude Code signed out':!R.claude?'Claude Code not installed':'Claude is working';
+  p.title=R.signedOut?'Run claude once in Terminal to sign in':!R.claude?'Install Claude Code on this computer':'The crew is working on one of your gadgets'}
 window.renderReadouts=()=>{const f=window._facts;if(!f)return;const F=f.F,e=window._roJob,rows=[];
   const loads=Object.entries(F.pin_mA||{}).map(([k,v])=>({what:`pin ${k}`,v,lim:20}));
   if((F.rail5_mA||0)>0)loads.push({what:'the board 5 V rail',v:F.rail5_mA,lim:400});
@@ -184,7 +185,7 @@ window.renderReadouts=()=>{const f=window._facts;if(!f)return;const F=f.F,e=wind
   $('readouts').innerHTML=rows.map(([v,u,l])=>`<div class="ro" title="${esc(l)}"><span class="v">${v}<small>${u}</small></span></div>`).join('')+
     (stale?`<div class="rorun warn">stale</div>`:'')};
 window.sendMsg=async ev=>{ev&&ev.preventDefault&&ev.preventDefault();const t=$('msgtext').value.trim();if(!t)return false;$('msgtext').value='';
-  const r=await post('/messages',{user:USER,slug,text:t});if(r.ok&&!r.runnerEnabled)toast('Saved. Conversations are off, so it waits until you turn them on in Bench settings.');tick();return false};
+  await post('/messages',{user:USER,slug,text:t});tick();return false};
 window.stopRun=async()=>{await post(`/runs/${encodeURIComponent(slug)}/stop`);tick()};
 let asm=null, D=null, B=null, BOM=null, step=0, play=null, proofOpen=null;
 function clearAsm(keep){if(asm){asm.dispose();asm=null}D=null;if(!keep)B=BOM=null;step=0;play=null;proofOpen=null;$('view3d').innerHTML='';$('plays').innerHTML='';$('selinfo').hidden=true;drawer(null)}
@@ -292,9 +293,8 @@ async function home(){if(SWARM){location.replace('/');return}
   const q=$('q').value.trim();
   try{const [L,P,R]=await Promise.all([fetch(`/cards?user=${USER}&q=${encodeURIComponent(q)}`).then(r=>r.json()),fetch('/messages/pending?user='+USER).then(r=>r.json()),fetch('/runner?user='+USER).then(r=>r.json())]);
   runPill(R);if($('q').value.trim()!==q)return;
-  $('askmeta').innerHTML=!R.claude?'Claude Code is not installed on this computer yet; you can still forge from the Claude desktop app. <a href="/bench.html#conversations">Setup</a>':
-    !R.enabled?'Conversations are off: a new idea is kept until you turn them on in <a href="/bench.html#conversations">Bench settings</a>.':'';
-  $('pendingnew').innerHTML=q?'':P.filter(m=>m.role==='user'&&m.status!=='done').map(m=>`<div class="pn"><span class="working"><i></i>${m.status==='queued'?(R.enabled?'waiting for Claude Code':'waiting: conversations are off'):'Claude is starting it'}</span><span>${esc(m.text)}</span></div>`).join('');
+  $('askmeta').innerHTML=!R.claude?'Claude Code is not installed on this computer yet; you can still forge from the Claude desktop app. <a href="/bench.html#claude">Setup</a>':'';
+  $('pendingnew').innerHTML=q?'':P.filter(m=>m.role==='user'&&m.status!=='done').map(m=>`<div class="pn"><span class="working"><i></i>${m.status==='queued'?'waiting for Claude Code':'Claude is starting it'}</span><span>${esc(m.text)}</span></div>`).join('');
   CARDS=L.cards;paintCards(q?'No community project matches that yet.':'Nothing here yet. Create New starts your first gadget.')}catch(e){console.log(e)}}
 
 // ---- share: what listing a project in the community needs, and adding the proof
@@ -358,7 +358,7 @@ function paintAttached(){const keep=new Set([...document.querySelectorAll('#atta
     (PICS.length?`<div class="thumbs">${PICS.map((p,i)=>`<span class="pf2"><img src="${esc(p.url)}" alt=""><button onclick="dropPic(${i})" aria-label="Remove this picture">&times;</button></span>`).join('')}</div><p class="dim picnote">The crew cannot see pictures yet. Say in words what each one shows.</p>`:'')}
 window.startBrief=async()=>{const t=$('brieftext').value.trim();if(!t){toast('Say what you want to build first.');$('brieftext').focus();return}if(rec)rec.stop();
   const b=$('startbtn');b.disabled=true;const r=await post('/brief',{user:USER,text:t,refs:REFS,pictures:PICS.map(p=>p.name),voice:usedVoice});b.disabled=false;
-  if(r.ok&&r.queued){clearBrief();toast(r.runnerEnabled?'Sent to the crew. Your gadget appears here once they start.':'Saved. Turn conversations on in Bench settings to start it.');location.hash=''}};
+  if(r.ok&&r.queued){clearBrief();toast('Sent to the crew. Your gadget appears here once they start.');location.hash=''}};
 async function tick(){try{if(slug){await render(await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}`)).json())}
   else home()}catch(e){console.log(e)}}
 

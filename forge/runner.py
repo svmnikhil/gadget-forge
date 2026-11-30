@@ -184,16 +184,11 @@ class Runner:
         self.lock = threading.Lock()
         self._stop = False
 
-    # -- settings ---------------------------------------------------------------------------------
-    def enabled(self, db):
-        return bool(((db.settings.find_one({"_id": self.user}) or {}).get("runner") or {}).get("enabled"))
-
+    # -- status -----------------------------------------------------------------------------------
     def status(self, db):
         r = (db.settings.find_one({"_id": self.user}) or {}).get("runner") or {}
-        spike = ROOT / "data" / "spike-result.json"
-        return {"enabled": bool(r.get("enabled")), "claude": bool(claude_bin()), "signedOut": bool(r.get("signedOut")),
-                "lastError": r.get("lastError"), "active": sorted(self.active),
-                "spike": json.loads(spike.read_text()) if spike.exists() else None}
+        return {"claude": bool(claude_bin()), "signedOut": bool(r.get("signedOut")),
+                "lastError": r.get("lastError"), "active": sorted(self.active)}
 
     # -- loop -------------------------------------------------------------------------------------
     def start(self):
@@ -208,8 +203,6 @@ class Runner:
             time.sleep(self.poll_s)
 
     def tick(self, db):
-        if not self.enabled(db):
-            return
         groups = {}
         for m in thread.queued(db):
             groups.setdefault(m["slug"], []).append(m)

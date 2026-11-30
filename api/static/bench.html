@@ -30,8 +30,8 @@
   <p class="sub">What Gadget Forge can check here. A missing tool never fails a design: the check is recorded as "not checked" and shown as unproven.</p>
   <div class="tools" id="tools"></div>
 
-  <h2 id="conversations">Conversations</h2>
-  <p class="sub">When this is on, what you type in the viewer goes to Claude Code on this computer, signed in with your own Claude plan. Gadget Forge never sees your login, removes any API key before starting Claude Code, and never lets it merge: merging stays a button you press.</p>
+  <h2 id="claude">Claude Code</h2>
+  <p class="sub">What you type in Gadget Forge goes to Claude Code on this computer, signed in with your own Claude plan. Gadget Forge never sees your login, removes any API key before starting Claude Code, and never lets it merge: merging stays a button you press.</p>
   <div class="convo" id="convo"></div>
 
   <h2>Part vendors</h2>
@@ -57,15 +57,9 @@ function render(d){
 async function load(){render(await (await fetch('/bench?user='+encodeURIComponent(user))).json());tools();convo()}
 async function tools(){const t=await (await fetch('/toolchain')).json();
   $('tools').innerHTML=`<div class="dim" style="margin-bottom:4px">${esc(t.summary)}</div>`+t.tools.map(r=>`<div class="t"><span class="${r.ready?'ok':'no'}">${r.ready?'✓':'!'}</span><b>${esc(r.tool)}</b><span>${esc(r.for)} · <span class="dim">${esc(r.detail)}</span>${r.fix?`<br><code>${esc(r.fix)}</code>`:''}</span></div>`).join('')}
-async function convo(){const r=await (await fetch('/runner?user='+encodeURIComponent(user))).json(),sp=r.spike;
-  const spike=!sp?'The spike has not run yet. In Terminal, from the Gadget Forge folder: <code>.venv/bin/python scripts/spike_headless.py</code>':
-    sp.verdict==='go'?`Spike passed on ${esc(sp.date)} and the Console was confirmed clean.`:sp.passed?`Spike passed on ${esc(sp.date)}. Check the Claude Console shows no new API usage, then run it again with <code>--console-clean</code>.`:`Spike did not pass on ${esc(sp.date)}: details in data/spike-result.json.`;
-  const go=sp&&sp.verdict==='go';
-  $('convo').innerHTML=`<div><b>${r.enabled?'On':'Off'}</b> · Claude Code ${r.claude?'installed':'not found on this computer'}${r.signedOut?' · <span style="color:var(--red)">signed out: run <code>claude</code> once in Terminal</span>':''}</div>
-    <div class="dim">${spike}</div>${r.lastError&&!r.signedOut?`<div class="dim">Last run: ${esc(r.lastError)}</div>`:''}
-    <div class="row">${r.enabled?'<button class="btn ghost sm" onclick="setRunner(false)">Turn off</button>':`<button class="btn ${go?'go2':'ghost'} sm" ${r.claude?'':'disabled'} onclick="setRunner(true,${go})">${go?'Turn on':'Turn on before the spike passes'}</button>`}</div>`}
-window.setRunner=async(on,go)=>{if(on&&!go&&!confirm('The spike has not confirmed that Claude Code runs on your plan without API billing. Turn conversations on anyway?'))return;
-  await fetch('/runner',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,enabled:on})});convo()};
+async function convo(){const r=await (await fetch('/runner?user='+encodeURIComponent(user))).json();
+  $('convo').innerHTML=`<div>Claude Code ${r.claude?'installed':'not found on this computer'}${r.signedOut?' · <span style="color:var(--red)">signed out: run <code>claude</code> once in Terminal</span>':''}</div>`+
+    (r.lastError&&!r.signedOut?`<div class="dim">Last run: ${esc(r.lastError)}</div>`:'')}
 $('save').onclick=async()=>{const r=await fetch('/bench',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,printerId:$('printer').value,boardId:$('board').value||null,breadboardId:$('bb').value||null})});
   if(r.ok){render(await r.json());$('saved').textContent='Saved.'}else{$('saved').textContent='Could not save: '+(await r.text()).slice(0,120)}};
 load();

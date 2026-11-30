@@ -148,9 +148,6 @@ def test_a_viewer_message_runs_claude_code_and_resumes_its_session(env, fake_cla
     db = env
     r = runner.Runner(lambda: db, user="nikhil")
     thread.queue(db, "nikhil", "desk-light", "is it bright enough?")
-    r.tick(db)
-    assert not db.runs.find_one()                                                      # conversations are off until turned on
-    db.settings.update_one({"_id": "nikhil"}, {"$set": {"runner.enabled": True}})
     msgs = thread.queued(db)
     r.run(db, "desk-light", msgs)
     run = db.runs.find_one()
@@ -171,7 +168,6 @@ def test_a_viewer_message_runs_claude_code_and_resumes_its_session(env, fake_cla
 
 def test_a_signed_out_claude_code_is_reported_plainly(env, fake_claude):
     db = env
-    db.settings.update_one({"_id": "nikhil"}, {"$set": {"runner.enabled": True}})
     r = runner.Runner(lambda: db, user="nikhil")
     thread.queue(db, "nikhil", "desk-light", "SIGNED_OUT please")
     r.run(db, "desk-light", thread.queued(db))
@@ -184,3 +180,23 @@ def test_toolchain_report_names_every_tool_with_a_fix():
     rep = toolchain.report()
     assert {t["tool"] for t in rep["tools"]} == {"arduino-cli", "node", "avr8js", "solidcraft", "claude"}
     assert all(t["ready"] or t["fix"] for t in rep["tools"])
+
+
+def test_conversations_are_always_on_and_there_is_no_switch(env, monkeypatch):
+    db = env
+    r = runner.Runner(lambda: db, user="nikhil")
+    started = []
+    monkeypatch.setattr(r, "run", lambda d, slug, msgs: started.append(slug))
+    thread.queue(db, "nikhil", "desk-light", "is it bright enough?")
+    r.tick(db)
+    import time
+    time.sleep(0.2)
+    assert started == ["desk-light"]                                       # no setting needed: a message is picked up
+    assert "enabled" not in r.status(db)
+    from pathlib import Path
+    static = Path(__file__).resolve().parent.parent / "api" / "static"
+    for page in ("index.html", "bench.html"):
+        text = (static / page).read_text()
+        assert "onversations are off" not in text and "conversations on" not in text and "setRunner" not in text, page
+    from api import app as viewer
+    assert not [r for r in viewer.app.routes if getattr(r, "path", "") == "/runner" and "PUT" in getattr(r, "methods", set())]

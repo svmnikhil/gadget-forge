@@ -342,13 +342,13 @@ class Say(BaseModel):
 
 @app.post("/messages")
 def post_message(body: Say):
-    """The user typing in the viewer: queued for Claude Code (or kept until conversations are turned on)."""
+    """The user typing in the viewer: queued for Claude Code, which picks it up within a couple of seconds."""
     text = body.text.strip()
     if not text:
         raise HTTPException(400, "empty message")
     mid = thread.queue(db(), body.user, body.slug or thread.NEW_IDEA, text)
     st = runner().status(db())
-    return {"queued": True, "id": str(mid), "runnerEnabled": st["enabled"], "claude": st["claude"]}
+    return {"queued": True, "id": str(mid), "claude": st["claude"]}
 
 
 @app.get("/messages/pending")
@@ -359,17 +359,6 @@ def pending_new(user: str = "demo"):
 
 @app.get("/runner")
 def runner_status(user: str = "demo"):
-    return _j(runner().status(db()))
-
-
-class RunnerSettings(BaseModel):
-    user: str = "demo"
-    enabled: bool
-
-
-@app.put("/runner")
-def runner_settings(body: RunnerSettings):
-    db().settings.update_one({"_id": body.user}, {"$set": {"runner.enabled": body.enabled}}, upsert=True)
     return _j(runner().status(db()))
 
 
@@ -720,7 +709,7 @@ def brief_new(body: NewBrief):
     except ValueError as e:
         raise HTTPException(400, str(e))
     st = runner().status(db())
-    return {"queued": True, "brief": str(bid), "id": str(mid), "runnerEnabled": st["enabled"], "claude": st["claude"]}
+    return {"queued": True, "brief": str(bid), "id": str(mid), "claude": st["claude"]}
 
 
 # ---------------------------------------------------------------- home cards, proof of a build, community
