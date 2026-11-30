@@ -14,3 +14,6 @@ The use context is what the layout and the body are designed from. Make it exact
   for directions, otherwise a plain word (`start`, `mode`). The body is checked against these names: 'up' must not
   end up below 'down'.
 - Say where the eyes are while the hands are busy, so nothing a hand does covers what the person is looking at.
+- Put the same facts in `use`, where code reads them: the grip (two_hands, one_hand, or none when it stands and a
+  finger comes to it), and for each control its name, the digit that works it, and how often. The layout is
+  searched against exactly this, and the finished body is measured against it.

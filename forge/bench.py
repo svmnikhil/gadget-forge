@@ -54,15 +54,6 @@ def place(design, board, breadboard, catalogue, gap=1, layout=None):
     return _place(design, board, breadboard, catalogue, 0, layout)
 
 
-def policy(facts):
-    """Where kinds of part go when nobody has asked otherwise, from the facts about the gadget. Held in the hand, the
-    dev board's end sits in one palm and the far end under the other thumb: controls go there. A buzzer stays out
-    from under the hands when held, and off in the far corner when the gadget stands on a surface."""
-    if "handheld" in facts:
-        return {"press": "far_end", "knob": "far_end", "sound": "middle"}
-    return {"sound": "far_end"}
-
-
 FINGER_MM = 10.0        # a pressed or turned part keeps this much of the board's length to itself, for the fingertip
 BODY_SLACK_MM = 0.3     # legs bend: two bodies may be drawn this far into each other and still seat
 ZONES = ("usb_end", "middle", "far_end")

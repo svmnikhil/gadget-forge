@@ -42,21 +42,50 @@ def test_the_wiring_check_names_two_parts_that_overlap():
     assert len(hit) == 1 and "DS1 and BZ1 share" in hit[0] and "mm of the breadboard" in hit[0]
 
 
-def test_held_in_the_hand_the_buttons_go_to_the_far_end_and_the_buzzer_stays_out_from_under_it():
+def test_the_layout_is_searched_for_the_person_and_the_reasons_are_given():
+    from forge import ergo
     board, bb, cat = _bench("bb-830")
-    assert bench.policy({"handheld", "has_press"}) == {"press": "far_end", "knob": "far_end", "sound": "middle"}
-    assert bench.policy({"on_a_surface"}) == {"sound": "far_end"}
-    plain, _ = bench.place(PONG, board, bb, cat)
-    held, problems = bench.place(PONG, board, bb, cat, layout={"kinds": bench.policy({"handheld"})})
-    assert not problems and bench.collisions(held, cat)[0] == []
-    col = lambda conn, ref: next(p["col"] for p in conn["parts"] if p["ref"] == ref)
-    assert col(plain, "SW1") < 25 and col(held, "SW1") > 55 and col(held, "SW2") > 50          # 63 columns
-    assert abs(col(held, "SW1") - col(held, "SW2")) * 2.54 >= 10                               # a fingertip apart
-    assert 20 < col(held, "BZ1") < 50
-    moved, _ = bench.place(PONG, board, bb, cat, layout={"kinds": bench.policy({"handheld"}), "wishes": {"BZ1": {"to": "far_end", "half": "bottom"}}})
-    bz = next(p for p in moved["parts"] if p["ref"] == "BZ1")
-    assert bz["half"] == "bottom" and bz["col"] > 50 and bz["placed_for"] == {"to": "far_end", "half": "bottom"}
-    assert bench.collisions(moved, cat)[0] == []
+    found = ergo.options(PONG, board, bb, cat, {}, {"handheld"}, "above")
+    assert found["use"]["grip"] == "two_hands" and "default" in found["use"]["from"] and found["tried"] > 500
+    best = found["options"][0]
+    assert len(found["options"]) == 3 and best["score"] <= found["options"][1]["score"] <= found["options"][2]["score"]
+    assert set(best["controls"]) == {"up", "down"} and all(c["strain"] < ergo.OUT_OF_REACH for c in best["controls"].values())
+    conn, problems = bench.place(PONG, board, bb, cat, layout={"wishes": best["moves"]})
+    assert not problems and bench.collisions(conn, cat)[0] == []
+    # a spec that says one thumb works both buttons all the time gets a different answer from the default
+    spec = {"use": {"grip": "one_hand", "controls": [{"name": "up", "by": "right_thumb", "often": "constantly"},
+                                                     {"name": "down", "by": "right_thumb", "often": "constantly"}]}}
+    one = ergo.options(PONG, board, bb, cat, spec, {"handheld"}, "above")
+    assert one["use"]["from"] == "the goal spec" and {c["by"] for c in one["options"][0]["controls"].values()} == {"right_thumb"}
+    # Archie's own wish is held fixed while the rest is searched
+    kept = ergo.options(PONG, board, bb, cat, {}, {"handheld"}, "above", fixed={"BZ1": {"to": "far_end", "half": "bottom"}})
+    assert all("BZ1" not in o["moves"] and o["placed"]["BZ1"][0] == "bottom" for o in kept["options"])
+
+
+def test_one_arrangement_is_judged_term_by_term():
+    from forge import ergo
+    use = ergo.use_model({}, {"handheld"}, ["up", "down"])
+    body = ([0, 0, 0], [140, 70, 25])
+    def things(up, down, screen=(70, 35), buzzer=(70, 60)):
+        return [{"ref": "SW1", "kind": "press", "name": "up", "at": [*up, 25], "size": [6, 6]},
+                {"ref": "SW2", "kind": "press", "name": "down", "at": [*down, 25], "size": [6, 6]},
+                {"ref": "DS1", "kind": "display", "name": "DS1", "at": [*screen, 25], "size": [30, 16]},
+                {"ref": "BZ1", "kind": "sound", "name": "BZ1", "at": [*buzzer, 25], "size": [12, 12]}]
+    good = ergo.judge(things((115, 45), (115, 30)), body, "+z", "+y", use)
+    assert good["total"] == 0 and good["why"] == [] and good["controls"]["up"]["by"] == "right_thumb"
+    far = ergo.judge(things((70, 45), (70, 30), screen=(35, 35)), body, "+z", "+y", use)
+    assert far["terms"]["reach"] > 2 and any("out of reach" in w for w in far["why"])
+    back = ergo.judge(things((115, 30), (115, 45)), body, "+z", "+y", use)
+    assert back["terms"]["meaning"] == 2 and any("reads backwards" in w for w in back["why"])
+    side = ergo.judge(things((105, 35), (120, 35)), body, "+z", "+y", use)
+    assert side["terms"]["meaning"] == 1 and any("has to learn" in w for w in side["why"])
+    palm = ergo.judge(things((115, 45), (115, 30), buzzer=(10, 35)), body, "+z", "-x", use)
+    assert palm["terms"]["sound"] == 1 and palm["terms"]["cable"] == 1 and any("muffled" in w for w in palm["why"])
+    across = ergo.judge(things((30, 45), (30, 30), screen=(70, 35)), body, "+z", "+y",
+                        {"grip": "two_hands", "controls": {n: {"by": "right_thumb", "often": "often"} for n in ("up", "down")}})
+    assert across["terms"]["sight"] > 0 and any("crosses the screen" in w for w in across["why"])
+    desk = ergo.judge(things((70, 60), (90, 10)), body, "+z", "+y", ergo.use_model({}, {"on_a_surface"}, ["up", "down"]))
+    assert desk["controls"]["up"]["strain"] > 0 and desk["controls"]["down"]["strain"] == 0      # the front is easy, the back is a reach
 
 
 def test_archie_moves_a_part_and_the_wiring_is_checked_again(env):
@@ -69,6 +98,7 @@ def test_archie_moves_a_part_and_the_wiring_is_checked_again(env):
     assert session.submit(db, jid, "firmware_bench", {"firmware": BENCH_FW, "rationale": "t"})["passed"]
     b = session.brief(db, jid)
     assert b["gate"] == "body_bench" and "Code, not Tesla" in b["layout"]["who_placed_the_parts"]
+    assert b["layout"]["options"] and "what_is_wrong_with_it" in b["layout"]["options"][0] and b["layout"]["use"]["grip"] == "none"
     before = {p["ref"]: p["column"] for p in b["layout"]["parts"]}
     assert not session.layout(db, jid, {"X9": {"to": "far_end"}})["moved"]
     assert not session.layout(db, jid, {"D1": {"to": "the left"}})["moved"]
@@ -89,20 +119,22 @@ def _press(ref, at, faces="+z"):
     return ({"ref": ref, "what": "button cap", "kind": "press"}, np.array(at, float), faces)
 
 
-def test_a_button_must_be_where_a_thumb_lands_and_up_must_not_be_below_down():
-    lo, hi = [0, 0, 0], [100, 70, 30]
+def test_a_button_out_of_reach_fails_and_up_must_not_be_below_down():
+    from forge import ergo
     names = gates_body.button_names(PONG)
     assert names == {"SW1": "up", "SW2": "down"}
-    mid = [_press("SW1", [50, 35, 30]), _press("SW2", [62, 35, 30])]
-    bad, _ = gates_body.control_problems(mid, names, lo, hi, handheld=True)
-    assert len(bad) == 1 and "SW1 ('up') is 50 mm in from the nearest end" in bad[0]
-    assert gates_body.control_problems(mid, names, lo, hi, handheld=False)[0] == []           # on a desk no thumb rule
-    good = [_press("SW1", [80, 45, 30]), _press("SW2", [80, 30, 30])]                         # up further from the person
-    assert gates_body.control_problems(good, names, lo, hi, True)[0] == []
-    swapped = [_press("SW1", [80, 30, 30]), _press("SW2", [80, 45, 30])]
-    assert "'up' sits below 'down'" in gates_body.control_problems(swapped, names, lo, hi, True)[0][0]
-    close = [_press("SW1", [80, 40, 30]), _press("SW2", [80, 33, 30])]
-    assert "7 mm apart" in gates_body.control_problems(close, names, lo, hi, True)[0][0]
+    use = ergo.use_model({}, {"handheld"}, ["up", "down"])
+    body = ([0, 0, 0], [140, 70, 30])
+
+    def problems(up, down):
+        presses = [_press("SW1", up), _press("SW2", down)]
+        things = [{"ref": p[0]["ref"], "kind": "press", "name": names[p[0]["ref"]], "at": list(p[1]), "size": [6, 6]} for p in presses]
+        return gates_body.control_problems(presses, names, ergo.judge(things, body, "+z", "+y", use))[0]
+    mid = problems([70, 35, 30], [82, 35, 30])
+    assert len(mid) == 1 and "SW1 ('up')" in mid[0] and "out of reach" in mid[0]
+    assert problems([115, 45, 30], [115, 30, 30]) == []
+    assert "'up' sits below 'down'" in problems([115, 30, 30], [115, 45, 30])[0]
+    assert "7 mm apart" in problems([115, 40, 30], [115, 33, 30])[0]
 
 
 def test_the_space_the_build_takes_includes_overhanging_modules_and_the_wires():

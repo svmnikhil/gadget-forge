@@ -66,6 +66,10 @@ class GoalSpec(BaseModel):
     size_limit_from: Optional[str] = Field(None, description="where the limit comes from: the exact words of the user's idea or "
                                            "answer that set it, or the id of the user's choice that set it. Required with a limit")
     use_context: str = Field(description="where it lives and how it is used: bench, wall, desk; who touches it and when")
+    use: Optional[dict] = Field(None, description="how a person holds and works it, for the layout: {grip: two_hands | one_hand | "
+                                "none (it stands, a finger comes to it), controls: [{name: the button's name as the scenarios press "
+                                "it, by: left_thumb | right_thumb | either_thumb | finger, often: constantly | often | rarely}]}. "
+                                "Give it whenever a person presses or turns anything")
     functional: list[Requirement] = Field(description="2 to 5 functional requirements, each testable")
     constraints: list[Requirement] = Field(description="0 to 4 constraints (cost, size, power), each testable")
     interfaces: list[Interface] = Field(description="every point where a person meets the gadget")
@@ -257,12 +261,27 @@ def _bench_ids(db, user, ddir=None):
     return s.get("boardId") or "board-nano", picked or s.get("breadboardId") or "bb-830"
 
 
-def _layout(ddir, wishes=None):
-    """Where parts go along the breadboard: the policy for this kind of gadget, then what Archie asked for by name."""
-    from . import skills
+def _layout_options(ddir, design, fixed=None):
+    """The best few ways to lay this design out for the person who uses it (see ergo.py)."""
+    from . import ergo, skills
+    board, breadboard, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
+    specf = ddir / "phase-1" / "goalspec.json"
+    spec = json.loads(specf.read_text()) if specf.exists() else {}
+    return ergo.options(design, board, breadboard, cat, spec, skills.facts(ddir), choices.setting(ddir, "seen_from"), fixed=fixed)
+
+
+def _layout(ddir, wishes=None, design=None):
+    """Where parts go along the breadboard: the best-scoring arrangement for the person who uses it, with anything
+    Archie has asked for by name held fixed."""
     f = ddir / "phase-5" / "layout.json"
-    saved = json.loads(f.read_text()).get("wishes", {}) if f.exists() else {}
-    return {"kinds": bench.policy(skills.facts(ddir)), "wishes": {**saved, **(wishes or {})}}
+    saved = {**(json.loads(f.read_text()).get("wishes", {}) if f.exists() else {}), **(wishes or {})}
+    design = design or json.loads((ddir / "phase-5" / "design.json").read_text())
+    found = _layout_options(ddir, design, fixed=saved)
+    best = found["options"][0] if found["options"] else None
+    return {"wishes": {**(best["moves"] if best else {}), **saved},
+            **({"chosen": {"by": "the layout search", "score": best["score"], "seat": best["seat"], "why": best["why"],
+                           "use": found["use"], "tried": found["tried"]}} if best else {}),
+            **({"asked_by_archie": sorted(saved)} if saved else {})}
 
 
 def layout(db, job_id, moves):
@@ -283,7 +302,7 @@ def layout(db, job_id, moves):
     if bad or not moves:
         return {"moved": False, "reason": "; ".join(bad) or "no moves given"}
     board, breadboard, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
-    lay = _layout(ddir, {r: {k: v for k, v in m.items() if k in ("to", "half") and v} for r, m in moves.items()})
+    lay = _layout(ddir, {r: {k: v for k, v in m.items() if k in ("to", "half") and v} for r, m in moves.items()}, design)
     conn, problems = bench.place(design, board, breadboard, cat, layout=lay)
     with tempfile.TemporaryDirectory(prefix="gf-layout-") as tmp:
         trial = Path(tmp) / "d"
@@ -295,7 +314,8 @@ def layout(db, job_id, moves):
                     "nothing_changed": True}
         shutil.copyfile(trial / "phase-5" / "checks.json", ddir / "phase-5" / "checks.json")
     (ddir / "phase-5" / "connections.json").write_text(json.dumps(conn, indent=1))
-    (ddir / "phase-5" / "layout.json").write_text(json.dumps({"wishes": lay["wishes"], "by": "Archie"}, indent=1))
+    asked = {r: lay["wishes"][r] for r in lay.get("asked_by_archie", [])}
+    (ddir / "phase-5" / "layout.json").write_text(json.dumps({"wishes": asked, "by": "Archie"}, indent=1))
     (ddir / "phase-5" / "wiring.md").write_text(bench.wiring_table(conn))
     sha = gitops.commit(f"{job['ideaSlug']}: Archie moved {', '.join(sorted(moves))} on the breadboard; wiring rechecked")
     db.actions.insert_one({"jobId": job["_id"], "gateId": "body_bench", "kind": "plan", "label": "parts moved on the breadboard",
@@ -314,7 +334,7 @@ def _write_bench(design, ddir, record, job, db=None):
     p5.mkdir(parents=True, exist_ok=True)
     (p5 / "design.json").write_text(json.dumps(data, indent=1))
     record("write", "phase-5/design.json", result=f"{len(data['parts'])} parts, {len(data['nets'])} nets; {data['rationale']}"[:400])
-    conn, problems = bench.place(data, board, breadboard, cat, layout=_layout(ddir))
+    conn, problems = bench.place(data, board, breadboard, cat, layout=_layout(ddir, design=data))
     (p5 / "connections.json").write_text(json.dumps(conn, indent=1))
     record("write", "phase-5/connections.json",
            result=(f"{len(conn['parts'])} parts placed, {len(conn['wires'])} jumper wires" + ("; " + "; ".join(problems) if problems else ""))[:400])
@@ -640,15 +660,21 @@ def brief(db, job_id):
                                  "position_unknown": [p["ref"] for p in conn["parts"] if p.get("position_unknown")],
                                  "note": "features are in the breadboard frame; code takes them through your seat into the product frame "
                                          "and checks each opening against them. A part with an unknown position gets an opening, unchecked."}
-        from .gates_body import APART_MM, THUMB_MM, WRAP_MM, button_names, contents_box
+        from .gates_body import WRAP_MM, button_names, contents_box
         from . import skills as _sk
         facts_ = _sk.facts(ddir)
         names_ = button_names(design)
         b["layout"] = {
-            "who_placed_the_parts": "Code, not Tesla: each part went in the first free place where no two bodies touch, "
-                                    "controls and sound by the policy below. Tesla chose the parts and pins only. Where a "
-                                    "part sits is yours to change.",
-            "policy_used": conn.get("layout", {}).get("kinds") or {},
+            "who_placed_the_parts": "Code, not Tesla. Tesla chose the parts and pins only. Code tried every way the "
+                                    "breadboard can lie and every zone for each part a person meets, scored each for the "
+                                    "hand and eye of the person described in `use`, and placed the best. Where a part sits, "
+                                    "and which way the breadboard lies, are yours to decide: the options below are the "
+                                    "search's best, with what is wrong with each.",
+            "use": (conn.get("layout", {}).get("chosen") or {}).get("use"),
+            "options": [{"seat": o["seat"], "moves": o["moves"], "score": o["score"], "what_is_wrong_with_it": o["why"] or ["nothing found"],
+                         "controls": o["controls"]} for o in _layout_options(ddir, design, fixed=json.loads((ddir / "phase-5" / "layout.json").read_text()).get("wishes", {})
+                                                                               if (ddir / "phase-5" / "layout.json").exists() else None)["options"]],
+            "score": "lower is better; 0 is nothing wrong. The body gate scores your finished body the same way.",
             "parts": [{"ref": p["ref"], "name": p["name"], "half": p["half"], "column": p["col"],
                        **({"pressed_as": names_[p["ref"]]} if p["ref"] in names_ else {}),
                        **({"placed_for": p["placed_for"]} if p.get("placed_for") else {})} for p in conn["parts"]],
@@ -693,8 +719,8 @@ def brief(db, job_id):
             "a button or knob a person presses: its top is within 2 mm of the outer surface around its opening, or a printed "
             "piece named 'cap' rests on it and reaches that surface",
             "the finished size is within size_limit_mm, if the spec gives one",
-            "held in the hand: every button on the top or front is 8 to 45 mm in from the left or right end of the body, "
-            "where a thumb lands",
+            "every control is within reach of the digit that works it (layout.use), measured on your finished body from "
+            "the base of that thumb; a control that cannot be reached without letting go fails",
             "controls are at least 10 mm apart centre to centre; a button pressed as 'up' is not below 'down', and "
             "'right' is not left of 'left', as the person sees them",
             "held in the hand: the body's outer size is at most the_build_takes plus 12 mm along each direction"]

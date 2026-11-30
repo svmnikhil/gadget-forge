@@ -81,11 +81,30 @@ def gate_goal_spec(design_dir):
             problems.append("the intent is an illumination device but no requirement quantifies its light output in "
                             "lumens (e.g. 'produces at least 150 lm'); add one, or call it an indicator in the intent")
     problems += size_limit_problems(spec, Path(design_dir))
+    problems += use_problems(spec)
     if problems:
         return False, "; ".join(problems)[:900], files
     ok = (f"ok: {len(spec.get('functional', []))} requirements, {len(spec.get('constraints', []))} constraints, "
           f"{len(spec.get('interfaces', []))} user-facing interfaces, {len(acc)} acceptance scenarios")
     return True, ok, files
+
+
+def use_problems(spec):
+    """`use` says how a person holds and works the gadget; the layout is searched and judged against it."""
+    from .ergo import DIGITS, GRIPS, OFTEN
+    use = spec.get("use")
+    if not use:
+        return []
+    out = []
+    if use.get("grip") not in GRIPS:
+        out.append(f"use.grip is one of {', '.join(GRIPS)}")
+    pressed = {k for sc in spec.get("acceptance", []) for k in (sc.get("press") or {})}
+    for c in use.get("controls") or []:
+        if c.get("by") not in DIGITS or c.get("often") not in OFTEN:
+            out.append(f"use.controls '{c.get('name')}': by is one of {', '.join(DIGITS)}; often is one of {', '.join(OFTEN)}")
+        if pressed and c.get("name") not in pressed:
+            out.append(f"use.controls names '{c.get('name')}', which no scenario presses")
+    return out
 
 
 def size_limit_problems(spec, ddir):

@@ -212,7 +212,11 @@ def gate_body(design_dir, printer=None):
             named = button_names(design)
             presses = [(ft, np.array(point(ft["center_mm"]), float), direction(ft["faces"])) for ft in conn.get("features") or []
                        if ft["kind"] in ("press", "knob")]
-            hand_bad, hand_ok = control_problems(presses, named, blo, bhi, "handheld" in have)
+            from . import ergo
+            spec_ = json.loads(spec_file.read_text()) if spec_file.exists() else {}
+            use = ergo.use_model(spec_, have, sorted(set(named.values())))
+            scored = ergo.judge(ergo.things_in_product(conn, named, point, direction), (blo, bhi), direction("+z"), direction("-x"), use)
+            hand_bad, hand_ok = control_problems(presses, named, scored)
 
             # the body is shaped around what is in it: its outer size against the build's own size
             if "handheld" in have:
@@ -281,7 +285,6 @@ def gate_body(design_dir, printer=None):
 
 VENT_MAX = 0.5          # a vent leaves at least half the wall in front of a buzzer: more than that is a hole, not a vent
 WRAP_MM = 6.0           # held in the hand: wall, clearance and a rounded edge on each side of the build, no more
-THUMB_MM = (8.0, 45.0)  # a thumb on a held gadget lands this far in from the end it grips
 APART_MM = 10.0         # two controls nearer than this, centre to centre, are pressed together by one fingertip
 WIRES_MM = 15.0         # jumper wires stand this far above the breadboard
 
@@ -320,24 +323,25 @@ def contents_box(conn):
     return lo, hi
 
 
-def control_problems(presses, named, blo, bhi, handheld):
-    """What is wrong with where the controls ended up, in the product's frame (x across the person, -y towards them,
-    z up). `presses` is [(feature, centre, the way it faces)]. -> (problems, a line for when there are none)."""
+def control_problems(presses, named, scored):
+    """What is wrong with where the controls ended up on the finished body. `presses` is [(feature, centre in the
+    product's frame, the way it faces)]; `scored` is ergo.judge of the same body: each control's strain for the digit
+    that works it. -> (problems, a line for when there are none)."""
     import numpy as np
+    from .ergo import OUT_OF_REACH
     bad, notes = [], []
     up_of = {"+z": 1, "-y": 2}                       # on a top face 'up' is away from the person; on the front it is z
     at = {}
     for ft, c, faces in presses:
         name = named.get(ft["ref"], ft["ref"])
         at[name] = (c, faces)
-        if handheld and faces in up_of:
-            d = min(c[0] - blo[0], bhi[0] - c[0])
-            if not THUMB_MM[0] <= d <= THUMB_MM[1]:
-                bad.append(f"{ft['ref']} ('{name}') is {d:.0f} mm in from the nearest end the hand grips; a thumb lands "
-                           f"{THUMB_MM[0]:.0f} to {THUMB_MM[1]:.0f} mm in. Move it with forge_layout, turn the breadboard in "
-                           f"its seat, or shape the grip so an end comes to it")
-            else:
-                notes.append(f"{ft['ref']} {d:.0f} mm from the grip end")
+        got = scored["controls"].get(name)
+        if got and got["strain"] >= OUT_OF_REACH:
+            bad.append(f"{ft['ref']} ('{name}') is {got['mm']:.0f} mm from where the {got['by'].replace('_', ' ')} starts: out of "
+                       f"reach as the spec says it is used. Move it with forge_layout, turn the breadboard in its seat, or "
+                       f"bring the grip to it")
+        elif got:
+            notes.append(f"{ft['ref']} {got['mm']:.0f} mm from the {got['by'].replace('_', ' ')}" + (" (a stretch)" if got["strain"] else ""))
     items = list(at.items())
     for i, (a, (ca, _)) in enumerate(items):
         for b, (cb, _) in items[i + 1:]:
