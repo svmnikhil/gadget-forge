@@ -19,7 +19,7 @@ from typing import Optional
 from bson import ObjectId
 from pydantic import BaseModel, Field, ValidationError
 
-from . import bench, choices, gitops, hashes, ledger
+from . import bench, choices, gitops, hashes, ledger, thread
 from . import gates as gate_checks
 from .learnings import write_learning
 from .plan import gate_defs
@@ -77,6 +77,27 @@ class GoalSpec(BaseModel):
     constraints: list[Requirement] = Field(description="0 to 4 constraints (cost, size, power), each testable")
     interfaces: list[Interface] = Field(description="every point where a person meets the gadget")
     acceptance: list[Scenario] = Field(description="2 to 4 scenarios; each states what the gadget must do (expect_led, expect_show or both), and at least two must expect different things")
+
+
+class Judged(BaseModel):
+    requirement: str = Field(description="the exact text of one functional requirement or constraint, or one interface's `need`, copied from the goal spec")
+    met: str = Field(description="yes, no, or cannot_tell (the files do not show it either way)")
+    evidence: str = Field(description="the file of the design you judged it by, e.g. phase-5/design.json or phase-6/checks.json")
+    note: str = Field("", description="one line: what in that file shows it")
+
+
+class Finding(BaseModel):
+    owner: str = Field(description="the gate that must fix it: goal_spec, physics_calcs, electrical_bench, firmware_bench or body_bench")
+    what: str = Field(description="what is wrong, in one plain sentence a user would understand")
+    measured: str = Field(description="what you read or measured, and in which file: a number, a missing part, a check's own words")
+    blocking: bool = Field(description="true only if the gadget would not do what the spec says, or a person could not use it as the spec says")
+
+
+class Acceptance(BaseModel):
+    checked: list[Judged] = Field(description="one entry for every functional requirement, constraint and interface of the goal spec")
+    findings: list[Finding] = Field(default_factory=list, description="what is wrong with the gadget as a whole; empty if nothing")
+    verdict: str = Field(description="accept, or send_back when any finding blocks")
+    summary: str = Field(description="two or three plain sentences for the user: does the gadget do what they asked, and what should they know")
 
 
 class PhysicsDesign(BaseModel):
@@ -214,9 +235,9 @@ def _skill_names(gate, ddir):
             "skills": [n for name in [gate["role"], *gate.get("with", [])] for n, _ in skills.for_member(name, have, at)]}
 
 
-SCHEMAS = {"gate_choices": choices.ChoiceSet, "gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_firmware_bench": FirmwareDesign,
+SCHEMAS = {"gate_acceptance": Acceptance, "gate_choices": choices.ChoiceSet, "gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_firmware_bench": FirmwareDesign,
            "gate_mechanical_bench": CoverDesign, "gate_body": BodyDesign}
-RUN = {"gate_choices": choices.gate_choices, "gate_goal_spec": gate_checks.gate_goal_spec, "gate_physics": gate_checks.gate_physics, "gate_electrical_bench": gate_checks.gate_electrical_bench,
+RUN = {"gate_acceptance": gate_checks.gate_acceptance, "gate_choices": choices.gate_choices, "gate_goal_spec": gate_checks.gate_goal_spec, "gate_physics": gate_checks.gate_physics, "gate_electrical_bench": gate_checks.gate_electrical_bench,
        "gate_firmware_bench": gate_checks.gate_firmware_bench,
        "gate_mechanical_bench": gate_checks.gate_mechanical_bench, "gate_body": gate_checks.gate_body}
 
@@ -410,7 +431,14 @@ def _write_body(design, ddir, record, job, db=None):
         record("write", "phase-6/body.png")
 
 
-WRITE = {"gate_choices": _write_choices, "gate_goal_spec": _write_spec, "gate_physics": _write_physics, "gate_electrical_bench": _write_bench, "gate_firmware_bench": _write_firmware,
+def _write_acceptance(design, ddir, record, job, db=None):
+    d = ddir / "phase-7"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "acceptance.json").write_text(json.dumps(design.model_dump(), indent=1))
+    record("write", "phase-7/acceptance.json", result=f"{design.verdict}: {design.summary}"[:400])
+
+
+WRITE = {"gate_acceptance": _write_acceptance, "gate_choices": _write_choices, "gate_goal_spec": _write_spec, "gate_physics": _write_physics, "gate_electrical_bench": _write_bench, "gate_firmware_bench": _write_firmware,
          "gate_mechanical_bench": _write_cover, "gate_body": _write_body}
 
 
@@ -529,7 +557,14 @@ def start(db, idea, user="demo", slug=None, fresh=False):
             "gates": [g["gateId"] for g in job["gates"]]}
 
 
-def brief(db, job_id):
+REVIEW_PENDING = ("Every design gate has passed. The finished gadget is now reviewed against the goal spec by a session that "
+                  "did not design it. Say in one line that the review is next, and end your turn.")
+REVIEW_WAKE = "Every design gate has passed. Review the finished gadget against the goal spec: call forge_brief."
+SENT_BACK_WAKE = "The review sent the design back. Call forge_brief: it says what to fix, at which gate."
+
+
+def brief(db, job_id, reviewer=True):
+    """`reviewer` is False for the session that designed the gadget, when a separate one does the acceptance review."""
     job = _job(db, job_id)
     out = {"jobId": str(job["_id"]), "slug": job["ideaSlug"], "status": job["status"], "idea": _idea_text(job)}
     if job["status"] in ("done", "failed", "cancelled"):
@@ -537,6 +572,8 @@ def brief(db, job_id):
     idx, gate, _ = _current(db, job)
     if gate is None:
         return {**out, "state": "ready_to_land"}
+    if gate["check"] == "gate_acceptance" and not reviewer:
+        return {**out, "state": "review_pending", "next": REVIEW_PENDING}
     if gate["check"] == "human":
         ledger.set_job(db, job["_id"], status="awaiting_merge")
         return {**out, "state": "awaiting_merge",
@@ -566,6 +603,41 @@ def brief(db, job_id):
     specf = ddir / "phase-1" / "goalspec.json"
     if specf.exists():
         b["goal_spec"] = json.loads(specf.read_text())
+    from .gates_acceptance import must_account_for, sent_back
+    back = sent_back(ddir).get(gate["gateId"]) if gate["check"] != "gate_acceptance" else None
+    if back and db.actions.find_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "gate", "reopened": True}):
+        b["sent_back_by_the_review"] = {"findings": back,
+                                        "rule": "The whole gadget was reviewed against the goal spec and this gate's work was "
+                                                "found wrong. Fix exactly these and submit this gate again; keep everything "
+                                                "that was not faulted."}
+    if gate["check"] == "gate_acceptance":
+        def _read(rel):
+            f = ddir / rel
+            return json.loads(f.read_text()) if f.exists() else None
+        body = _read("phase-6/body.json") or {}
+        fw = _read("phase-5/firmware/checks.json") or {}
+        b["task"] = ("You did not design this gadget. Judge the finished thing, whole, against the goal spec, as the person "
+                     "who asked for it would. Judge every line in must_judge from the files, quote it exactly, and name the "
+                     "file. Then look for what no single gate looks for: things that pass alone and fail together.")
+        b["must_judge"] = must_account_for(b.get("goal_spec") or {})
+        b["the_design"] = {
+            "files": sorted(str(p.relative_to(ddir)) for p in ddir.rglob("*") if p.is_file() and ".git" not in p.parts),
+            "parts_and_nets": _read("phase-5/design.json"),
+            "parts_list": _read("phase-5/bom.json"),
+            "wiring_checks": _read("phase-5/checks.json"),
+            "firmware_checks": {k: fw.get(k) for k in ("checks", "not_checked", "screens")},
+            "body": {k: body.get(k) for k in ("pieces", "openings", "breadboard_seat", "how_it_goes_together")},
+            "body_checks": _read("phase-6/checks.json"),
+            "layout": (_read("phase-5/connections.json") or {}).get("layout"),
+            "calculations": (ddir / "phase-3" / "assumptions.md").read_text()[:3000] if (ddir / "phase-3" / "assumptions.md").exists() else None,
+            "more": "forge_evidence(job_id, gate) gives a gate's files in full, the firmware source and the pictures"}
+        b["rules_the_code_checks"] = [
+            "every line of must_judge is in `checked`, quoted exactly, with met yes, no or cannot_tell",
+            "every evidence names a file from the_design.files",
+            "a blocking finding names the gate that owns the fault and says what was measured or read",
+            "a requirement marked not met has a blocking finding",
+            "the verdict is accept only when nothing blocks; a blocking finding reopens its gate and every gate after it"]
+        return b
     if gate["check"] in ("gate_choices", "gate_goal_spec"):     # what the user attached is read where the idea is understood
         from . import brief as _brief
         ref = _brief.reference_for(db, job["createdBy"], job["ideaSlug"])
@@ -811,11 +883,13 @@ def brief(db, job_id):
     return b
 
 
-def submit(db, job_id, gate_id, design, lesson=None):
+def submit(db, job_id, gate_id, design, lesson=None, reviewer=True):
     job = _job(db, job_id)
     if job["status"] in ("done", "failed", "cancelled"):
         return {"accepted": False, "reason": f"job is {job['status']}"}
     idx, gate, sysh = _current(db, job)
+    if gate is not None and gate["check"] == "gate_acceptance" and not reviewer:
+        return {"accepted": False, "reason": REVIEW_PENDING}
     if gate is None or gate["gateId"] != gate_id or gate["check"] == "human":
         return {"accepted": False, "reason": f"the gate that needs work now is {gate['gateId'] if gate else 'none'}, not {gate_id}; call forge_brief"}
     wait_dir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
@@ -855,6 +929,17 @@ def submit(db, job_id, gate_id, design, lesson=None):
     checks_file = ddir / {"gate_firmware_bench": "phase-5/firmware/checks.json", "gate_body": "phase-6/checks.json"}.get(gate["check"], "phase-5/checks.json")
     if gate["check"] in ("gate_electrical_bench", "gate_firmware_bench", "gate_body") and checks_file.exists():
         result["checks"] = json.loads(checks_file.read_text())["checks"]
+    if not passed and gate["check"] == "gate_acceptance" and output.startswith("sent back"):
+        # the review found a fault: the gate that owns it, and every design gate after it, is open again
+        from .gates_acceptance import sent_back
+        order = [g["gateId"] for g in job["gates"] if g["check"] not in ("gate_acceptance", "human", "gate_choices")]
+        first = min((order.index(o) for o in sent_back(ddir) if o in order), default=None)
+        if first is not None and attempt < MAX_ATTEMPTS:
+            ledger.reopen(db, job["_id"], order[first:], output)
+            gitops.commit(f"{job['ideaSlug']}: the review sent it back to {order[first]}")
+            thread.wake(db, job["createdBy"], job["ideaSlug"], SENT_BACK_WAKE)
+            return {**result, "state": "sent_back", "reopened": order[first:],
+                    "next": "Your review is recorded and the design has gone back. End your turn."}
     if not passed:
         write_learning(db, job["createdBy"], job["ideaSlug"], gate_id, output)
         left = MAX_ATTEMPTS - attempt
@@ -876,6 +961,10 @@ def submit(db, job_id, gate_id, design, lesson=None):
     ledger.record_commit(db, job["_id"], gate_id, sha)
     job = _job(db, job_id)
     nxt = brief(db, job_id)
+    if nxt.get("gate") == "acceptance":             # the designers stop here; a fresh session reviews
+        thread.wake(db, job["createdBy"], job["ideaSlug"], REVIEW_WAKE)
+        result.update({"state": "review_pending", "next_gate": "acceptance", "next": REVIEW_PENDING})
+        return result
     if nxt["state"] == "ready_to_land":
         result.update({"state": "done", "commit": _land(db, job, "new version on main" if job.get("kind") == "version" else "new idea created on main")})
     else:
@@ -940,10 +1029,10 @@ def choose(db, job_id, picked, by="user", defaulted=(), said=None):
     made = choices.chosen(ddir)
     db.actions.insert_one({"jobId": job["_id"], "gateId": "design_choices", "kind": "plan", "label": "the user chose", "status": "verified",
                            "attempt": 1, "planned": False, "ts": ledger.now(), "result": "; ".join(f"{c['question']} {c['name']}" for c in made)[:600]})
-    thread.say(db, job["createdBy"], job["ideaSlug"],
+    thread.wake(db, job["createdBy"], job["ideaSlug"],
                "[From Gadget Forge, not the user] The user has chosen: "
                + "; ".join(f"{c['question']} -> {c['name']}" + (f" (in their words: {c['said']})" if c.get("said") else "") for c in made)
-               + ". Call forge_brief and carry on with the design, to these choices exactly.", "system", role="user", status="queued")
+               + ". Call forge_brief and carry on with the design, to these choices exactly.")
     return {"chosen": True, "choices": made}
 
 

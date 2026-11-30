@@ -136,4 +136,13 @@ def gate_cache_hit(db, job_id, gate_id, system_hashes):
     system it depends on still has the hash it was verified against."""
     row = db.actions.find_one({"jobId": job_id, "gateId": gate_id, "kind": "gate", "passed": True},
                               sort=[("ts", -1)])
-    return bool(row) and row.get("systemHashes") == system_hashes
+    return bool(row) and row.get("systemHashes") == system_hashes and not row.get("reopened")
+
+
+def reopen(db, job_id, gate_ids, why):
+    """The acceptance review sent the design back: these gates' last passes no longer stand."""
+    for gid in gate_ids:
+        row = db.actions.find_one({"jobId": job_id, "gateId": gid, "kind": "gate", "passed": True}, sort=[("ts", -1)])
+        if row:
+            db.actions.update_one({"_id": row["_id"]}, {"$set": {"reopened": True, "reopenedWhy": why[:400]}})
+        set_gate_status(db, job_id, gid, "pending")

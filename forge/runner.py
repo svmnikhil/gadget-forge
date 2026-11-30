@@ -93,13 +93,24 @@ def skill_text():
     return body.strip() + "\n" + HEADLESS_RULES
 
 
-def mcp_config(run_id, user):
+def reviewing(db, user, slug):
+    """Is the idea's open job waiting for its acceptance review? That turn is a fresh session's, not the designers'."""
+    from . import session
+    job = db.jobs.find_one({"createdBy": user, "ideaSlug": slug, "status": {"$nin": ["done", "failed", "cancelled", "cancel"]}},
+                           sort=[("createdAt", -1)])
+    if not job:
+        return False
+    _i, gate, _h = session._current(db, job)
+    return bool(gate) and gate["check"] == "gate_acceptance"
+
+
+def mcp_config(run_id, user, review=False):
     """Per-run MCP config: the same server the plugin uses, labelled headless and tagged with the run."""
     d = RUNS / run_id
     d.mkdir(parents=True, exist_ok=True)
     cfg = {"mcpServers": {SERVER: {"command": "bash", "args": [str(ROOT / "plugin" / "gadgetforge" / "server-launch.sh")],
                                    "env": {"GADGETFORGE_HOME": str(ROOT), "GF_SOURCE": "headless", "GF_RUN_ID": run_id,
-                                           "GF_USER": user}}}}
+                                           "GF_USER": user, **({"GF_REVIEW": "1"} if review else {})}}}}
     cad = solidcraft.mcp_server(d / "body")        # Archie's CAD: may read and write this turn's body folder, nothing else
     if cad:
         cfg["mcpServers"][solidcraft.SERVER] = cad
@@ -264,16 +275,17 @@ class Runner:
                 self.active.pop(k, None)
             return
         thread.mark(db, [m["_id"] for m in msgs], "sent", run_id)
-        sess = None if is_new else (db.claude_sessions.find_one({"_id": f"{user}:{slug}"}) or {}).get("sessionId")
+        review = (not is_new) and reviewing(db, user, slug)     # a session with no memory of designing it
+        sess = None if is_new or review else (db.claude_sessions.find_one({"_id": f"{user}:{slug}"}) or {}).get("sessionId")
         started = ledger.now()
         run = {"_id": run_id, "userId": user, "slug": slug, "status": "running", "startedAt": started,
-               "messageIds": [m["_id"] for m in msgs], "resumed": bool(sess)}
+               "messageIds": [m["_id"] for m in msgs], "resumed": bool(sess), **({"kind": "review"} if review else {})}
         db.runs.insert_one(run)
         claude = claude_bin()
         if not claude:
             self._fail(db, slug, run_id, user=user, reason="Claude Code is not installed on this computer. Install it, then run `claude` once in Terminal to sign in.")
             return
-        cmd = command(prompt_for(slug, [m["text"] for m in msgs], is_new), mcp_config(run_id, user), sess, claude,
+        cmd = command(prompt_for(slug, [m["text"] for m in msgs], is_new), mcp_config(run_id, user, review), sess, claude,
                       unattended=unattended)
         log = (RUNS / run_id / "stream.jsonl").open("w")
         result, session_id, said_any, err_tail = None, sess, False, []
@@ -311,7 +323,8 @@ class Runner:
             err_tail = [f"{type(e).__name__}: {e}"]
         finally:
             log.close()
-        self._finish(db, slug, run_id, started, result, session_id, said_any, err_tail, is_new, user=user, unattended=unattended)
+        self._finish(db, slug, run_id, started, result, None if review else session_id, said_any, err_tail, is_new,   # the designers' session stays theirs
+                     user=user, unattended=unattended)
 
     def _finish(self, db, slug, run_id, started, result, session_id, said_any, err_tail, is_new, user=None, unattended=False):
         user = user or self.user
@@ -349,14 +362,14 @@ class Runner:
         db.settings.update_one({"_id": self.user}, {"$set": settings_upd}, upsert=True)
         if ok and real_slug != thread.NEW_IDEA:
             try:
-                self.fetch_parts(db, real_slug, user=user, by="swarm" if unattended else "person")
+                self.fetch_parts(db, real_slug, user=user, by="swarm" if unattended else None)
             except Exception as e:      # a failed fetch must not leave the idea locked
                 thread.say(db, user, real_slug, f"Finding a part failed: {type(e).__name__}: {e}"[:400], "system", role="event")
         with self.lock:
             self.active.pop(self.key(user, slug), None)
 
     # -- parts the design asked for ---------------------------------------------------------------
-    def fetch_parts(self, db, slug, launch=None, user=None, by="person"):
+    def fetch_parts(self, db, slug, launch=None, user=None, by=None):
         """After a turn: for each part the design asked for, run one reading session, then wake the forge with
         the outcome. `launch(cmd, timeout)` runs a command; tests pass their own."""
         from . import parts
@@ -384,8 +397,7 @@ class Runner:
         text = ("[From Gadget Forge, not the user] " + " ".join(lines) + " Call forge_brief again and carry on with the "
                 "design. If a part was not found, change the design so it still meets the goal spec, or say plainly "
                 "that the gadget cannot be built with parts that exist, and stop.")
-        mid = thread.say(db, user, slug, text, "system", role="user", status="queued")
-        db.messages.update_one({"_id": mid}, {"$set": {"by": by}})        # wakes whoever runs this idea's turns
+        thread.wake(db, user, slug, text, by)        # wakes whoever runs this idea's turns
         return lines
 
     def _launch_reader(self, cmd, run_id):

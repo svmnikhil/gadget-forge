@@ -111,3 +111,14 @@ def test_a_message_read_mid_run_while_its_turn_waited_is_not_run_twice(env, fake
     thread.take_for_run(db, "test-user", "pong", "the-swarms-run")       # the running session read it at its next step
     r.run(db, "pong", msgs, user="test-user")
     assert db.runs.count_documents({}) == 0 and not r.busy("test-user", "pong")
+
+
+def test_gadget_forges_own_notes_go_to_whoever_drives_the_forge(env):
+    db = env
+    thread.queue(db, "test-user", "pong", "The test user answers: USB.", by="swarm")
+    thread.wake(db, "test-user", "pong", "Every design gate has passed. Review the finished gadget")
+    thread.queue(db, "nikhil", "lamp", "make it brighter")
+    thread.wake(db, "nikhil", "lamp", "A part was found.")
+    thread.wake(db, "nikhil", "fresh-idea", "You chose: USB.")
+    by = {(m["userId"], m["text"][:12]): m["by"] for m in db.messages.find({"source": "system"})}
+    assert by == {("test-user", "Every design"): "swarm", ("nikhil", "A part was f"): "person", ("nikhil", "You chose: U"): "person"}

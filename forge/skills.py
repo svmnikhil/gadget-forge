@@ -14,7 +14,7 @@ SKILLS = ROOT / "roles" / "skills"
 FACTS = ("always", "has_press", "has_knob", "has_display", "has_light", "has_sound", "has_sensor", "handheld",
          "on_a_surface", "battery", "usb", "on_screens")
 GATES = {"gate_choices": "choices", "gate_goal_spec": "spec", "gate_physics": "numbers", "gate_electrical_bench": "wiring",
-         "gate_firmware_bench": "firmware", "gate_body": "body"}       # a skill's `at:` names the gates it is used at
+         "gate_firmware_bench": "firmware", "gate_body": "body", "gate_acceptance": "acceptance"}       # a skill's `at:` names the gates it is used at
 
 
 def facts(ddir):

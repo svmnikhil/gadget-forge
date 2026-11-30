@@ -38,3 +38,14 @@ def usb_opening(seat, breadboard_id):
     point, direction = bench.to_product(conn, seat)
     ft = next(f for f in conn["features"] if f["kind"] == "usb")
     return {"center_mm": point(ft["center_mm"]), "face": direction(ft["faces"])}
+
+
+def acceptance(db, jid, findings=(), verdict="accept"):
+    """A complete review of the job's design: every line of the spec judged from the wiring file."""
+    import json
+    from forge import gitops, session
+    from forge.gates_acceptance import must_account_for
+    job = session._job(db, jid)
+    spec = json.loads((gitops.design_dir(job["createdBy"], job["ideaSlug"]) / "phase-1" / "goalspec.json").read_text())
+    return {"checked": [{"requirement": t, "met": "yes", "evidence": "phase-5/design.json", "note": "read"} for t in must_account_for(spec)],
+            "findings": list(findings), "verdict": verdict, "summary": "It does what was asked."}

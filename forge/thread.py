@@ -42,6 +42,17 @@ def messages(db, user, slug, limit=300):
     return list(db.messages.find(q).sort("ts", 1).limit(limit))
 
 
+def wake(db, user, slug, text, by=None):
+    """Gadget Forge's own note to the crew (a choice made, a part found, the review due), queued for whoever is
+    driving this idea's forge: the swarm when its forge sent the last message here, else the person."""
+    if by is None:
+        last = db.messages.find_one({"userId": user, "slug": slug, "role": "user", "source": {"$ne": "system"}}, sort=[("ts", -1)])
+        by = (last or {}).get("by") or "person"
+    mid = say(db, user, slug, text, "system", role="user", status="queued")
+    db.messages.update_one({"_id": mid}, {"$set": {"by": by}})
+    return mid
+
+
 def queued(db, by=None):
     q = {"role": "user", "status": "queued"}
     if by == "swarm":
