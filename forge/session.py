@@ -59,6 +59,9 @@ class Interface(BaseModel):
 
 
 class GoalSpec(BaseModel):
+    name: Optional[str] = Field(None, description="what to call the gadget on its card: 1 to 3 words, at most 24 characters, "
+                                "the way a person would name it to a friend, e.g. 'Plant Buddy', 'Pocket Pong', 'Desk Lamp'. "
+                                "Use the user's own name for it if they gave one")
     intent: str = Field(description="one sentence: what this gadget is for")
     size_limit_mm: Optional[list[float]] = Field(None, min_length=3, max_length=3, description="the largest the finished gadget may be, "
                                                  "[width, depth, height] in mm, if the idea, the user's answers or the place it lives "
@@ -475,8 +478,11 @@ def _land(db, job, note):
     first = db.jobs.find_one({"createdBy": job["createdBy"], "ideaSlug": job["ideaSlug"]}, sort=[("createdAt", 1)])
     idea = db.ideas.find_one({"userId": job["createdBy"], "slug": job["ideaSlug"]}) or {}
     n = len(idea.get("versions") or []) + 1
+    from . import views
+    spec = views.branch_json(job, "phase-1/goalspec.json") or {}
+    name = (spec.get("name") or "").strip()[:views.NAME_MAX] or idea.get("name") or views.short_name(first["prompt"])
     db.ideas.update_one({"userId": job["createdBy"], "slug": job["ideaSlug"]},
-                        {"$set": {"mainSha": sha, "status": "verified", "summary": first["prompt"], "version": n},
+                        {"$set": {"mainSha": sha, "status": "verified", "summary": first["prompt"], "version": n, "name": name},
                          "$push": {"versions": {"n": n, "sha": sha, "jobId": str(job["_id"]), "kind": job.get("kind", "new"),
                                                 "prompt": job["prompt"][:300], "ts": ledger.now()}}}, upsert=True)
     ledger.set_job(db, job["_id"], status="done")

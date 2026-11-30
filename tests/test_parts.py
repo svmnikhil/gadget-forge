@@ -23,7 +23,7 @@ OLED = {
 }
 
 SPEC = {
-    "intent": "An indicator that shows a message on a small screen and blinks its indicator LED when the button is pressed",
+    "name": "Message Light", "intent": "An indicator that shows a message on a small screen and blinks its indicator LED when the button is pressed",
     "use_context": "on a desk, one person presses the button; powered over USB",
     "functional": [{"id": "F1", "text": "pressing the button turns the indicator LED on"}],
     "constraints": [],

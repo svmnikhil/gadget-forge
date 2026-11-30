@@ -8,7 +8,7 @@ import forge
 from forge import session
 
 LAMP_SPEC = {
-    "intent": "A desk lamp whose LED module lights the desk, toggled by its push button",
+    "name": "Desk Lamp", "intent": "A desk lamp whose LED module lights the desk, toggled by its push button",
     "use_context": "sits on the bench tray on a desk; one person presses the button; powered from a 5 V 2 A adapter",
     "functional": [{"id": "F1", "text": "pressing the button toggles the lamp"},
                    {"id": "F2", "text": "when on, the lamp produces at least 150 lm"}],
@@ -147,7 +147,7 @@ def test_every_status_session_writes_is_legal_in_the_validator():
 
 
 BATT_SPEC = {**LAMP_SPEC,
-             "intent": "A portable battery-powered status indicator toggled by its push button",
+             "name": "Status Light", "intent": "A portable battery-powered status indicator toggled by its push button",
              "functional": [{"id": "F1", "text": "pressing the button toggles the indicator LED"}],
              "constraints": [{"id": "C1", "text": "runs from its own battery pack; USB is the alternative"},
                              {"id": "C2", "text": "parts cost under 25 dollars"}]}

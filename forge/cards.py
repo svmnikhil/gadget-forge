@@ -3,11 +3,12 @@ about it, what it costs and how much there is to put together. Everything on a c
 gate-verified files or from what the maker uploaded; a value nobody knows is None, never a guess."""
 import json
 import os
+import shutil
 from pathlib import Path
 
 from bson import ObjectId
 
-from . import community, ledger, views
+from . import community, ledger, media, views
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -21,30 +22,37 @@ def proof_dir(user, slug):
 
 
 def proof(db, user, slug):
-    return [{"name": p["name"], "kind": p["kind"], "url": f"/proof/{user}/{slug}/{p['name']}"}
+    return [{"name": p["name"], "kind": p["kind"], "url": f"/proof/{user}/{slug}/{p['name']}", **({"seconds": p["seconds"]} if p.get("seconds") else {})}
             for p in db.proof.find({"userId": user, "slug": slug}).sort("ts", 1)]
 
 
-def add_proof(db, user, slug, name, chunks):
-    """Save an uploaded photo or video of the built gadget. `chunks` yields bytes."""
+def add_proof(db, user, slug, name, src):
+    """Keep an uploaded photo or video of the built gadget. `src` is the uploaded file. A project has one video,
+    at most 10 seconds long."""
     name = community.safe_name(name)
+    kind = community.kind_of(name)
+    size = Path(src).stat().st_size
+    if not size:
+        raise ValueError("That file is empty.")
+    if size > community.MAX_FILE:
+        raise ValueError("That file is over 100 MB.")
+    extra = {}
+    if kind == "video":
+        other = db.proof.find_one({"userId": user, "slug": slug, "kind": "video", "name": {"$ne": name}})
+        if other:
+            raise ValueError("This project already has its video. Remove it to add a different one.")
+        secs = media.video_seconds(src)
+        if secs is None:
+            raise ValueError("The video's length could not be read. Record it with your phone's camera as MP4 or MOV and add it again.")
+        if media.too_long(secs):
+            raise ValueError(f"That video is {round(secs)} seconds. Keep it to {int(media.MAX_VIDEO_S)} seconds or less: trim it and add it again.")
+        extra["seconds"] = secs
     d = proof_dir(user, slug)
     d.mkdir(parents=True, exist_ok=True)
-    size, f = 0, d / name
-    with f.open("wb") as out:
-        for c in chunks:
-            size += len(c)
-            if size > community.MAX_FILE:
-                out.close()
-                f.unlink()
-                raise ValueError("that file is over 200 MB")
-            out.write(c)
-    if not size:
-        f.unlink()
-        raise ValueError("that file is empty")
+    shutil.copyfile(src, d / name)
     db.proof.update_one({"userId": user, "slug": slug, "name": name},
-                        {"$set": {"kind": community.kind_of(name), "bytes": size, "ts": ledger.now()}}, upsert=True)
-    return {"name": name, "kind": community.kind_of(name)}
+                        {"$set": {"kind": kind, "bytes": size, "ts": ledger.now(), **extra}}, upsert=True)
+    return {"name": name, "kind": kind, **extra}
 
 
 def remove_proof(db, user, slug, name):
@@ -71,17 +79,20 @@ def card(db, user, e, catalogue=None):
     jid = (e.get("main") or {}).get("jobId") or (e.get("pending") or {}).get("jobId")
     job = db.jobs.find_one({"_id": ObjectId(jid)}) if jid else \
         db.jobs.find_one({"createdBy": user, "ideaSlug": e["slug"]}, sort=[("createdAt", -1)])
-    out = {"slug": e["slug"], "owner": user, "by": "you", "title": e["title"], "jobId": str(job["_id"]) if job else None,
+    out = {"slug": e["slug"], "owner": user, "by": "you", "title": e.get("name") or views.short_name(e["title"]), "brief": e["title"], "jobId": str(job["_id"]) if job else None,
            "blurb": None, "cost": None, "complexity": None, "pictures": [], "community": False,
            "verified": bool(e.get("onMain") and e.get("main") and not e["main"].get("stale")), "stale": bool((e.get("main") or {}).get("stale")),
            "status": "working" if e.get("pending") else "stalled" if e.get("stalled") else "done" if e.get("onMain") else "started",
            "waiting": (e.get("pending") or {}).get("status") in ("awaiting_merge", "awaiting_choices"),
+           "waitingFor": (e.get("pending") or {}).get("status") if (e.get("pending") or {}).get("status") in ("awaiting_merge", "awaiting_choices") else None,
            "proof": proof(db, user, e["slug"]), "built": bool((db.built.find_one({"_id": f"{user}:{e['slug']}"}) or {}).get("built")),
            "readings": {"done": 0, "of": 0}, "updated": e.get("updated"), "version": e.get("version")}
     if not job:
         return out
     spec, conn, body = _json(job, "phase-1/goalspec.json"), _json(job, "phase-5/connections.json"), _json(job, "phase-6/body.json")
     out["blurb"] = (spec or {}).get("intent")
+    if ((spec or {}).get("name") or "").strip() and not e.get("name"):
+        out["title"] = spec["name"].strip()[:views.NAME_MAX]
     bom = _json(job, "phase-5/bom.json")
     if bom is not None and catalogue is not None:
         known = [catalogue.get(x.get("partId"), {}).get("unitCost1") for x in bom]      # the same lines the Parts drawer totals
@@ -93,10 +104,12 @@ def card(db, user, e, catalogue=None):
         got = job.get("bringup_measured") or {}
         out["readings"] = {"done": sum(1 for i in range(len(steps)) if str((got.get(str(i)) or {}).get("value") or "").strip()), "of": len(steps)}
     if body and views._branch_file(job, "phase-6/body.png"):
-        out["pictures"].append({"url": f"/jobs/{job['_id']}/body/body.png", "what": "design"})
+        out["pictures"].append({"url": f"/jobs/{job['_id']}/body/body.png", "what": "design", "kind": "photo"})
     for s in ((_json(job, "phase-5/firmware/checks.json") or {}).get("screens") or [])[:3]:
-        out["pictures"].append({"url": f"/jobs/{job['_id']}/screens/{s['file']}", "what": "design"})
-    out["pictures"] += [{"url": p["url"], "what": "proof", "kind": p["kind"]} for p in out["proof"]]
+        out["pictures"].append({"url": f"/jobs/{job['_id']}/screens/{s['file']}", "what": "design", "kind": "photo"})
+    built = sorted(out["proof"], key=lambda p: p["kind"] != "video")
+    out["pictures"] = [{"url": p["url"], "what": "built", "kind": p["kind"], **({"seconds": p["seconds"]} if p.get("seconds") else {})}
+                       for p in built] + out["pictures"]
     return out
 
 

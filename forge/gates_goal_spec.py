@@ -48,6 +48,11 @@ def gate_goal_spec(design_dir):
     problems = []
     if not spec.get("intent", "").strip():
         problems.append("intent is empty")
+    name = (spec.get("name") or "").strip()
+    if not name:
+        problems.append("name is empty: give the gadget a name of 1 to 3 words for its card")
+    elif len(name) > 24 or len(name.split()) > 3:
+        problems.append(f"name '{name}' is too long: at most 3 words and 24 characters")
     ids = [x["id"] for k in ("functional", "constraints", "interfaces") for x in spec.get(k, [])]
     if len(set(ids)) != len(ids):
         problems.append("requirement ids are not unique")

@@ -53,7 +53,7 @@ def report():
     cad = solidcraft.cli()
     row("solidcraft", "modelling the printed body", cad,
         (f"{solidcraft.version() or 'installed'}" + ("" if solidcraft.downloaded() else "; its program (about 106 MB) downloads the first time it runs"))
-        if cad else "not found", "restart Gadget Forge (it installs the solidcraft package), or: pip install solidcraft")
+        if cad else "not found", "restart GadgetForge (it installs the solidcraft package), or: pip install solidcraft")
     claude = shutil.which("claude")
     row("claude", "the viewer's conversations (Claude Code on your plan)", claude,
         (_version([claude, "--version"]) or "installed") if claude else "not found",

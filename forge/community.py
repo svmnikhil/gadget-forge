@@ -11,9 +11,9 @@ from bson import ObjectId
 
 from . import ledger
 
-PHOTO, VIDEO = (".jpg", ".jpeg", ".png", ".webp", ".heic"), (".mp4", ".mov", ".webm", ".m4v")
+PHOTO, VIDEO = (".jpg", ".jpeg", ".png", ".webp", ".heic"), (".mp4", ".mov", ".m4v")
 NEED_PHOTOS, NEED_VIDEOS = 3, 1
-MAX_FILE = 200 * 1024 * 1024
+MAX_FILE = 100 * 1024 * 1024        # a 10 second phone video, even in 4K, is well under this
 LEVELS = ((12, "Simple"), (28, "Moderate"), (10 ** 9, "Involved"))
 
 
@@ -25,7 +25,7 @@ def kind_of(name):
 def safe_name(name):
     n = re.sub(r"[^A-Za-z0-9._-]+", "-", name.rsplit("/", 1)[-1]).strip("-.")[:80]
     if not n or not kind_of(n):
-        raise ValueError("a proof file is a photo (jpg, png, webp, heic) or a video (mp4, mov, webm)")
+        raise ValueError("Add a photo (JPG, PNG, WebP, HEIC) or a video (MP4 or MOV).")
     return n
 
 
@@ -45,7 +45,7 @@ def checklist(card):
          "have": "verified" if card.get("verified") else ("a check is stale: re-run it" if card.get("stale") else "not finished yet")},
         {"id": "built", "ok": bool(card.get("built")), "need": "You built one complete prototype of exactly this design",
          "have": "you said so" if card.get("built") else "not confirmed"},
-        {"id": "video", "ok": videos >= NEED_VIDEOS, "need": "A video of it working, start to finish",
+        {"id": "video", "ok": videos >= NEED_VIDEOS, "need": "A video of it working, 10 seconds or less",
          "have": f"{videos} video{'s' if videos != 1 else ''}"},
         {"id": "photos", "ok": photos >= NEED_PHOTOS, "need": f"{NEED_PHOTOS} photos: the whole thing, the wiring inside, and it in use",
          "have": f"{photos} of {NEED_PHOTOS}"},
@@ -59,7 +59,7 @@ def submit(db, user, card, name=None):
     missing = [c for c in checklist(card) if not c["ok"]]
     if missing:
         return {"listed": False, "missing": missing}
-    doc = {"userId": user, "slug": card["slug"], "by": name or user, "title": card["title"], "blurb": card.get("blurb") or "",
+    doc = {"userId": user, "slug": card["slug"], "by": name or user, "title": card["title"], "brief": card.get("brief") or "", "blurb": card.get("blurb") or "",
            "cost": card.get("cost"), "complexity": card.get("complexity"), "pictures": card.get("pictures") or [],
            "proof": card.get("proof") or [], "jobId": card.get("jobId"), "ts": ledger.now()}
     db.community.update_one({"userId": user, "slug": card["slug"]}, {"$set": doc, "$setOnInsert": {"stars": []}}, upsert=True)
@@ -68,7 +68,7 @@ def submit(db, user, card, name=None):
 
 def _out(d, user):
     return {"id": str(d["_id"]), "slug": d["slug"], "owner": d["userId"], "by": "you" if d["userId"] == user else d.get("by") or d["userId"],
-            "title": d["title"], "blurb": d.get("blurb") or "", "cost": d.get("cost"), "complexity": d.get("complexity"),
+            "title": d["title"], "brief": d.get("brief") or "", "blurb": d.get("blurb") or "", "cost": d.get("cost"), "complexity": d.get("complexity"),
             "pictures": d.get("pictures") or [], "proof": d.get("proof") or [], "stars": len(d.get("stars") or []),
             "starred": user in (d.get("stars") or []), "community": True}
 

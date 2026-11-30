@@ -192,6 +192,51 @@ def test_an_answer_in_words_rides_with_the_pick_and_stands_on_the_crew_pick_when
     assert "in their words: whatever my old phone charger gives" in db.messages.find_one({"source": "system", "status": "queued"})["text"]
 
 
+def mp4(seconds, version=0, moov_last=True):
+    """The smallest file the length reader accepts: a type box and a movie box holding the movie header."""
+    import struct
+    if version == 1:
+        body = bytes([1, 0, 0, 0]) + bytes(16) + struct.pack(">IQ", 1000, int(seconds * 1000))
+    else:
+        body = bytes(4) + bytes(8) + struct.pack(">II", 600, int(seconds * 600))
+    mvhd = struct.pack(">I4s", 8 + len(body), b"mvhd") + body
+    moov = struct.pack(">I4s", 8 + len(mvhd), b"moov") + mvhd
+    ftyp = struct.pack(">I4s", 16, b"ftyp") + b"isom" + bytes(4)
+    mdat = struct.pack(">I4s", 8 + 64, b"mdat") + bytes(64)
+    return ftyp + (mdat + moov if moov_last else moov + mdat)
+
+
+def test_a_videos_length_is_read_from_the_file_wherever_its_header_sits(tmp_path):
+    from forge import media
+    for i, (secs, ver, last) in enumerate([(8, 0, True), (8, 0, False), (9.97, 1, True), (14, 0, False)]):
+        f = tmp_path / f"{i}.mp4"
+        f.write_bytes(mp4(secs, ver, last))
+        assert media.video_seconds(f) == round(secs, 2)
+    assert not media.too_long(10.3) and media.too_long(10.6) and media.too_long(None)
+    (tmp_path / "junk.mp4").write_bytes(b"\x00\x00\x00\x01junk")
+    assert media.video_seconds(tmp_path / "junk.mp4") is None
+
+
+def test_a_gadget_is_named_in_a_few_words():
+    from forge.views import short_name
+    assert short_name("A plant buddy for my desk that looks sad when the soil is dry") == "Plant buddy"
+    assert short_name("ok so I want like a little robot thing for my desk plant, it should tell me") == "Little robot thing"
+    assert short_name("Handheld Pong console: a pocket game") == "Handheld Pong console"
+    assert short_name("Make me a desk light with a button") == "Desk light"
+    assert short_name("") == "Untitled gadget"
+    assert all(len(short_name(t)) <= 24 for t in ("a supercalifragilisticexpialidocious contraption for x", "ESP32-powered weather station with e-ink display"))
+
+
+def test_the_spec_must_name_the_gadget_briefly(tmp_path):
+    from forge.gates_goal_spec import gate_goal_spec
+    from test_flow import SPEC
+    (tmp_path / "phase-1").mkdir()
+    for name, ok in (("Desk light", True), ("", False), ("A very long name for a desk light", False), ("Supercalifragilisticexpi1", False)):
+        (tmp_path / "phase-1" / "goalspec.json").write_text(json.dumps({**SPEC, "name": name}))
+        passed, out, _ = gate_goal_spec(tmp_path)
+        assert ("name" in out) != ok, (name, out)
+
+
 def test_complexity_counts_what_there_is_to_put_together():
     assert community.complexity(3, 6, 1) == {"steps": 10, "level": "Simple"}
     assert community.complexity(6, 14, 2)["level"] == "Moderate" and community.complexity(12, 30, 3)["level"] == "Involved"
@@ -210,6 +255,7 @@ def test_home_cards_carry_what_is_known_and_a_listing_needs_a_built_and_shown_pr
     first = landed(db)
     slug = first["slug"]
     card = c.get("/cards?user=nikhil").json()["cards"][0]
+    assert card["title"] == "Desk light" and card["brief"].startswith("A ") and len(card["brief"]) > len(card["title"])
     assert card["slug"] == slug and card["by"] == "you" and card["verified"] and card["status"] == "done" and not card["community"]
     assert card["blurb"] and card["cost"] is not None and card["complexity"]["level"] in ("Simple", "Moderate", "Involved")
     assert card["proof"] == [] and all(p["what"] == "design" for p in card["pictures"])
@@ -222,8 +268,15 @@ def test_home_cards_carry_what_is_known_and_a_listing_needs_a_built_and_shown_pr
 
     assert c.put(f"/ideas/{slug}/proof/notes.txt?user=nikhil", content=b"x").status_code == 422
     assert c.put(f"/ideas/{slug}/proof/empty.jpg?user=nikhil", content=b"").status_code == 400
-    for n in ("whole.jpg", "inside.jpg", "in use.png", "working.mp4"):
+    for n in ("whole.jpg", "inside.jpg", "in use.png"):
         assert c.put(f"/ideas/{slug}/proof/{n}?user=nikhil", content=b"bytes").status_code == 200
+    r = c.put(f"/ideas/{slug}/proof/long.mp4?user=nikhil", content=mp4(14))
+    assert r.status_code == 422 and "14 seconds" in r.json()["detail"] and "10 seconds or less" in r.json()["detail"]
+    assert c.put(f"/ideas/{slug}/proof/odd.mp4?user=nikhil", content=b"not a video").status_code == 422
+    assert c.put(f"/ideas/{slug}/proof/working.mp4?user=nikhil", content=mp4(8)).json()["seconds"] == 8.0
+    r = c.put(f"/ideas/{slug}/proof/second.mov?user=nikhil", content=mp4(5))
+    assert r.status_code == 422 and "already has its video" in r.json()["detail"]
+    assert c.put(f"/ideas/{slug}/proof/clip.webm?user=nikhil", content=b"x").status_code == 422
     assert c.get(f"/proof/nikhil/{slug}/in-use.png").content == b"bytes"
     assert c.get(f"/proof/nikhil/{slug}/..%2F..%2Fsecret.png").status_code == 404
     assert c.put(f"/ideas/{slug}/built?user=nikhil", json={"built": True}).json() == {"built": True}
@@ -237,7 +290,8 @@ def test_home_cards_carry_what_is_known_and_a_listing_needs_a_built_and_shown_pr
 
     found = c.get("/cards?user=sam&q=desk light").json()["cards"]
     assert len(found) == 1 and found[0]["by"] == "Nikhil" and found[0]["community"] and not found[0]["starred"]
-    assert sum(p["what"] == "proof" for p in found[0]["pictures"]) == 4
+    assert [p["what"] for p in found[0]["pictures"]][:4] == ["built"] * 4 and found[0]["pictures"][0]["kind"] == "video"
+    assert found[0]["title"] == "Desk light" and found[0]["brief"]
     assert c.get("/cards?user=sam&q=submarine").json()["cards"] == []
     assert c.get("/cards?user=sam").json()["cards"] == []
     assert c.post(f"/community/{found[0]['id']}/star", json={"user": "sam"}).json()["starred"]

@@ -1,11 +1,12 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ledger · Gadget Forge</title>
+<title>Ledger · GadgetForge</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="/forge.css"></head><body>
-<header class="bar"><button class="brand" onclick="location.href='/'"><i></i>Gadget Forge</button><span class="title">Action ledger · MongoDB Atlas</span><span class="grow"></span><a id="back" href="/">Back to the idea</a></header>
+<header class="bar"><a class="brand" href="/"><i></i>GadgetForge</a><span class="title">Action ledger · MongoDB Atlas</span><span class="grow"></span><a id="back" href="/">Back to the idea</a><a class="acct" id="acct" href="/bench.html" aria-label="Account" title="Account"></a></header>
 <main><section class="ledger"><h1 id="h"></h1><p class="sub" id="sub"></p><div class="facts" id="facts"></div><table id="t"></table></section></main>
 <script>
 const id=new URLSearchParams(location.search).get('job'),$=i=>document.getElementById(i);
+$('acct').textContent=(new URLSearchParams(location.search).get('user')||'demo')[0].toUpperCase();
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const NAME={physics_calcs:'Physics',electrical_drc:'Electrical',mechanical_fit:'3D model',merge_review:'Merge review'};
 const open=new Set();window.tog=(k,el)=>{el.open?open.add(k):open.delete(k)};let last='';

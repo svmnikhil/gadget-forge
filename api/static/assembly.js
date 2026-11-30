@@ -174,7 +174,7 @@ function addLayerStack(el, items) {
   // vertical stack of layer chips under the view cube; filled chip = visible layer
   const st = document.createElement('div'); st.className = 'layers'; el.appendChild(st);
   for (const it of items) {
-    const b = document.createElement('button'); b.className = 'layer on'; b.innerHTML = it.icon + `<span>${it.label}</span>`;
+    const b = document.createElement('button'); b.className = 'layer on'; b.innerHTML = it.icon + `<span>${it.label}</span>`; b.setAttribute('aria-label', it.label); b.title = it.label;
     b.onclick = () => { const on = !b.classList.contains('on'); b.classList.toggle('on', on); it.set(on); };
     st.appendChild(b);
   }
@@ -290,7 +290,7 @@ export function mountAssembly(el, data, onSelect) {
     {label: 'Wires', icon: ICONS.wire, set: on => { for (const w of wireMeshes) w.visible = on; }},
     {label: 'Pins', icon: ICONS.tag, set: on => { pinsLayer = on; }},
   ]);
-  const layerChip = (label, icon, set, on = true) => { const b = document.createElement('button'); b.className = 'layer' + (on ? ' on' : ''); b.innerHTML = icon + `<span>${label}</span>`;
+  const layerChip = (label, icon, set, on = true) => { const b = document.createElement('button'); b.className = 'layer' + (on ? ' on' : ''); b.innerHTML = icon + `<span>${label}</span>`; b.setAttribute('aria-label', label); b.title = label;
     b.onclick = () => { const v = !b.classList.contains('on'); b.classList.toggle('on', v); set(v); }; layersEl.insertBefore(b, layersEl.firstChild); return b; };
 
   // the printed body, brought into the breadboard's frame from where Archie says the breadboard sits in it. With a
@@ -334,7 +334,7 @@ export function mountAssembly(el, data, onSelect) {
   }
   const tex = new THREE.TextureLoader(), screens = partGroups.map(g => g.screen).filter(Boolean);
   function showScreen(url) { for (const g of screens) { g.material.map = url ? tex.load(url) : null; g.material.color.set(url ? '#ffffff' : '#0c0c0c'); g.material.needsUpdate = true; } }
-  const hb = document.createElement('button'); hb.className = 'layer homebtn on'; hb.innerHTML = ICONS.home + '<span>Home</span>';
+  const hb = document.createElement('button'); hb.className = 'layer homebtn on'; hb.innerHTML = ICONS.home + '<span>Reset view</span>'; hb.title = 'Put the camera back where it started'; hb.setAttribute('aria-label', 'Reset view');
   hb.onclick = home; hud.querySelector('.layers').appendChild(hb);
 
   let alive = true; (function loop() { if (!alive) return; requestAnimationFrame(loop); ctl.update();
