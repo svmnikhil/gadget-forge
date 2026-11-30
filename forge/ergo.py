@@ -121,7 +121,7 @@ def judge(things, bounds, top, usb_faces, use):
             elif along < 0.7:
                 why.append(f"'{a}' and '{b}' sit {'side by side' if axis else 'one above the other'}, not {word} each other: the person has to learn them")
     for t in [t for t in things if t["kind"] == "display" and t.get("on_its_side")]:
-        terms["sight"] += 1.0
+        terms["sight"] += 3.0                  # the firmware is written before the body and is not told: this is close to ruled out
         why.append("the screen lies on its side to the person: the firmware would have to draw every picture turned a quarter turn")
     if grip != "none":
         for s in screens:
