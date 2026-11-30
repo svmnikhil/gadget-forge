@@ -390,5 +390,5 @@ async function bench(){try{const b=await (await fetch('/bench?user='+USER)).json
   c.innerHTML=b.onboarded?`<b>Your bench</b><span>${esc(nm(b.boards,b.settings.boardId)||'No board chosen')} · ${esc(nm(b.breadboards,b.settings.breadboardId))} · ${esc(b.printer.name)}</span><i>Bench settings →</i>`
     :`<b>Set up your bench first</b><span>Tell GadgetForge which dev board, breadboard and 3D printer you have.</span><i>Set up</i>`;
   c.classList.toggle('todo',!b.onboarded)}catch(e){}}
-$('acct').textContent=USER[0].toUpperCase();bench();route();setInterval(()=>{if(location.hash!=='#/new'&&!sheetSlug)tick()},1500);
+$('acct').textContent=USER[0].toUpperCase();addEventListener('scroll',()=>document.body.classList.toggle('scrolled',scrollY>40),{passive:true});bench();route();setInterval(()=>{if(location.hash!=='#/new'&&!sheetSlug)tick()},1500);
 </script></body></html>

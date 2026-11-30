@@ -292,6 +292,12 @@ input.measure.saved{border-color:var(--go,#2e7d60)}
 .acct.on{background:var(--ink);color:var(--paper)}
 /* The home page shows the name as its heading, so its bar shows only the account circle. */
 .at-home .bar .brand{visibility:hidden}
+/* On the home page the bar disappears into the page: the account circle sits on it, and once the list scrolls it
+   floats above the cards. The empty bar lets clicks through to what is under it. */
+.at-home .bar{background:transparent;border-bottom-color:transparent;pointer-events:none}
+.at-home .bar>*{pointer-events:auto}
+.at-home .acct{transition:box-shadow .15s,width .15s,height .15s}
+.at-home.scrolled .acct{width:44px;height:44px;font-size:17px;background:var(--surface);border-color:var(--ink);box-shadow:0 6px 18px -6px rgba(22,33,31,.45)}
 .homerow{margin-top:30px}
 .jk,.stepk{text-transform:none;letter-spacing:0;font-size:12.5px}
 /* cards */
