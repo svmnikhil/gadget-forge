@@ -16,9 +16,9 @@
     "PLUGIN_SOURCE": "saisturaga/gadgetforge-runner",
     "REMIX_READY": "0"
   }
-  // The site's address. Buy gadgetforge.dev in Cloudflare (Domains, Register), then uncomment: Cloudflare makes the
+  // The site's address. Once gadgetforge.app is in this Cloudflare account, uncomment: Cloudflare makes the
   // DNS record and certificate on deploy. Until then the site answers at gadgetforge-community.<you>.workers.dev.
-  // "routes": [{ "pattern": "gadgetforge.dev", "custom_domain": true }],
+  // "routes": [{ "pattern": "gadgetforge.app", "custom_domain": true }],
   // Secrets, set with `wrangler secret put`: SESSION_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and
   // RELEASE_TOKEN (the same value as the GitHub repository secret GF_RELEASE_TOKEN; the build publishes with it).
 }

@@ -20,7 +20,7 @@ set -euo pipefail
 umask 022
 
 MODE="${1:-mcp}"
-SITE="${GF_SITE:-https://gadgetforge.dev}"
+SITE="${GF_SITE:-https://gadgetforge.app}"
 SITE="${SITE%/}"
 PLUGIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY_VERSION="3.12"

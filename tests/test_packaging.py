@@ -128,7 +128,7 @@ def test_offline_the_launcher_starts_the_last_version_that_installed(tmp_path):
     gf = tmp_path / "gf"
     (gf / "versions" / "2026.11.30.7").mkdir(parents=True)
     (gf / "versions" / "2026.11.30.7" / ".ready").touch()
-    (gf / "current").write_text("2026.11.30.7 " + "a" * 64 + " https://gadgetforge.dev/dl/x\n")
+    (gf / "current").write_text("2026.11.30.7 " + "a" * 64 + " https://gadgetforge.app/dl/x\n")
     r = launch("prepare", home=tmp_path)
     assert r.returncode == 0, r.stderr
     assert "using the version installed last" in r.stderr

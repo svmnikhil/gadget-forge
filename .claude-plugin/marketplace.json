@@ -13,7 +13,7 @@
       "source": "./plugin/gadgetforge",
       "description": "Design benchtop gadgets on a dev board. Claude does the design; Gadget Forge places and wires the parts, runs the engineering checks, keeps the audit ledger and shows the result in 3D.",
       "category": "hardware",
-      "homepage": "https://gadgetforge.dev"
+      "homepage": "https://gadgetforge.app"
     }
   ]
 }

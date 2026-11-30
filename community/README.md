@@ -36,19 +36,19 @@ never replacing a version, damaged uploads, withdrawing, the latest line the lau
 
 ## Put it on Cloudflare (once)
 
-1. Buy `gadgetforge.dev` in the Cloudflare dashboard (Domains, Register). `.dev` sites only work over HTTPS;
+1. `gadgetforge.app` is bought. If it was bought outside Cloudflare, add it to Cloudflare (Add a domain) and point the registrar's nameservers at the two Cloudflare gives you. `.app` sites only work over HTTPS;
    Cloudflare handles the certificate.
 2. `npx wrangler login`
 3. `npx wrangler d1 create gadgetforge-community` and put the printed `database_id` in `wrangler.jsonc`.
 4. `npx wrangler r2 bucket create gadgetforge-media`
-5. In `wrangler.jsonc`, uncomment the `routes` line for `gadgetforge.dev`, and set `ADMIN_LOGIN` to your GitHub
+5. In `wrangler.jsonc`, uncomment the `routes` line for `gadgetforge.app`, and set `ADMIN_LOGIN` to your GitHub
    login (as admin, reporting a project with the word `hide` takes it down).
-6. On GitHub, Settings, Developer settings, OAuth Apps, New: homepage `https://gadgetforge.dev`, callback
-   `https://gadgetforge.dev/auth/callback`.
+6. On GitHub, Settings, Developer settings, OAuth Apps, New: homepage `https://gadgetforge.app`, callback
+   `https://gadgetforge.app/auth/callback`.
 7. Secrets on the site: `npx wrangler secret put` for `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET`
    and `RELEASE_TOKEN` (the last two: long random strings, e.g. `openssl rand -hex 32`).
 8. In the GitHub repository, Settings, Secrets and variables, Actions:
-   - variable `GF_SITE` = `https://gadgetforge.dev`
+   - variable `GF_SITE` = `https://gadgetforge.app`
    - secret `GF_RELEASE_TOKEN` = the same value as the site's `RELEASE_TOKEN`
    - secrets `CLOUDFLARE_API_TOKEN` (a token from the "Edit Cloudflare Workers" template, with D1 edit added) and
      `CLOUDFLARE_ACCOUNT_ID`
@@ -67,7 +67,7 @@ download, and keeps a second copy as a GitHub release. Versions are `<year>.<mon
 - The site computes each release's SHA-256 from the bytes it stored. The plugin's launcher reads
   `/api/releases/latest.txt` and checks every download against it.
 - To pull back a bad release:
-  `curl -X POST https://gadgetforge.dev/api/releases/<version>/withdraw -H "authorization: Bearer $GF_RELEASE_TOKEN" -d '{}'`.
+  `curl -X POST https://gadgetforge.app/api/releases/<version>/withdraw -H "authorization: Bearer $GF_RELEASE_TOKEN" -d '{}'`.
   It stays listed and downloadable but is never offered as the latest; send `{"withdrawn": false}` to undo.
 
 ## Limits, as built

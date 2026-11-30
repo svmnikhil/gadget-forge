@@ -21,9 +21,9 @@ In Claude Code:
 ```
 
 That is all. The first time Claude starts the plugin, `bin/launch` downloads the newest Gadget Forge release from
-https://gadgetforge.dev, checks it against the checksum the site recorded, and sets up Python and the libraries
+https://gadgetforge.app, checks it against the checksum the site recorded, and sets up Python and the libraries
 with uv (a few minutes, once). New releases install the same way on a later start; the version in use keeps
-working meanwhile. To do the setup ahead of time: `curl -fsSL https://gadgetforge.dev/install.sh | bash`.
+working meanwhile. To do the setup ahead of time: `curl -fsSL https://gadgetforge.app/install.sh | bash`.
 
 Gadget Forge's crews run on your own Claude plan: the viewer starts the `claude` command you installed and
 signed in to. No API key is asked for or used. Install Claude Code and run `claude` once to sign in.

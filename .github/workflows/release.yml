@@ -7,7 +7,7 @@
 # The plugin's launcher installs the newest release the next time Claude starts it.
 #
 # Setup, once (Settings, Secrets and variables, Actions):
-#   variable GF_SITE                 https://gadgetforge.dev
+#   variable GF_SITE                 https://gadgetforge.app
 #   secret   GF_RELEASE_TOKEN        a long random string; the same value as the site's RELEASE_TOKEN secret
 #   secret   CLOUDFLARE_API_TOKEN    a Cloudflare token allowed to edit Workers, D1 and R2
 #   secret   CLOUDFLARE_ACCOUNT_ID
