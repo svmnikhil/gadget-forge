@@ -183,10 +183,25 @@ def body_folder():
     return d
 
 
-def _role_text(gate):
-    """The instructions of every crew member who works at this gate: its role, then anyone listed under `with`."""
-    files = [ROOT / "roles" / f"{name}.md" for name in [gate["role"], *gate.get("with", [])]]
-    return "\n\n".join(f.read_text() for f in files if f.exists())
+def _role_text(gate, ddir=None):
+    """The instructions of every crew member who works at this gate: its role, then anyone listed under `with`. With
+    the design's folder, each member's skills that apply to this gadget follow their role."""
+    from . import skills
+    have = skills.facts(ddir) if ddir else {"always"}
+    parts = []
+    for name in [gate["role"], *gate.get("with", [])]:
+        f = ROOT / "roles" / f"{name}.md"
+        if f.exists():
+            parts.append(f.read_text().strip())
+        if ddir:
+            parts += [text for _, text in skills.for_member(name, have)]
+    return "\n\n".join(parts)
+
+
+def _skill_names(gate, ddir):
+    from . import skills
+    have = skills.facts(ddir)
+    return {"facts": sorted(have), "skills": [n for name in [gate["role"], *gate.get("with", [])] for n, _ in skills.for_member(name, have)]}
 
 
 SCHEMAS = {"gate_choices": choices.ChoiceSet, "gate_goal_spec": GoalSpec, "gate_physics": PhysicsDesign, "gate_electrical_bench": BenchDesign, "gate_firmware_bench": FirmwareDesign,
@@ -444,7 +459,8 @@ def brief(db, job_id):
                                     sort=[("ts", -1)])
     b = {**out, "state": "design", "gate": gate["gateId"], "role": gate["role"], "attempt": attempt, "max_attempts": MAX_ATTEMPTS,
          "crew": [gate["role"], *gate.get("with", [])],
-         "role_instructions": _role_text(gate),
+         "role_instructions": _role_text(gate, ddir if gate["check"] != "gate_choices" else None),
+         **({"skills_given": _skill_names(gate, ddir)} if gate["check"] != "gate_choices" else {}),
          "previous_failure": (last_fail or {}).get("output"),
          "lessons": ledger.recent_lessons(db, job["createdBy"], gate["gateId"]),
          "submit_schema": SCHEMAS[gate["check"]].model_json_schema()}
