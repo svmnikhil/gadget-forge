@@ -60,6 +60,15 @@ gates:
     steps:
       - {kind: write, label: "phase-6/body.sc"}
       - {kind: write, label: "phase-6/body.json"}
+  - gateId: acceptance
+    role: Steve
+    check: gate_acceptance
+    dependsOn: [method]
+    # The whole gadget against the goal spec, judged by a session that did not design it. Code holds the review to
+    # its form; a blocking finding reopens the gate that owns the fault.
+    thresholds: {}
+    steps:
+      - {kind: write, label: "phase-7/acceptance.json"}
   - gateId: merge_review
     role: null
     check: human

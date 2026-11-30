@@ -42,6 +42,9 @@ def _view(slug=None):
     return f"http://localhost:{PORT}/" + (f"#/idea/{slug}" if slug else "")
 
 
+# The acceptance review is done by a session that did not design the gadget. The viewer's runner starts one for it
+# (GF_REVIEW=1); the session that designed is told to stop. In the Claude app there is one session, and it reviews.
+REVIEWER = os.environ.get("GF_SOURCE", "desktop") != "headless" or os.environ.get("GF_REVIEW") == "1"
 SOURCE = os.environ.get("GF_SOURCE", "desktop")      # desktop (the plugin) or headless (launched by the viewer)
 RUN_ID = os.environ.get("GF_RUN_ID")
 
@@ -106,7 +109,7 @@ def forge_brief(job_id: str) -> dict:
     """What the current gate needs: the role to play and its instructions, the task, reference data (board pins,
     bench parts, limits, behaviour to implement), the JSON schema to fill in, the previous failure and lessons
     from earlier failures. Read all of it before designing."""
-    return _quiet(session.brief, db(), job_id)
+    return _quiet(session.brief, db(), job_id, REVIEWER)
 
 
 @mcp.tool()
@@ -116,7 +119,7 @@ def forge_submit(job_id: str, gate: str, design: dict, lesson: str = "") -> dict
     on a pass. Returns passed, the gate's output and each check. On a failure, fix the design and submit again,
     passing `lesson` (what was wrong and the rule you will follow). Never tell the user a gate passed unless
     this returned passed: true."""
-    r = _quiet(session.submit, db(), job_id, gate, design, lesson or None)
+    r = _quiet(session.submit, db(), job_id, gate, design, lesson or None, REVIEWER)
     r["view"] = _view(session.status(db(), job_id)["slug"])
     return r
 

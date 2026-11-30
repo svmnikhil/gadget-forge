@@ -58,19 +58,27 @@ def wire_and_code(d, state, slug, msgs):
     assert session.submit(d, state["jid"], "firmware_bench", {"firmware": BENCH_FW, "rationale": "toggles on a press"})["passed"]
     from bodyhelp import body_submission
     r = session.submit(d, state["jid"], "body_bench", body_submission(board_len=165.1))
+    assert r["state"] == "review_pending", r["output"]
+
+
+def review(d, state, slug, msgs):
+    """The fresh session the runner starts for the acceptance review."""
+    from bodyhelp import acceptance
+    assert "Review the finished gadget" in msgs[0]["text"]
+    r = session.submit(d, state["jid"], "acceptance", acceptance(d, state["jid"]))
     assert r["state"] == "done", r["output"]
 
 
 def test_a_project_is_forged_end_to_end_with_nobody_present(db):
     db.settings.insert_one({"_id": "demo", "boardId": "someone-elses-board"})
-    turn, state = crew(db, [start_and_ask, spec_then_need_a_part, wire_and_code])
+    turn, state = crew(db, [start_and_ask, spec_then_need_a_part, wire_and_code, review])
     asked = []
     rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: asked.append(p) or "It should stay on after one press.")
 
-    assert rec["status"] == "done" and rec["turns"] == 3 and rec["slug"] == state["slug"] == PROJECT["id"]
+    assert rec["status"] == "done" and rec["turns"] == 4 and rec["slug"] == state["slug"] == PROJECT["id"]
     assert rec["idea"] == "Desk indicator. A light I can switch with a button."            # title and description, nothing else
     assert "example.org" not in state["seen"][0][1][0]
-    assert [g["status"] for g in rec["gates"]] == ["verified"] * 6 and rec["gates"][4]["role"] == "Linus" and rec["gates"][5]["role"] == "Archie"
+    assert [g["status"] for g in rec["gates"]] == ["verified"] * 7 and rec["gates"][6]["role"] == "Steve" and rec["gates"][4]["role"] == "Linus" and rec["gates"][5]["role"] == "Archie"
     # the test user was asked once, with the conversation, and its answer reached the crew
     assert len(asked) == 1 and "only while you hold the button" in asked[0] and "no electronics background" in asked[0]
     assert rec["questions"] == [{"asked": "Should it stay on after one press, or only while you hold the button?",
@@ -191,7 +199,7 @@ def test_the_crews_own_forges_sit_in_the_one_project_list_with_no_section_of_the
 def test_a_rerun_of_a_project_is_its_next_version_on_the_same_card(db):
     from forge import views
     for _ in range(2):
-        turn, state = crew(db, [start_and_ask, spec_then_need_a_part, wire_and_code])
+        turn, state = crew(db, [start_and_ask, spec_then_need_a_part, wire_and_code, review])
         rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: "It should stay on after one press.")
         assert rec["status"] == "done" and rec["slug"] == PROJECT["id"]
     idea = db.ideas.find_one({"userId": U, "slug": PROJECT["id"]})

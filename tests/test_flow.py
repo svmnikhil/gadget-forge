@@ -124,15 +124,20 @@ def wire_then_code(db, jid, design, lesson=None):
         r = session.submit(db, jid, "firmware_bench", {"firmware": design["firmware"], "rationale": "test"})
     if r.get("passed"):
         r = session.submit(db, jid, "body_bench", body_submission())
+    if r.get("passed"):
+        from bodyhelp import acceptance
+        assert r["state"] == "review_pending"
+        db.messages.delete_many({"source": "system", "status": "queued"})          # the reviewer's wake-up
+        r = session.submit(db, jid, "acceptance", acceptance(db, jid))
     return r
 
 
 def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     db = env
     job = session.start(db, PROMPT, "nikhil")
-    assert job["kind"] == "new" and job["gates"] == ["design_choices", "goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "body_bench"]
+    assert job["kind"] == "new" and job["gates"] == ["design_choices", "goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "body_bench", "acceptance"]
     jid = job["jobId"]
-    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 21   # planned up front
+    assert db.actions.count_documents({"jobId": db.jobs.find_one()["_id"], "status": "pending"}) == 24   # planned up front
 
     b = session.brief(db, jid)
     assert b["state"] == "design" and b["gate"] == "goal_spec" and "acceptance" in b["submit_schema"]["properties"]
@@ -177,12 +182,15 @@ def test_new_idea_retries_with_a_lesson_then_lands_on_main(env):
     r = session.submit(db, jid, "body_bench", body_submission(length=60))
     assert not r["passed"] and "large enough for the breadboard" in r["output"]
     r = session.submit(db, jid, "body_bench", body_submission(), lesson="The body is a shell with an opening for the USB cable.")
-    assert r["passed"] and r["state"] == "done" and r["commit"], r["output"]
+    assert r["passed"] and r["state"] == "review_pending", r["output"]
     assert "Solidcraft is not installed" in r["output"]                                # tests run without the CAD program
+    from bodyhelp import acceptance
+    r = session.submit(db, jid, "acceptance", acceptance(db, jid))                     # Steve's review, then it lands
+    assert r["passed"] and r["state"] == "done" and r["commit"], r["output"]
     assert "cover" not in json.dumps(views.summary(db, session._job(db, jid))["notProven"])
 
     j = db.jobs.find_one()
-    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 6
+    assert j["status"] == "done" and [g["status"] for g in j["gates"]] == ["verified"] * 7
     assert db.ideas.find_one({"slug": j["ideaSlug"]})["mainSha"] == r["commit"]
     assert (gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-5" / "connections.json").exists()
     p6 = gitops.repo() / "ideas" / "nikhil" / j["ideaSlug"] / "phase-6"
@@ -212,9 +220,9 @@ def test_change_to_an_existing_idea_ends_in_a_merge_review(env):
     run_to_electrical(db, first["jobId"])
     wire_then_code(db, first["jobId"], bench_submission())
     change = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])
-    assert change["kind"] == "evolve" and change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "body_bench", "merge_review"]
+    assert change["kind"] == "evolve" and change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "body_bench", "acceptance", "merge_review"]
     jid = change["jobId"]
-    assert db.actions.count_documents({"jobId": ledger_id(jid), "status": "pending"}) == 22      # the merge review adds one
+    assert db.actions.count_documents({"jobId": ledger_id(jid), "status": "pending"}) == 25      # the merge review adds one
     run_to_electrical(db, jid)
     r = wire_then_code(db, jid, bench_submission("330"))
     assert r["passed"] and r["state"] == "awaiting_merge"
