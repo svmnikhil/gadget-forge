@@ -49,15 +49,48 @@ SOURCE = os.environ.get("GF_SOURCE", "desktop")      # desktop (the plugin) or h
 RUN_ID = os.environ.get("GF_RUN_ID")
 
 
+def _port_open():
+    with socket.socket() as s:
+        return s.connect_ex(("127.0.0.1", PORT)) == 0
+
+
+def _older_viewer_quit():
+    """A viewer from another installed version is on the port: ask it to step aside (it refuses while a crew works,
+    and then keeps serving until the next start). True when the port is free for this version."""
+    import time
+    import urllib.request
+    from forge import paths
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/app/version", timeout=3) as r:
+            there = json.loads(r.read())
+    except Exception:
+        return False                                # not a viewer we can talk to: leave it alone
+    if there.get("version") == paths.version() or there.get("busy"):
+        return False
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{PORT}/app/quit", method="POST", data=b"")
+        with urllib.request.urlopen(req, timeout=3) as r:
+            if not json.loads(r.read()).get("quitting"):
+                return False
+    except Exception:
+        return False
+    for _ in range(40):
+        time.sleep(0.25)
+        if not _port_open():
+            return True
+    return False
+
+
 def start_viewer():
     """The viewer runs as its own process so it, and the conversations it runs, outlive the Claude desktop app."""
-    with socket.socket() as s:
-        if s.connect_ex(("127.0.0.1", PORT)) == 0:
+    if _port_open():
+        if not _older_viewer_quit():
             return                                  # already running (another session, or python -m gadgetforge)
     import subprocess
-    root = Path(__file__).resolve().parent.parent
-    (root / "data").mkdir(exist_ok=True)
-    log = open(root / "data" / "viewer.log", "ab")
+    from forge import paths
+    root = paths.CODE
+    paths.data().mkdir(parents=True, exist_ok=True)
+    log = open(paths.data() / "viewer.log", "ab")
     subprocess.Popen([sys.executable, "-m", "gadgetforge"], cwd=str(root), stdin=subprocess.DEVNULL, stdout=log,
                      stderr=log, env={**os.environ, "GF_NO_BROWSER": "1", "GF_PORT": str(PORT)},
                      start_new_session=True)

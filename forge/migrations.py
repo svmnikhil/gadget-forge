@@ -16,6 +16,8 @@ from pathlib import Path
 from bson import json_util
 from pymongo import ASCENDING
 
+from . import paths
+
 ROOT = Path(__file__).resolve().parent.parent
 
 VALIDATORS = {
@@ -191,7 +193,7 @@ def _backup(db, to_version):
     names = [n for n in db.list_collection_names() if not n.startswith("system.")]
     if not any(db[n].estimated_document_count() for n in names):
         return None
-    out = ROOT / "data" / f"backup-v{to_version}-{time.strftime('%Y%m%d-%H%M%S')}"
+    out = paths.data() / f"backup-v{to_version}-{time.strftime('%Y%m%d-%H%M%S')}"
     out.mkdir(parents=True, exist_ok=True)
     for n in names:
         with open(out / f"{n}.jsonl", "w") as f:

@@ -7,13 +7,17 @@ import os
 import sys
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parent.parent
+from . import paths as _paths
+
+_ROOT = _paths.CODE
 
 try:
     from dotenv import load_dotenv
-    if not (_ROOT / ".env").exists() and (_ROOT / ".env.example").exists():
-        (_ROOT / ".env").write_text((_ROOT / ".env.example").read_text())
-    load_dotenv(_ROOT / ".env", override=True)
+    _env = _paths.env_file()
+    if not _env.exists() and (_ROOT / ".env.example").exists():
+        _env.parent.mkdir(parents=True, exist_ok=True)
+        _env.write_text((_ROOT / ".env.example").read_text())
+    load_dotenv(_env, override=True)
 except ImportError:
     pass
 

@@ -480,16 +480,22 @@ class UpdateAsk(BaseModel):
 
 @app.get("/update")
 def update_status():
+    from forge import paths
     from gadgetforge import update as upd
     from swarm.gate import GATE
+    if paths.packaged():                    # the plugin's launcher installs new versions; there is no checkout to pull
+        return {"packaged": True, "version": paths.version(), "running": GATE.state()["running"]}
     return {**upd.status(), "running": GATE.state()["running"]}
 
 
 @app.post("/update")
 def update_now(body: UpdateAsk):
     """Fetch the branch, check the new code loads, then restart on it. Refused while a session runs."""
+    from forge import paths
     from gadgetforge import update as upd
     from swarm.gate import GATE
+    if paths.packaged():
+        raise HTTPException(409, "This copy came from the plugin: new versions install themselves the next time Claude starts it.")
     try:
         r = upd.update(body.branch, busy=lambda: bool(GATE.state()["running"] or GATE.state()["peopleWaiting"]))
     except upd.UpdateRefused as e:
@@ -865,10 +871,28 @@ def share(slug: str, body: Share):
 
 
 def _app_version():
-    try:
-        return json.loads((Path(__file__).resolve().parent.parent / "plugin" / "gadgetforge" / ".claude-plugin" / "plugin.json").read_text())["version"]
-    except Exception:
-        return None
+    from forge import paths
+    return paths.version()
+
+
+@app.get("/app/version")
+def app_version():
+    """Which install is serving: the plugin's launcher asks before reusing a viewer that is already running."""
+    from forge import paths
+    r = runner()
+    return {"version": paths.version(), "home": str(paths.home()), "busy": bool(getattr(r, "active", None))}
+
+
+@app.post("/app/quit")
+def app_quit(request: Request):
+    """Hand the port to a newer version. Only from this computer, and never while a crew is working: a running forge
+    is not cut off; the newer version takes over the next time nothing is running."""
+    if (request.client.host if request.client else "") not in ("127.0.0.1", "::1", "localhost", "testclient"):
+        raise HTTPException(403, "only from this computer")
+    if getattr(runner(), "active", None):
+        return {"quitting": False, "reason": "a crew is working"}
+    threading.Timer(0.3, lambda: os.kill(os.getpid(), signal.SIGTERM)).start()
+    return {"quitting": True}
 
 
 class SiteSettings(BaseModel):

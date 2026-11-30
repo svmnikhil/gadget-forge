@@ -1,7 +1,17 @@
 {
   "name": "gadgetforge",
-  "version": "0.1.0",
   "description": "Design benchtop gadgets on a dev board. Claude does the design; Gadget Forge places and wires the parts, runs the engineering checks, keeps the audit ledger and shows the result in 3D.",
-  "author": { "name": "Nikhil" },
-  "keywords": ["hardware", "electronics", "arduino", "breadboard", "3d-printing"]
+  "author": {
+    "name": "Nikhil",
+    "url": "https://github.com/saisturaga"
+  },
+  "keywords": [
+    "hardware",
+    "electronics",
+    "arduino",
+    "breadboard",
+    "3d-printing"
+  ],
+  "homepage": "https://gadgetforge.dev",
+  "repository": "https://github.com/saisturaga/gadgetforge-runner"
 }

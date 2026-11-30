@@ -5,7 +5,8 @@ from pathlib import Path
 
 
 def repo():
-    return Path(os.environ.get("IDEAS_REPO", "./ideas-repo")).resolve()
+    from . import paths
+    return paths.ideas_repo()
 
 
 def git(*args):

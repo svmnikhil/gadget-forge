@@ -20,7 +20,8 @@ from pydantic import BaseModel, Field, ValidationError
 from . import ledger
 
 ROOT = Path(__file__).resolve().parent.parent
-FETCHED = ROOT / "data" / "catalogue" / "fetched.json"
+from . import paths as _paths
+FETCHED = _paths.data() / "catalogue" / "fetched.json"
 PITCH_MM = 2.54                      # a breadboard's hole spacing
 RAILS_V = (5.0, 3.3)                 # what the dev board can supply
 FUNCTIONS = {"power": "supply in", "ground": "ground", "i2c_sda": "I2C data (SDA)", "i2c_scl": "I2C clock (SCL)",

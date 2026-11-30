@@ -3,7 +3,7 @@
 No account, no IP access list, works offline. On first use this downloads the official Community
 binary from MongoDB's servers (it is never bundled with the plugin), starts it on Gadget Forge's own
 port as a single-node replica set (change streams need one), and leaves it running as a quiet local
-daemon. Data lives in data/db inside the repo, gitignored: deleting the repo deletes the queue,
+daemon. Data lives in data/db under GF_HOME (the checkout itself when run from one): deleting it deletes the queue,
 ledger and lessons, but never the designs, which live in the ideas git repository.
 
 Pointing MONGODB_URI at Atlas (or any MongoDB) in .env opts out of all of this.
@@ -19,13 +19,16 @@ import urllib.request
 from pathlib import Path
 
 MONGOD_VERSION = "8.0.38"      # pinned; bumping it is a deliberate change (see migrations.py)
-ROOT = Path(__file__).resolve().parent.parent
-_PIN = ROOT / "data" / "PORT"
+from . import paths
+
+ROOT = paths.CODE
+DATA = paths.data()
+_PIN = DATA / "PORT"
 # default moved off 27817; an existing data dir keeps the port its replica set was initiated
 # with (the recorded rs config names 127.0.0.1:<port>), so old installs are never stranded.
 # A data dir from before the pin file existed is a 27817-era install.
 PORT = (int(_PIN.read_text().strip()) if _PIN.exists()
-        else 27817 if (ROOT / "data" / "db").exists()
+        else 27817 if (DATA / "db").exists()
         else int(os.environ.get("GF_DB_PORT", "27610")))
 REPLSET = "gf"
 URI = f"mongodb://127.0.0.1:{PORT}/?directConnection=true"
@@ -49,7 +52,7 @@ def _tarball():
 
 
 def _mongod():
-    return ROOT / ".mongodb" / MONGOD_VERSION / "bin" / "mongod"
+    return paths.mongodb() / MONGOD_VERSION / "bin" / "mongod"
 
 
 def ensure_binary():
@@ -60,13 +63,13 @@ def ensure_binary():
     url = _tarball()
     dest = exe.parent.parent
     _say(f"first run: downloading MongoDB Community {MONGOD_VERSION} ({url})")
-    tmp = ROOT / ".mongodb" / "download.tgz"
+    tmp = paths.mongodb() / "download.tgz"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     urllib.request.urlretrieve(url, tmp)
     with tarfile.open(tmp) as tf:
         top = tf.getnames()[0].split("/")[0]
-        tf.extractall(ROOT / ".mongodb")
-    (ROOT / ".mongodb" / top).rename(dest)
+        tf.extractall(paths.mongodb())
+    (paths.mongodb() / top).rename(dest)
     tmp.unlink()
     exe.chmod(0o755)
     out = subprocess.run([str(exe), "--version"], capture_output=True, text=True)
@@ -92,7 +95,7 @@ def ensure_running():
     c = _ping(MongoClient)
     if c is None:
         exe = ensure_binary()
-        data, logs = ROOT / "data" / "db", ROOT / "data"
+        data, logs = DATA / "db", DATA
         data.mkdir(parents=True, exist_ok=True)
         if not _PIN.exists():
             _PIN.write_text(str(PORT))  # the replica set is initiated with this host:port; pin it
@@ -139,5 +142,5 @@ def stop():
 
 
 def disk_usage_mb():
-    d = ROOT / "data" / "db"
+    d = DATA / "db"
     return round(sum(f.stat().st_size for f in d.rglob("*") if f.is_file()) / 1e6, 1) if d.exists() else 0.0

@@ -8,6 +8,14 @@
 //   PUT  /api/listings/<id>/design     the design folder as a zip, so anyone can check it again or remix it
 //   GET  /api/listings?q=              listed projects, for the app's search
 // A listing is shown only once it meets the same five rules the app shows the maker.
+//
+// Releases of the plugin, published by the GitHub workflow on every push to main (RELEASE_TOKEN as the Bearer):
+//   PUT  /api/releases/<version>          the archive; kept for good, never replaced
+//   POST /api/releases/<version>/withdraw {"withdrawn": true|false}: never offered as the latest, still downloadable
+//   GET  /api/releases                    every release, newest first
+//   GET  /api/releases/latest[.txt]       what the launcher installs; .txt is one line: <version> <sha256> <url>
+//   GET  /api/releases/<version>[.txt]
+//   GET  /dl/<version>/<file>             the archive;  GET /install.sh  sets up the newest release ahead of time
 
 import { esc, homePage, projectPage, makerPage, getPage, keyPage, signinPage, messagePage } from "./html.js";
 import { safeName, videoSeconds, tooLong, MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, MAX_VIDEO_S, NEED_PHOTOS, NEED_VIDEOS } from "./media.js";
@@ -210,6 +218,90 @@ async function serveObject(req, env, key, download) {
   return new Response(obj.body, { headers: h });
 }
 
+// ---------------------------------------------------------------- releases of the plugin
+
+const MAX_RELEASE_BYTES = 80 * 1024 * 1024;
+const VERSION_RE = /^\d{4}\.\d{1,2}\.\d{1,2}\.\d+$/;
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+async function releaseAllowed(req, env) {
+  const tok = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!env.RELEASE_TOKEN || !tok) return false;
+  const [a, b] = await Promise.all([crypto.subtle.digest("SHA-256", enc.encode(tok)), crypto.subtle.digest("SHA-256", enc.encode(env.RELEASE_TOKEN))]);
+  return crypto.subtle.timingSafeEqual(a, b);
+}
+
+function releaseOut(origin, r) {
+  return { version: r.version, build: r.build, file: r.file, sha256: r.sha256, bytes: r.bytes, commit: r.commit_sha,
+    subject: r.subject, created: r.created, withdrawn: !!r.withdrawn, url: `${origin}/dl/${r.version}/${r.file}` };
+}
+
+const releaseLine = (r) => new Response(`${r.version} ${r.sha256} ${r.url}\n`, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+
+async function latestRelease(env) {
+  return env.DB.prepare("SELECT * FROM releases WHERE withdrawn = 0 ORDER BY build DESC LIMIT 1").first();
+}
+
+async function listReleases(env, limit = 500) {
+  return (await env.DB.prepare("SELECT * FROM releases ORDER BY build DESC LIMIT ?").bind(limit).all()).results;
+}
+
+async function putRelease(req, env, version) {
+  if (!VERSION_RE.test(version)) return fail("The version must look like 2026.11.30.57.");
+  const build = Number(version.split(".")[3]);
+  const commit = (req.headers.get("x-commit") || "").toLowerCase();
+  if (!/^[0-9a-f]{40}$/.test(commit)) return fail("x-commit must be the full commit id the release was built from.");
+  let subject = "";
+  try { subject = decodeURIComponent(req.headers.get("x-subject") || "").slice(0, 300); } catch { subject = ""; }
+  const len = Number(req.headers.get("content-length") || 0);
+  if (len > MAX_RELEASE_BYTES) return fail("That archive is too large.", 413);
+  const buf = await req.arrayBuffer();
+  if (buf.byteLength > MAX_RELEASE_BYTES) return fail("That archive is too large.", 413);
+  const head = new Uint8Array(buf.slice(0, 2));
+  if (buf.byteLength < 100 || head[0] !== 0x1f || head[1] !== 0x8b) return fail("A release is a .tar.gz archive.", 422);
+  const sha = hex(await crypto.subtle.digest("SHA-256", buf));
+  const claimed = (req.headers.get("x-sha256") || "").toLowerCase();
+  if (claimed && claimed !== sha) return fail("The archive arrived damaged: its checksum does not match the one sent with it. Upload it again.", 422);
+  const origin = env.__origin;
+  const have = await env.DB.prepare("SELECT * FROM releases WHERE version = ?").bind(version).first();
+  if (have) return have.sha256 === sha ? json({ ...releaseOut(origin, have), existed: true })
+    : fail(`Release ${version} already exists with different contents. Releases are kept as they were published and never replaced.`, 409);
+  const clash = await env.DB.prepare("SELECT version FROM releases WHERE build = ?").bind(build).first();
+  if (clash) return fail(`Build ${build} is already release ${clash.version}.`, 409);
+  const file = `gadgetforge-${version}.tar.gz`;
+  await env.MEDIA.put(`rel/${version}/${file}`, buf, { sha256: sha,
+    httpMetadata: { contentType: "application/gzip", cacheControl: "public, max-age=31536000, immutable" } });
+  await env.DB.prepare(`INSERT INTO releases (version, build, file, sha256, bytes, commit_sha, subject, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(version, build, file, sha, buf.byteLength, commit, subject || null, now()).run();
+  return json(releaseOut(origin, await env.DB.prepare("SELECT * FROM releases WHERE version = ?").bind(version).first()), 201);
+}
+
+function installScript(origin, r, source) {
+  const https = r.url.startsWith("https://") ? "--proto '=https' --tlsv1.2 " : "";
+  return `#!/bin/bash
+# Sets up GadgetForge ${r.version} on this computer ahead of time, so the plugin's first start is quick.
+# From ${origin}/install.sh. It downloads the release, checks it against the site's checksum, and runs the
+# release's own launcher. Nothing outside ~/Library/Application Support/GadgetForge is changed.
+set -euo pipefail
+V='${r.version}'
+SHA='${r.sha256}'
+URL='${r.url}'
+tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+echo "Downloading GadgetForge $V ..."
+curl -fsSL ${https}--retry 2 -o "$tmp/gf.tgz" "$URL"
+if command -v shasum >/dev/null 2>&1; then got="$(shasum -a 256 "$tmp/gf.tgz" | cut -d' ' -f1)"; else got="$(sha256sum "$tmp/gf.tgz" | cut -d' ' -f1)"; fi
+[ "$got" = "$SHA" ] || { echo "The download did not match its checksum; nothing was installed." >&2; exit 1; }
+tar -xzf "$tmp/gf.tgz" -C "$tmp" plugin/gadgetforge/bin/launch
+GF_SITE='${origin}' GF_VERSION="$V" bash "$tmp/plugin/gadgetforge/bin/launch" prepare
+cat <<'NEXT'
+
+GadgetForge is set up. Last step, in Claude Code:
+  /plugin marketplace add ${source}
+  /plugin install gadgetforge@gadgetforge
+NEXT
+`;
+}
+
 // ---------------------------------------------------------------- sign in with GitHub
 
 async function githubStart(req, env, url) {
@@ -253,6 +345,25 @@ export default {
       // the app's API
       if (p.startsWith("/api/")) {
         if (p === "/api/listings" && m === "GET") return json({ listings: await search(env, url.searchParams.get("q"), 60) });
+        let rel;
+        if (p === "/api/releases" && m === "GET") return json({ releases: (await listReleases(env)).map((r) => releaseOut(url.origin, r)) });
+        if ((rel = p.match(/^\/api\/releases\/([0-9.]+|latest)(\.txt)?$/))) {
+          if (m === "PUT" && !rel[2] && rel[1] !== "latest") {
+            if (!(await releaseAllowed(req, env))) return fail("Releases are published by GadgetForge's build only.", 401);
+            return putRelease(req, env, rel[1]);
+          }
+          if (m !== "GET") return fail("", 405);
+          const row = rel[1] === "latest" ? await latestRelease(env) : await env.DB.prepare("SELECT * FROM releases WHERE version = ?").bind(rel[1]).first();
+          if (!row) return rel[2] ? new Response("no release\n", { status: 404 }) : fail("No such release.", 404);
+          const out = releaseOut(url.origin, row);
+          return rel[2] ? releaseLine(out) : json(out);
+        }
+        if ((rel = p.match(/^\/api\/releases\/([0-9.]+)\/withdraw$/)) && m === "POST") {
+          if (!(await releaseAllowed(req, env))) return fail("Releases are published by GadgetForge's build only.", 401);
+          const b = await req.json().catch(() => ({}));
+          const r2 = await env.DB.prepare("UPDATE releases SET withdrawn = ? WHERE version = ?").bind(b.withdrawn === false ? 0 : 1, rel[1]).run();
+          return r2.meta.changes ? json({ version: rel[1], withdrawn: b.withdrawn !== false }) : fail("No such release.", 404);
+        }
         const who = await maker(req, env);
         if (!who) return fail("Connect GadgetForge to your account first: sign in on the community site and make a key.", 401);
         if (p === "/api/listings" && m === "PUT") return upsertListing(env, who, await req.json());
@@ -265,7 +376,19 @@ export default {
         }
         return fail("Not found", 404);
       }
-      if (p.startsWith("/media/")) return serveObject(req, env, decodeURIComponent(p.slice(7)));
+      // only project photos and videos: design zips and releases have their own routes and rules
+      if (p.startsWith("/media/l/")) return serveObject(req, env, decodeURIComponent(p.slice(7)));
+      if (p.startsWith("/media/")) return new Response("Not found", { status: 404 });
+      let d;
+      if ((d = p.match(/^\/dl\/([0-9.]+)\/(gadgetforge-[0-9.]+\.tar\.gz)$/))) {
+        const row = await env.DB.prepare("SELECT version, file FROM releases WHERE version = ? AND file = ?").bind(d[1], d[2]).first();
+        return row ? serveObject(req, env, `rel/${row.version}/${row.file}`, row.file) : new Response("Not found", { status: 404 });
+      }
+      if (p === "/install.sh") {
+        const row = await latestRelease(env);
+        if (!row) return new Response("echo 'No GadgetForge release has been published yet.' >&2; exit 1\n", { status: 404, headers: { "content-type": "text/plain" } });
+        return new Response(installScript(url.origin, releaseOut(url.origin, row), env.PLUGIN_SOURCE), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+      }
       if (p === "/robots.txt") return new Response(`User-agent: *\nAllow: /\nSitemap: ${url.origin}/sitemap.xml\n`);
       if (p === "/sitemap.xml") {
         const rows = (await env.DB.prepare(`SELECT id, slug, updated FROM listings WHERE ${LISTED} ORDER BY updated DESC LIMIT 5000`).all()).results;
@@ -274,7 +397,10 @@ export default {
 
       const you = await me(req, env);
       if (p === "/" && m === "GET") return html(homePage({ listings: await search(env, url.searchParams.get("q")), q: url.searchParams.get("q"), me: you, origin: url.origin }));
-      if (p === "/get") return html(getPage({ me: you, source: env.PLUGIN_SOURCE, origin: url.origin }));
+      if (p === "/get") {
+        const releases = (await listReleases(env, 200)).map((r) => releaseOut(url.origin, r));
+        return html(getPage({ me: you, source: env.PLUGIN_SOURCE, origin: url.origin, releases, latest: releases.find((r) => !r.withdrawn) }));
+      }
       if (p === "/signin" && m === "GET") return you ? redirect("/m/" + you.login) : html(signinPage({ dev, next: url.searchParams.get("next") }));
       if (p === "/signin" && m === "POST" && dev) {        // local testing only: no GitHub
         const f = await req.formData();

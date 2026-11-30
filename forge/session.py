@@ -19,7 +19,7 @@ from typing import Optional
 from bson import ObjectId
 from pydantic import BaseModel, Field, ValidationError
 
-from . import bench, choices, gitops, hashes, ledger, thread
+from . import bench, choices, gitops, hashes, ledger, paths, thread
 from . import gates as gate_checks
 from .learnings import write_learning
 from .plan import gate_defs
@@ -206,7 +206,7 @@ def body_folder():
     folder allowed, so the path is the same on both sides."""
     run = os.environ.get("GF_RUN_ID")
     d = Path(os.environ["GF_BODY_DIR"]) if os.environ.get("GF_BODY_DIR") else \
-        (ROOT / "data" / "runs" / run / "body") if run else (ROOT / "data" / "work" / "body")
+        (paths.data() / "runs" / run / "body") if run else (paths.data() / "work" / "body")
     d.mkdir(parents=True, exist_ok=True)
     return d
 

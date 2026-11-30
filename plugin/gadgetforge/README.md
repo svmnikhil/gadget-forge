@@ -13,11 +13,28 @@ your computer and does the placing, wiring, checking, record-keeping and the 3D 
 
 ## Setup
 
-1. Have the Gadget Forge repository at `~/Desktop/code/gadgetforge-runner` (or set `GADGETFORGE_HOME` to its folder).
-2. Run `start.command` in that folder once (Python environment and dependencies; no accounts, no keys).
-3. Install this plugin and restart Claude. On first use Gadget Forge downloads MongoDB Community once
-   (~120 MB, from MongoDB's own servers) and runs it locally; all data stays on this computer. Optional:
-   a `MONGODB_URI` line in the repo's `.env` switches to Atlas for a database shared between computers.
+In Claude Code:
+
+```
+/plugin marketplace add saisturaga/gadgetforge-runner
+/plugin install gadgetforge@gadgetforge
+```
+
+That is all. The first time Claude starts the plugin, `bin/launch` downloads the newest Gadget Forge release from
+https://gadgetforge.dev, checks it against the checksum the site recorded, and sets up Python and the libraries
+with uv (a few minutes, once). New releases install the same way on a later start; the version in use keeps
+working meanwhile. To do the setup ahead of time: `curl -fsSL https://gadgetforge.dev/install.sh | bash`.
+
+Gadget Forge's crews run on your own Claude plan: the viewer starts the `claude` command you installed and
+signed in to. No API key is asked for or used. Install Claude Code and run `claude` once to sign in.
+
+Where things live on a Mac: `~/Library/Application Support/GadgetForge` (your data, your designs and each
+installed version). `bash bin/launch where` prints it. On first use Gadget Forge downloads MongoDB Community
+once (~120 MB, from MongoDB's own servers) and runs it locally; a `MONGODB_URI` line in that folder's `.env`
+switches to Atlas.
+
+Developing Gadget Forge itself: a checkout at `~/Desktop/code/gadgetforge-runner` (or `GADGETFORGE_HOME`) with
+its `.venv` is used instead of the installed versions. Set `GF_PACKAGED=1` to try the installed ones.
 
 ## Usage
 

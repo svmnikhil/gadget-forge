@@ -102,15 +102,37 @@ export function makerPage({ maker, listings, drafts, me, origin }) {
   return page({ title: `${maker.login} · GadgetForge`, desc: `Projects built by ${maker.login} with GadgetForge.`, body, me, url: `${origin}/m/${maker.login}` });
 }
 
-export function getPage({ me, source, origin }) {
+function size(bytes) {
+  return bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+}
+
+function day(t) {
+  return new Date(t * 1000).toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+function versionRows(releases, source) {
+  return releases.map((r) => `<tr${r.withdrawn ? ' class="withdrawn"' : ""}>
+    <td class="v"><a href="${esc(r.url)}" download>${esc(r.version)}</a>${r.withdrawn ? '<span class="tag">Withdrawn</span>' : ""}</td>
+    <td>${esc(day(r.created))}</td>
+    <td class="what">${r.subject ? esc(r.subject) : ""} <a class="sha" href="https://github.com/${esc(source)}/commit/${esc(r.commit)}" title="The commit this version was built from">${esc(r.commit.slice(0, 7))}</a></td>
+    <td class="num">${esc(size(r.bytes))}</td>
+    <td><code title="SHA-256 ${esc(r.sha256)}">${esc(r.sha256.slice(0, 12))}…</code></td></tr>`).join("");
+}
+
+export function getPage({ me, source, origin, latest, releases = [] }) {
   const body = `<section class="home narrow get"><h1 class="h2">Get GadgetForge</h1>
   <p class="lede">GadgetForge is a free plugin for Claude. Describe a gadget and a crew of AI engineers designs it for the dev board you own: wiring, firmware and a printable body, each checked before you build it.</p>
-  <h2>What you need</h2><ul class="plain"><li>A Mac (Windows and Linux are not supported yet)</li><li>A paid Claude plan (Pro or Max). GadgetForge runs on your plan's usage, never on an API key.</li><li>The Claude desktop app or Claude Code</li></ul>
+  <h2>What you need</h2><ul class="plain"><li>A Mac, Apple silicon or Intel. Windows and Linux are not supported yet.</li><li>A paid Claude plan (Pro or Max). GadgetForge's crews run on your plan's usage, never on an API key.</li><li>Claude Code, signed in: run <code>claude</code> once in Terminal.</li></ul>
   <h2>Install</h2><p>In Claude Code, run:</p>
   <pre class="cmd"><code>/plugin marketplace add ${esc(source)}
 /plugin install gadgetforge@gadgetforge</code></pre>
-  <p>Then say “forge a desk lamp with a dimmer knob”. The first run sets up its tools on your computer and opens the GadgetForge window.</p>
-  <h2>Share what you build</h2><p>${me ? `<a class="btn" href="/key">Connect GadgetForge to your account</a>` : `<a class="btn" href="/signin">Sign in with GitHub</a>, then connect GadgetForge to your account.`} Your project is listed once it has a video of it working and three photos.</p></section>`;
+  <p>Then say “forge a desk lamp with a dimmer knob”. The first start downloads ${latest ? `GadgetForge <strong>${esc(latest.version)}</strong>` : "GadgetForge"}, checks it against the checksum below and sets up its tools, which takes a few minutes once. New versions install themselves the same way.</p>
+  ${latest ? `<p>To set up ahead of time instead, run this in Terminal:</p><pre class="cmd"><code>curl -fsSL ${esc(origin)}/install.sh | bash</code></pre>` : ""}
+  <h2>Share what you build</h2><p>${me ? `<a class="btn" href="/key">Connect GadgetForge to your account</a>` : `<a class="btn" href="/signin">Sign in with GitHub</a>, then connect GadgetForge to your account.`} Your project is listed once it has a video of it working and three photos.</p>
+  <h2 id="versions">Every version</h2>
+  ${releases.length ? `<p>Each change to GadgetForge is published here as it is made, and every earlier version stays. To stay on one, put <code>GF_VERSION=&lt;version&gt;</code> in the plugin's environment.</p>
+  <div class="versions-wrap"><table class="versions"><thead><tr><th>Version</th><th>Published</th><th>Change</th><th class="num">Size</th><th>SHA-256</th></tr></thead>
+  <tbody>${versionRows(releases, source)}</tbody></table></div>` : `<p>No version has been published yet.</p>`}</section>`;
   return page({ title: "Get GadgetForge", desc: "A free Claude plugin that designs gadgets for the dev board you own and checks them before you build.", body, me, url: origin + "/get" });
 }
 

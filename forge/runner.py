@@ -18,15 +18,16 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 import uuid
 from pathlib import Path
 
-from . import ledger, solidcraft, thread, toolchain
+from . import ledger, paths, solidcraft, thread, toolchain
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNS = ROOT / "data" / "runs"
+RUNS = paths.data() / "runs"
 SERVER = "gadgetforge"
 ALLOWED = ["forge_bench", "forge_ideas", "forge_start", "forge_brief", "forge_submit", "forge_status",
            "forge_evidence", "forge_review", "forge_cancel", "forge_summary", "forge_thread", "forge_say",
@@ -41,7 +42,10 @@ DISALLOWED = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", 
               "Read", "Glob", "Grep", "LS",          # the crew works through Gadget Forge's tools; it does not read this folder
               f"mcp__{SERVER}__forge_merge", f"mcp__{SERVER}__forge_set_bench", f"mcp__{SERVER}__forge_choose",
               f"mcp__{SERVER}__forge_add_part", f"mcp__{SERVER}__forge_part_not_found"]
-SECRET_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+# Crews run on the person's own Claude plan, through the Claude Code login on this computer. Anything that would
+# switch the turn to API billing (a key, a token, a cloud provider) is removed before `claude` starts.
+SECRET_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+              "CLAUDE_CODE_USE_FOUNDRY", "ANTHROPIC_BEDROCK_BASE_URL", "ANTHROPIC_VERTEX_BASE_URL")
 RUN_TIMEOUT_S = int(os.environ.get("GF_RUN_TIMEOUT_S", "1800"))
 
 HEADLESS_RULES = """
@@ -77,8 +81,20 @@ TEST_USER_TOOLS_OFF = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "We
 
 
 def claude_bin():
+    """The `claude` the person installed and signed in to. CLAUDE_BIN wins; then PATH (widened for the desktop
+    app's short PATH); then the native installer's and npm's usual places."""
     toolchain.extend_path()
-    return shutil.which("claude")
+    pick = os.environ.get("CLAUDE_BIN", "").strip()
+    if pick and os.access(pick, os.X_OK):
+        return pick
+    found = shutil.which("claude")
+    if found:
+        return found
+    for c in (Path.home() / ".local" / "bin" / "claude", Path.home() / ".claude" / "local" / "claude",
+              Path("/opt/homebrew/bin/claude"), Path("/usr/local/bin/claude")):
+        if c.exists() and os.access(c, os.X_OK):
+            return str(c)
+    return None
 
 
 def tool_names(names):
@@ -108,9 +124,10 @@ def mcp_config(run_id, user, review=False):
     """Per-run MCP config: the same server the plugin uses, labelled headless and tagged with the run."""
     d = RUNS / run_id
     d.mkdir(parents=True, exist_ok=True)
-    cfg = {"mcpServers": {SERVER: {"command": "bash", "args": [str(ROOT / "plugin" / "gadgetforge" / "server-launch.sh")],
-                                   "env": {"GADGETFORGE_HOME": str(ROOT), "GF_SOURCE": "headless", "GF_RUN_ID": run_id,
-                                           "GF_USER": user, **({"GF_REVIEW": "1"} if review else {})}}}}
+    # the crew's server is this same install (same Python, same code, same GF_HOME), whatever way it was installed
+    cfg = {"mcpServers": {SERVER: {"command": sys.executable, "args": ["-m", "gadgetforge.mcp_server"],
+                                   "env": {"PYTHONPATH": str(ROOT), "GF_HOME": str(paths.home()), "GF_SOURCE": "headless",
+                                           "GF_RUN_ID": run_id, "GF_USER": user, **({"GF_REVIEW": "1"} if review else {})}}}}
     cad = solidcraft.mcp_server(d / "body")        # Archie's CAD: may read and write this turn's body folder, nothing else
     if cad:
         cfg["mcpServers"][solidcraft.SERVER] = cad

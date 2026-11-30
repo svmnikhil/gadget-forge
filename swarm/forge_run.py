@@ -22,7 +22,8 @@ from forge.runner import Runner
 from .gate import GATE
 
 ROOT = Path(__file__).resolve().parent.parent
-RUNS = ROOT / "data" / "swarm" / "runs"
+from forge import paths as _paths
+RUNS = _paths.data() / "swarm" / "runs"
 TEST_USER = "test-user"                 # the swarm's forges never touch a real user's ideas or settings
 BENCH = {"boardId": "board-nano", "breadboardId": "bb-830", "printerId": "generic-220"}
 MAX_TURNS = 12

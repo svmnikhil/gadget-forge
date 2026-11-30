@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def data_dir():
-    return Path(os.environ.get("GF_DATA_DIR") or ROOT / "data")
+    from . import paths
+    return Path(os.environ.get("GF_DATA_DIR") or paths.data())
 
 
 def proof_dir(user, slug):
