@@ -1,0 +1,5 @@
+{"commands": [
+ {"command": "solid.box", "params": {"length": 170, "width": 60, "height": 30, "corner": [0, 0, 0], "name": "Outer", "body_name": "Base"}},
+ {"command": "solid.shell", "params": {"faces": [[85, 30, 30]], "thickness": 2, "name": "Hollow"}},
+ {"command": "solid.box", "params": {"length": 6, "width": 14, "height": 9, "corner": [-2, 23, 12], "operation": "cut", "name": "UsbSlot"}}
+]}
