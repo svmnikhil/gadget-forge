@@ -71,7 +71,7 @@ def choices_prompt(persona, idea, off):
         cost = lambda o: "cost unknown" if o.get("extra_cost_cad") is None else f"+${o['extra_cost_cad']:.2f}"
         rows += [f"  - {o['id']}: {o['name']}. {o['line']} ({cost(o)}, size {o.get('size', 'same')})" for o in d["options"]]
     return (f"{persona}\n\nYou asked for this gadget:\n{idea}\n\nThe designers offer you these choices. Pick one option for each, as "
-            "you would for yourself.\n\n" + "\n".join(rows) + "\n\nAnswer with JSON only, mapping each decision id to the option id "
+            "you would for yourself, given what you already own. Your picks are final for this design: you cannot change them later.\n\n" + "\n".join(rows) + "\n\nAnswer with JSON only, mapping each decision id to the option id "
             'you pick, for example {"power": "usb"}.')
 
 
@@ -82,7 +82,7 @@ def fixed_picks(project, off):
     out = {}
     for d in off["decisions"]:
         for o in d["options"]:
-            sets = o.get("sets") or {}
+            sets = {k: v for k, v in (o.get("sets") or {}).items() if v is not None}
             if any(k in sets for k in want) and all(sets.get(k) == v for k, v in want.items() if k in sets):
                 out[d["id"]] = o["id"]
                 break
@@ -185,6 +185,13 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
                     break
                 slug, at = first["ideaSlug"], first["ideaSlug"]
             job = db.jobs.find_one({"createdBy": TEST_USER, "ideaSlug": slug}, sort=[("createdAt", -1)])
+            others = list(db.jobs.find({"createdBy": TEST_USER, "createdAt": {"$gte": started}, "ideaSlug": {"$ne": slug},
+                                        "status": {"$nin": list(ENDED)}}))
+            if others:                              # the crew started a second design: not allowed, closed and recorded
+                from forge import session
+                for o in others:
+                    session.cancel(db, str(o["_id"]))
+                asked.append({"asked": "the crew started another design", "answered": ", ".join(o["ideaSlug"] for o in others)})
             if job["status"] in ENDED:
                 status = job["status"]
                 break

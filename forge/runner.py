@@ -65,6 +65,8 @@ forge_say.
   the design, decide, say in one line what you assumed, and carry on.
 - When a part is missing, call forge_need_part and end your turn. You are resumed with the result.
 - Finish every gate. If a gate cannot be passed, say plainly why and stop; that is a result too.
+- The user's design choices are final for this job. Never cancel the job or start a new one to change them, even if
+  the customer asks: say plainly that the choice is fixed, and carry on with it.
 - Never ask the customer to buy, measure, test or wait for anything, and never pause for them: nobody will act.
   When the design truly cannot go on, say why once, in one message, and end. Do not repeat it.
 """
@@ -104,10 +106,13 @@ def mcp_config(run_id, user):
 
 
 def command(prompt, config_path, session_id=None, claude=None, unattended=False):
+    # with nobody present the crew cannot cancel a job: a cancel is the person's, and it was used to escape their choices
+    allowed = [t for t in ALLOWED if not (unattended and t == "forge_cancel")]
+    denied = DISALLOWED + ([f"mcp__{SERVER}__forge_cancel"] if unattended else [])
     cmd = [claude or claude_bin() or "claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
            "--mcp-config", str(config_path), "--strict-mcp-config",
-           "--allowedTools", ",".join(tool_names(ALLOWED) + solidcraft.tool_names()),
-           "--disallowedTools", ",".join(DISALLOWED),
+           "--allowedTools", ",".join(tool_names(allowed) + solidcraft.tool_names()),
+           "--disallowedTools", ",".join(denied),
            "--append-system-prompt", skill_text() + (UNATTENDED_RULES if unattended else "")]
     if session_id:
         cmd += ["--resume", session_id]

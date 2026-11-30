@@ -740,9 +740,16 @@ def offered_choices(db, job_id):
     """What the user is asked to choose, their picks if made, and the idea the choices cannot change."""
     job = _job(db, job_id)
     ddir = gitops.design_dir(job["createdBy"], job["ideaSlug"])
-    off = choices.offered(ddir)
+    off, got = choices.offered(ddir), choices.picks(ddir)
+    if off is None:                     # another job's branch is checked out: read what this job committed
+        import subprocess
+        def show(rel):
+            r = subprocess.run(["git", "show", f"{job['branch']}:ideas/{job['createdBy']}/{job['ideaSlug']}/{rel}"],
+                               cwd=gitops.repo(), capture_output=True, text=True)
+            return json.loads(r.stdout) if r.returncode == 0 else None
+        off, got = show("phase-0/choices.json"), show("phase-0/picks.json")
     return {"jobId": str(job["_id"]), "idea": _idea_text(job), "status": job["status"], "decisions": (off or {}).get("decisions", []),
-            "picks": (choices.picks(ddir) or {}).get("picks"), "recommended": choices.recommended(off) if off else {}}
+            "picks": (got or {}).get("picks"), "recommended": choices.recommended(off) if off else {}}
 
 
 def choose(db, job_id, picked, by="user", defaulted=()):

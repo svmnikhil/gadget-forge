@@ -105,3 +105,15 @@ def test_the_test_user_picks_and_a_bad_answer_falls_back_to_the_recommended():
     assert forge_run._parse_picks('I like {"place": "shelf"} and {"power": "cells"}', off)[0] == {"place": "shelf", "power": "cells"}
     assert forge_run.fixed_picks({"picks": {"power": "battery"}}, off) == {"power": "cells"}
     assert forge_run.fixed_picks({"picks": {"seen_from": "front"}}, off) == {"place": "shelf"}
+
+
+def test_unattended_crew_cannot_cancel_and_null_sets_do_not_block_fixed_picks(tmp_path):
+    cmd = runner.command("hi", tmp_path / "m.json", claude="claude", unattended=True)
+    assert "mcp__gadgetforge__forge_cancel" in cmd[cmd.index("--disallowedTools") + 1]
+    assert "forge_cancel" not in cmd[cmd.index("--allowedTools") + 1]
+    assert "never cancel the job" in cmd[cmd.index("--append-system-prompt") + 1].lower()
+    off = copy.deepcopy(CHOICES)
+    for d in off["decisions"]:
+        for o in d["options"]:
+            o["sets"] = {"power": None, "place": None, "seen_from": None, "breadboardId": None, **o["sets"]}
+    assert forge_run.fixed_picks({"picks": {"power": "usb", "seen_from": "front"}}, off) == {"place": "shelf", "power": "usb"}
