@@ -25,10 +25,12 @@
   <a class="benchcard" id="benchcard" href="/bench.html" hidden></a>
   <div class="cards" id="lib"></div>
 </section>
-<section class="create" id="create" hidden>
-  <button class="btn ghost cancel" onclick="cancelNew()">Cancel</button>
-  <div class="pad">
-    <div class="rings" aria-hidden="true"></div>
+<section class="create forming" id="create" hidden>
+  <button class="btn ghost cancel" id="formleave" onclick="cancelNew()">Cancel</button>
+  <div class="binder" id="binder">
+  <div class="rings" aria-hidden="true"></div>
+  <div class="leaves">
+  <div class="pad leaf front" id="leafbrief">
     <h2>What do you want to build?</h2>
     <textarea id="brieftext" placeholder="Explain in detail. Ramble if you like: what it is, what it should do, where it will sit, anything close to it you have seen." oninput="saveDraft()"></textarea>
     <div class="tidy" id="tidy" hidden></div>
@@ -42,6 +44,16 @@
     <form class="linkrow" id="linkrow" hidden onsubmit="return fetchLink(event)"><input id="linkurl" type="url" autocomplete="off"><button class="btn sm">Add</button><button type="button" class="btn sm ghost" onclick="$('linkrow').hidden=true">Close</button></form>
     <input id="pics" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onchange="addPictures(this)">
     <div class="padfoot"><span class="dim" id="briefnote"></span><button class="btn go2" id="startbtn" onclick="startBrief()">Start</button></div>
+  </div>
+  <div class="pad leaf" id="leafa" hidden></div>
+  <div class="pad leaf" id="leafb" hidden></div>
+  </div>
+  </div>
+  <div class="orbwrap" id="orbwrap" hidden>
+    <div class="orb" aria-hidden="true"><i></i><i></i><i></i></div>
+    <p class="orbline" id="orbline">The crew is starting</p>
+    <p class="orbstep" id="orbstep"></p>
+    <div class="orbask" id="orbask"></div>
   </div>
 </section>
 <div class="sharesheet" id="sheet" hidden onclick="if(event.target===this)closeSheet()"></div>
@@ -87,7 +99,9 @@ window.act=async(id,a)=>{if(a==='cancel'&&!confirm('Discard this change? Main st
 window.tog=(k,el)=>{el.open?open.add(k):open.delete(k);if(el.open&&k.endsWith('rev'))loadReviews(el.dataset.job,el.dataset.gate,el)};
 function route(){if(SWARM)$('composer').hidden=true;
   const m=location.hash.match(/^#\/idea\/(.+)$/);slug=m?decodeURIComponent(m[1]):null;const making=!slug&&location.hash==='#/new';
+  if(!(slug&&F.slug===slug))F={mode:making?'brief':null,slug:null};
   $('home').hidden=!!slug||making;document.body.classList.toggle('at-home',!slug&&!making);$('create').hidden=!making;$('idea').hidden=!slug;if(making)openCreate();else if(rec)rec.stop();
+  if(making)showLeaf($('leafbrief'));formingUi();
   $('title').textContent='';$('rail').innerHTML='';lastHtml='';lastPin='';$('chat').innerHTML='';$('pin').innerHTML='';shown={asm:null,bom:null,body:null};clearAsm();$('readouts').innerHTML='';window._facts=null;$('nosim').hidden=false;tick()}
 addEventListener('hashchange',route);
 const mark=s=>s==='verified'?'done':s==='running'?'open':s==='failed'?'fail':'';
@@ -261,19 +275,24 @@ window.chTile=(d,o)=>{chPick[d]=chPick[d]===o&&chSaid[d]?undefined:o;if(chPick[d
 window.chInWords=d=>{chWords.has(d)?(chWords.delete(d),delete chSaid[d]):chWords.add(d);chKeep();paintChoose();const t=document.getElementById('chw-'+d);if(t)t.focus()};
 window.chSay=(d,el)=>{const v=el.value.trim();v?chSaid[d]=v:delete chSaid[d];chKeep();const O=owners(),mine=CH.decisions.filter(x=>x.owner===O[chPage]),b=document.getElementById('chnext');
   if(b)b.disabled=!mine.every(x=>chPick[x.id]||chSaid[x.id])};
-window.chGo=async n=>{const O=owners();if(n<O.length){chPage=n;paintChoose();return}
-  const r=await post(`/jobs/${chJob}/choices`,{picks:chPick,said:chSaid});if(r.ok&&r.chosen){try{sessionStorage.removeItem('gf-picks-'+chJob)}catch(e){}$('choose').hidden=true;toast('Chosen. The crew carries on with your choices.');tick()}
+window.chGo=async n=>{const O=owners();if(n<O.length){const back=n<chPage;chPage=n;if(F.mode==='asking'){await flipTo(chInner(),back);return}paintChoose();return}
+  const r=await post(`/jobs/${chJob}/choices`,{picks:chPick,said:chSaid});if(r.ok&&r.chosen){try{sessionStorage.removeItem('gf-picks-'+chJob)}catch(e){}$('choose').hidden=true;
+    if(F.mode==='asking'){closeBinder();return}toast('Chosen. The crew carries on with your choices.');tick()}
   else toast(r.detail||r.reason||'Your choices were not saved. Try again.')};
 function paintChoose(){if(!CH||CH.picks||!CH.decisions.length){$('choose').hidden=true;return}
+  if(F.mode==='asking'){$('choose').hidden=true;const f=front(),html=chInner();
+    if(f&&f.dataset.ch===chJob){f.innerHTML=html;return}
+    [$('leafa'),$('leafb')].forEach(l=>l.dataset.ch=chJob);
+    if(F.fromReading&&f&&f.id!=='leafbrief'){F.fromReading=false;flipTo(html)}else{const l=$('leafa');l.innerHTML=html;showLeaf(l)}return}
+  $('choose').hidden=false;$('choose').innerHTML=`<div class="chbox pad"><div class="rings" aria-hidden="true"></div>${chInner()}</div>`}
+function chInner(){
   const O=owners(),who=O[chPage],mine=CH.decisions.filter(d=>d.owner===who);
   const opt=d=>d.options.find(o=>o.id===chPick[d.id])||{};
   const costs=CH.decisions.map(d=>opt(d).extra_cost_cad),unknownCost=costs.some((c,i)=>chPick[CH.decisions[i].id]&&c==null);
   const cost=costs.reduce((a,c)=>a+(+c||0),0),bigger=CH.decisions.filter(d=>opt(d).size==='larger').length,smaller=CH.decisions.filter(d=>opt(d).size==='smaller').length;
   const pw=CH.decisions.find(d=>d.id==='power'),pl=CH.decisions.find(d=>d.id==='place');
   const meter=(k,v)=>`<div class="cm"><span>${k}</span><b>${v}</b></div>`;
-  $('choose').hidden=false;
-  $('choose').innerHTML=`<div class="chbox pad"><div class="rings" aria-hidden="true"></div>
-    <div class="chidea"><span>Your idea, as you wrote it</span>${esc(CH.idea)}</div>
+  return `<div class="chidea"><span>Your idea, as you wrote it</span>${esc(CH.idea)}</div>
     <div class="chbar">${meter('Adds','+$'+cost.toFixed(2)+(unknownCost?' + ?':''))}${meter('Size',bigger>smaller?'larger':smaller>bigger?'smaller':'as planned')}${pw?meter('Power',esc(opt(pw).name||'—')):''}${pl?meter('Lives',esc(opt(pl).name||'—')):''}</div>
     <div class="chwho"><i style="background:${FACE[who]||'#555'}">${esc(who[0])}</i><p><b>Hey! I'm ${esc(who)}.</b> I look after ${esc(ROLE[who]||'part of this')}, and I need ${mine.length>1?'a few things':'one thing'} from you before I start.</p><em>${chPage+1} of ${O.length}</em></div>
     ${mine.map(d=>`<div class="chq">${d.about?`<span class="chabout">You wrote <q>${esc(d.about)}</q>.</span> `:''}${esc(d.question)}</div><div class="chrow">${d.options.map(o=>`<button class="ct ${chPick[d.id]===o.id?'on':''}" style="--c:${FACE[who]||'#555'}" onclick="chTile('${esc(d.id)}','${esc(o.id)}')">
@@ -281,7 +300,7 @@ function paintChoose(){if(!CH||CH.picks||!CH.decisions.length){$('choose').hidde
       <span class="cs"><em>${o.extra_cost_cad==null?'cost unknown':+o.extra_cost_cad?'+$'+(+o.extra_cost_cad).toFixed(2):'no added cost'}</em>${o.size&&o.size!=='same'?`<em>${esc(o.size)}</em>`:''}</span></button>`).join('')}</div>
       <div class="chwords">${chWords.has(d.id)?`<textarea id="chw-${esc(d.id)}" rows="2" placeholder="Say it your way. ${esc(who)} reads this with your pick${chPick[d.id]?'':'; with no tile picked, the crew pick is used'}." oninput="chSay('${esc(d.id)}',this)">${esc(chSaid[d.id]||'')}</textarea>`:''}
         <button class="btn sm ghost" onclick="chInWords('${esc(d.id)}')">${chWords.has(d.id)?'Remove my words':'Reply in words'}</button></div>`).join('')}
-    <div class="chnav">${chPage?`<button class="btn ghost" onclick="chGo(${chPage-1})">Back</button>`:'<span></span>'}<button class="btn go2" id="chnext" ${mine.every(d=>chPick[d.id]||chSaid[d.id])?'':'disabled'} title="Pick a tile, or reply in words, for each question" onclick="chGo(${chPage+1})">${chPage<O.length-1?'Next':'Start designing'}</button></div></div>`}
+    <div class="chnav">${chPage?`<button class="btn ghost" onclick="chGo(${chPage-1})">Back</button>`:'<span></span>'}<button class="btn go2" id="chnext" ${mine.every(d=>chPick[d.id]||chSaid[d.id])?'':'disabled'} title="Pick a tile, or reply in words, for each question" onclick="chGo(${chPage+1})">${chPage<O.length-1?'Next':'Start designing'}</button></div>`}
 async function attachBody(){if(!asm||!B||!B.breadboard_seat||B._on)return;B._on=true;
   try{const r=await asm.setBody(B.pieces.map(p=>`/jobs/${shown.body}/body/${encodeURIComponent(p.file)}`),B.breadboard_seat);if(r){B.size_mm=r.size_mm;if(window._facts){window._facts.size=r.size_mm;renderReadouts()}}}catch(e){console.log('body load failed',e)}}
 async function loadBody(id){try{B=await (await fetch(`/jobs/${id}/body?t=${Date.now()}`)).json();B.files=`/jobs/${id}/body`;if(D)D.body=B;attachBody();paintDrawer()}catch(e){shown.body=null}}
@@ -403,8 +422,60 @@ function paintAttached(){const keep=new Set([...document.querySelectorAll('#atta
     (PICS.length?`<div class="thumbs">${PICS.map((p,i)=>`<span class="pf2"><img src="${esc(p.url)}" alt=""><button onclick="dropPic(${i})" aria-label="Remove this picture">&times;</button></span>`).join('')}</div><p class="dim picnote">The crew cannot see pictures yet. Say in words what each one shows.</p>`:'')}
 window.startBrief=async()=>{const t=$('brieftext').value.trim();if(!t){toast('Say what you want to build first.');$('brieftext').focus();return}if(rec)rec.stop();
   const b=$('startbtn');b.disabled=true;const r=await post('/brief',{user:USER,text:t,refs:REFS,pictures:PICS.map(p=>p.name),voice:usedVoice});b.disabled=false;
-  if(r.ok&&r.queued){clearBrief();toast('Sent to the crew. Your gadget appears here once they start.');location.hash=''}};
-async function tick(){try{if(slug){await render(await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}`)).json())}
+  if(!(r.ok&&r.queued))return;
+  const idea=t;clearBrief();F={mode:'reading',slug:null,msg:r.id,idea};
+  await flipTo(readingPage(idea,r.claude));formingUi();waitForProject()};
+// ---- a new project, before its first version: the binder of questions, then the orb while the crew works
+let F={mode:null,slug:null};
+const LEAVES=()=>[$('leafbrief'),$('leafa'),$('leafb')];
+const front=()=>LEAVES().find(l=>l.classList.contains('front'));
+function showLeaf(el){for(const l of LEAVES()){l.classList.remove('front','flip','unflip');l.hidden=l!==el}el.classList.add('front')}
+// a page turns up and over the rings to the back of the binder; going back brings it down again
+function flipTo(html,back=false){return new Promise(done=>{const from=front();
+  const to=[$('leafa'),$('leafb')].find(l=>l!==from);to.innerHTML=html;
+  if(RM||!from||from.hidden){showLeaf(to);done();return}
+  to.hidden=false;
+  const mover=back?to:from;mover.classList.add(back?'unflip':'flip');
+  if(back)to.classList.add('front');
+  mover.addEventListener('animationend',()=>{showLeaf(to);done()},{once:true})})}
+function readingPage(idea,claude){return `<div class="chidea"><span>Your idea, as you wrote it</span>${esc(idea)}</div>
+  <div class="reading"><i style="background:${FACE.Steve}">S</i><p><b>Steve is reading what you wrote.</b><br>The crew will have a few questions for you in a moment.</p><span class="pen"></span></div>
+  ${claude===false?'<p class="dim">Claude Code is not installed on this computer, so nobody can read it yet. <a href="/bench.html#claude">Set it up</a></p>':''}`}
+async function waitForProject(){while(F.mode==='reading'&&!F.slug){await new Promise(r=>setTimeout(r,1500));
+  try{const m=await (await fetch(`/brief/message/${F.msg}?user=${USER}`)).json();if(m.slug){F.slug=m.slug;slug=m.slug;history.replaceState(null,'',`#/idea/${encodeURIComponent(m.slug)}`);tick()}}catch(e){}}}
+// what to show for a project with no first version: the binder while it asks, the orb while the crew works
+function forming(s){const J=s.jobs||[],cj=J.length?J[J.length-1].job:null;
+  const ended=cj&&['done','failed','cancelled'].includes(cj.status);
+  if(SWARM||s.landed||ended||(!cj&&F.mode!=='reading')){if(F.mode&&F.mode!=='brief'){const was=F.mode;F={mode:null,slug:null};revealDesign(was)}return false}
+  if(!cj)return true;
+  F.slug=slug;$('create').hidden=false;$('idea').hidden=true;
+  if(cj.status==='awaiting_choices'){if(F.mode!=='asking'){F.fromReading=F.mode==='reading';F.mode='asking';CH=null;chJob=null;formingUi()}loadChoices(cj._id);return true}
+  if(F.mode==='asking'||F.mode==='reading'){closeBinder();return true}
+  if(F.mode!=='working'&&F.mode!=='closing'){F.mode='working';formingUi()}
+  paintOrb(s,cj);return true}
+function formingUi(){const m=F.mode;document.body.classList.toggle('forming-on',!!m);
+  $('binder').hidden=!['brief','reading','asking','closing'].includes(m);$('orbwrap').hidden=m!=='working';
+  const l=$('formleave');l.textContent=m==='brief'?'Cancel':'Back to projects';l.onclick=m==='brief'?cancelNew:()=>{F={mode:null,slug:null};location.hash=''}}
+function closeBinder(){if(F.mode==='closing')return;F.mode='closing';formingUi();const b=$('binder');
+  const done=()=>{b.classList.remove('closing');F.mode='working';formingUi();tick()};
+  if(RM){done();return}b.classList.add('closing');b.addEventListener('animationend',done,{once:true})}
+function revealDesign(was){if(was!=='working'||RM){$('create').hidden=true;$('idea').hidden=false;document.body.classList.remove('forming-on');return}
+  const o=$('orbwrap');o.classList.add('reveal');o.addEventListener('animationend',()=>{o.classList.remove('reveal');$('create').hidden=true;$('idea').hidden=false;document.body.classList.remove('forming-on')},{once:true})}
+const STEP={goal_spec:'Writing down exactly what it must do',physics_calcs:'Working out the numbers',electrical_bench:'Choosing parts and wiring them',firmware_bench:'Writing and testing its program',
+  body_bench:'Shaping the body around it',acceptance:'Checking the whole thing against what you asked for'};
+function paintOrb(s,cj){const G=cj.gates.filter(g=>g.gateId!=='design_choices'&&g.gateId!=='merge_review'),at=G.findIndex(g=>g.status!=='verified'),g=G[at];
+  const queued=(s.messages||[]).some(m=>m.status==='queued'),M=(s.messages||[]).filter(m=>m.status!=='queued'),last=M[M.length-1];
+  const crewSaid=!s.run&&!queued&&last&&last.role!=='user';
+  const line=s.run?(STEP[g&&g.gateId]||'The crew is working'):queued?'Starting the crew':crewSaid?'The crew needs you':'Paused';
+  if($('orbline').textContent!==line)$('orbline').textContent=line;
+  $('orbwrap').classList.toggle('still',!s.run&&!queued);
+  const step=g?`Step ${at+1} of ${G.length}`:'';if($('orbstep').textContent!==step)$('orbstep').textContent=step;
+  const ask=crewSaid?`<div class="asked"><span>The crew asks</span><div>${esc(last.text)}</div></div>
+    <form onsubmit="return orbReply(event)"><textarea id="orbreply" rows="2" placeholder="Your answer"></textarea><button class="btn go2 sm">Reply</button></form>`
+    :(!s.run&&!queued?`<button class="btn go2 sm" onclick="carryOn()">Carry on</button>`:'');
+  const k=ask+'|'+(last&&last._id);if($('orbask').dataset.k!==k){$('orbask').dataset.k=k;$('orbask').innerHTML=ask}}
+window.orbReply=async e=>{e.preventDefault();const v=$('orbreply').value.trim();if(!v)return false;const r=await post('/messages',{user:USER,slug,text:v});if(r.ok){$('orbask').dataset.k='';$('orbask').innerHTML='';tick()}return false};
+async function tick(){try{if(slug){const s=await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}`)).json();if(forming(s))return;await render(s)}
   else home()}catch(e){console.log(e)}}
 
 async function bench(){try{const b=await (await fetch('/bench?user='+USER)).json(),c=$('benchcard');c.hidden=!!b.onboarded;c.href='/bench.html?user='+USER;

@@ -336,7 +336,24 @@ def thread_view(slug: str, user: str = "demo", after: int = 0):
     name = idea.get("name") or ((spec or {}).get("name") or "").strip()[:views.NAME_MAX] or \
         views.short_name(jobs[0]["job"]["prompt"] if jobs else slug)
     return _j({"jobs": jobs, "messages": thread.messages(db(), user, slug), "run": run, "name": name,
+               "landed": bool(idea.get("mainSha")), "version": idea.get("version"),
                "runner": runner().status(db(), user)})
+
+
+@app.get("/brief/message/{mid}")
+def message_state(mid: str, user: str = "demo"):
+    """Where a message went: a brief's message gets its project's slug once the crew has started it."""
+    from bson import ObjectId
+    from bson.errors import InvalidId
+    try:
+        m = db().messages.find_one({"_id": ObjectId(mid), "userId": user})
+    except InvalidId:
+        m = None
+    if not m:
+        raise HTTPException(404, "no such message")
+    slug = None if m["slug"] == thread.NEW_IDEA else m["slug"]
+    return {"status": m.get("status"), "slug": slug,
+            "claude": runner().status(db(), user)["claude"]}
 
 
 class Say(BaseModel):

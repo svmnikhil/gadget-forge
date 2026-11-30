@@ -322,6 +322,11 @@ def test_the_brief_routes_start_an_idea_and_keep_pictures(db, monkeypatch, tmp_p
     assert r["queued"] and b["pictures"] == [p["name"]] and [x["kind"] for x in b["refs"]] == ["youtube"] and b["voice"]
     assert c.post("/brief", json={"user": "nikhil", "text": " "}).status_code == 400
     assert c.get("/messages/pending?user=nikhil").json()[0]["text"].startswith(RAMBLE)
+    # the window follows the brief until the crew starts its project
+    assert c.get(f"/brief/message/{r['id']}?user=nikhil").json()["slug"] is None
+    db.messages.update_one({"_id": __import__("bson").ObjectId(r["id"])}, {"$set": {"slug": "a-lamp"}})
+    assert c.get(f"/brief/message/{r['id']}?user=nikhil").json()["slug"] == "a-lamp"
+    assert c.get(f"/brief/message/{r['id']}?user=someone-else").status_code == 404
     page = c.get("/index.html").text
     for must in ('id="brieftext"', "+ images", "+ youtube", "+ reddit thread", "Talk it through", "Tidy my words", "Search for community projects", "Create New", "Reply in words"):
         assert must in page
