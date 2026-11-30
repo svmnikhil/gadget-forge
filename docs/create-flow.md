@@ -85,3 +85,32 @@ What fits better, in order of how little it disturbs: a cut of parts bought thro
 - Tidy was tested with a stand-in for Claude Code.
 - A reply in words cannot yet make the crew offer new tiles.
 - The pages were looked at in a browser at desktop width with made-up projects; not at phone width.
+
+## Brainstorm notes (product-brainstorming, 2026-11-29)
+
+Kept here so the thinking is not lost; none of it is decided.
+
+**On "a new project must promote creativity."**
+- Tidying and creativity pull opposite ways. Talking opens an idea up; sorting it under headings closes it down. So the page puts talking first and tidying last, and tidying is never automatic.
+- The most useful part of the tidy version may be its last heading, "Not said yet". It shows the gaps without filling them, and the crew's tiles then fill them with choices. That is the creative loop: say it loosely, see what is missing, pick.
+- The riskiest assumption is that a blank page with better tools is where creativity starts. Most makers start from something they saw. Other ways in, not built:
+  - **Start from a community project:** "like this one, but…" The Git model already supports it: a remix is a branch.
+  - **Start from the attachment:** paste a video and nothing else, and the crew asks what about it you want.
+  - **Three sketches:** before any question, the crew shows three different takes on the idea as pictures, and the user picks a direction.
+  - **Constraints as prompts:** "what if it had no screen", "what if it ran a year on one battery" as tiles the user can flip.
+  - **Take away the text box:** build the brief entirely from tiles, for the user with no hardware background.
+- The cheapest test: watch three people write a brief with and without Talk it through, and count how many attach something.
+
+**On the community criteria.**
+- "Proof that it works" is, today, the maker's word plus files. What no other site has is the meter readings: Gadget Forge knows what each test step should read. A listing whose readings match the design is measured proof, and that is the thing to lead with.
+- The stronger proof is a second build. "Built by 3 people" on a card says more than any video. A build by someone else should be its own small submission (photos and readings) attached to the project.
+- A count of photos invites three photos of anything. Named shots (the whole thing, the wiring, in use) are asked for but not checked.
+- Who hates this: the maker with a great design and no time to film. Consider two shelves, "Designed" and "Built", so unbuilt designs can still be seen without diluting the word community.
+
+**On where the community lives.**
+- The idea store is already a Git repository with a folder per idea per user. A public repository of ideas could be the community: a listing is a pull request, the gates run as its checks, a star is a star. No server to build, and it fits "version control for hardware" and the open-data decision.
+
+**Questions only Nikhil can answer.**
+1. May the crew read the one folder the brief's pictures are saved in? Today it can read no files at all, so it cannot see pictures.
+2. Is the community a public Git repository, or a hosted service?
+3. Will Gadget Forge ever be charged for? If yes, SponsorBlock, Reddit and YouTube reading each need a different answer.
