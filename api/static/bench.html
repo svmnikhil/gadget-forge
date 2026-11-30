@@ -14,7 +14,8 @@
 .tools .ok{color:var(--add);font-weight:700}.tools .no{color:var(--amber);font-weight:700}
 .convo{background:var(--surface);border:1px solid var(--rule);border-radius:var(--r-lg);padding:12px 16px;display:grid;gap:8px;font-size:14px}
 .convo .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-@media(max-width:760px){.setup{grid-template-columns:1fr}}
+.setup.comm{grid-template-columns:repeat(2,minmax(0,1fr))}.setup input{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:8px 10px;width:100%}
+@media(max-width:760px){.setup,.setup.comm{grid-template-columns:1fr}}
 </style></head><body>
 <header class="bar"><a class="brand" href="/"><i></i>GadgetForge</a><span class="title">Account</span><span class="grow"></span><a class="acct on" id="acct" href="/bench.html" aria-current="page" aria-label="Account" title="Account"></a></header>
 <main><section class="bench">
@@ -33,6 +34,14 @@
   <h2 id="claude">Claude Code</h2>
   <p class="sub">The crew runs in Claude Code on this computer, on your own Claude plan. GadgetForge never sees your login and removes any API key before starting it.</p>
   <div class="convo" id="convo"></div>
+
+  <h2 id="community">Community</h2>
+  <p class="sub">Where Share publishes your built projects, and where search looks. Sign in on the community site, make a key there, and paste it here.</p>
+  <div class="setup comm">
+    <label>Community site<input id="curl" type="url" placeholder="https://community.example.com"></label>
+    <label>Key from the site<input id="ckey" type="password" autocomplete="off" placeholder="gfk_…"></label>
+    <div class="row"><button class="btn go2" id="csave">Save community</button><span id="cmsg"></span></div>
+  </div>
 
   <h2>Part vendors</h2>
   <p class="sub">Where GadgetForge sends you for parts and datasheets. Change them to the shops you use.</p>
@@ -62,5 +71,11 @@ async function convo(){const r=await (await fetch('/runner?user='+encodeURICompo
     (r.lastError&&!r.signedOut?`<div class="dim">Last run: ${esc(r.lastError)}</div>`:'')}
 $('save').onclick=async()=>{const r=await fetch('/bench',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({user,printerId:$('printer').value,boardId:$('board').value||null,breadboardId:$('bb').value||null})});
   if(r.ok){render(await r.json());$('saved').textContent='Bench saved.'}else{$('saved').textContent='Bench not saved: '+(await r.text()).slice(0,120)}};
+async function comm(){const c=await (await fetch('/community/settings?user='+encodeURIComponent(user))).json();$('curl').value=c.url||'';
+  $('ckey').value='';$('ckey').placeholder=c.key?`Saved (${c.key}). Paste a new key to replace it`:'gfk_…';$('cmsg').textContent=c.connected?'Connected.':c.url?'Paste a key to connect.':''}
+$('csave').onclick=async()=>{const body={user,url:$('curl').value};if($('ckey').value.trim())body.key=$('ckey').value.trim();
+  const r=await fetch('/community/settings',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const d=await r.json();
+  if(r.ok){await comm();$('cmsg').textContent=d.connected?'Community saved. Share now publishes there.':'Community saved.'}else $('cmsg').textContent=d.detail||'Community not saved.'};
+comm();
 load();
 </script></body></html>

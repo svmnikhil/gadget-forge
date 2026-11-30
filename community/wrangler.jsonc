@@ -1,0 +1,20 @@
+// GadgetForge community site: one Cloudflare Worker. Pages and the API are served by src/index.js; site.css and
+// site.js are static. Listings live in D1, photos and videos in R2. See README.md to deploy.
+{
+  "name": "gadgetforge-community",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": { "directory": "./public", "binding": "ASSETS" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "gadgetforge-community", "database_id": "REPLACE-WITH-YOUR-D1-ID", "migrations_dir": "migrations" }
+  ],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "gadgetforge-media" }],
+  "vars": {
+    "SITE_NAME": "GadgetForge",
+    "DATA_LICENSE": "CC BY-SA 4.0",
+    "ADMIN_LOGIN": "",
+    "PLUGIN_SOURCE": "saisturaga/gadgetforge-runner",
+    "REMIX_READY": "0"
+  }
+  // Secrets, set with `wrangler secret put`: SESSION_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET.
+}

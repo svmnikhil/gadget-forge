@@ -630,7 +630,7 @@ def tray_file(name: str):
 
 # ---------------------------------------------------------------- the brief: words, voice, pictures, a video, a thread
 
-from forge import brief as _brief, cards as _cards, community as _community, sources as _sources  # noqa: E402
+from forge import brief as _brief, cards as _cards, community as _community, community_site as _site, sources as _sources  # noqa: E402
 
 
 class Link(BaseModel):
@@ -771,7 +771,11 @@ def _slug_ok(slug):
 def home_cards(user: str = "demo", q: str = ""):
     """The home page: the user's projects and the community projects they starred; with a search, community matches."""
     if q.strip():
-        return {"cards": _community.search(db(), user, q), "search": q.strip()}
+        try:
+            found = _site.search(db(), user, q)
+        except _site.SiteError as e:
+            return {"cards": _community.search(db(), user, q), "search": q.strip(), "note": str(e)}
+        return {"cards": found if found is not None else _community.search(db(), user, q), "search": q.strip()}
     return {"cards": _j(_cards.home(db(), user, _catalogue(), active_slugs=runner().slugs(user))), "search": ""}
 
 
@@ -786,7 +790,8 @@ def _one_card(user, slug):
 def share_checklist(slug: str, user: str = "demo"):
     """What listing this project in the community needs, and which of it is there."""
     c = _one_card(_user_ok(user), _slug_ok(slug))
-    return {"card": c, "checklist": _community.checklist(c), "listed": bool(db().community.find_one({"userId": user, "slug": slug}))}
+    return {"card": c, "checklist": _community.checklist(c), "listed": bool(db().community.find_one({"userId": user, "slug": slug})),
+            "site": _site.public(db(), user)["connected"]}
 
 
 class Built(BaseModel):
@@ -838,7 +843,51 @@ class Share(BaseModel):
 
 @app.post("/ideas/{slug}/share")
 def share(slug: str, body: Share):
-    return _community.submit(db(), _user_ok(body.user), _one_card(body.user, _slug_ok(slug)), body.name)
+    """List the project. With the community site connected it is published there (the site holds the same rules
+    and shows it once they are met); without one it is listed on this computer only."""
+    user, slug = _user_ok(body.user), _slug_ok(slug)
+    card = _one_card(user, slug)
+    if not _site.public(db(), user)["connected"]:
+        return _community.submit(db(), user, card, body.name)
+    missing = [c for c in _community.checklist(card) if not c["ok"]]
+    if missing:
+        return {"listed": False, "missing": missing}
+    job = db().jobs.find_one({"_id": ObjectId(card["jobId"])})
+    bom_lines = bom(card["jobId"])["lines"] if card.get("jobId") else []
+    parts = [{"name": l["name"], "qty": l["qty"], "cost": l["cost"], "vendor": l["vendor"]} for l in bom_lines]
+    files = [(p["name"], p["kind"], _cards.proof_dir(user, slug) / p["name"]) for p in card["proof"]]
+    card["designSha"] = (db().ideas.find_one({"userId": user, "slug": slug}) or {}).get("mainSha")
+    try:
+        got = _site.publish(db(), user, card, parts, _site.checks_of(job), files, version=_app_version())
+    except _site.SiteError as e:
+        raise HTTPException(502, str(e))
+    return {"listed": got["status"] == "listed", "site": got, "missing": [{"need": m} for m in got["missing"]]}
+
+
+def _app_version():
+    try:
+        return json.loads((Path(__file__).resolve().parent.parent / "plugin" / "gadgetforge" / ".claude-plugin" / "plugin.json").read_text())["version"]
+    except Exception:
+        return None
+
+
+class SiteSettings(BaseModel):
+    user: str = "demo"
+    url: str = ""
+    key: str | None = None
+
+
+@app.get("/community/settings")
+def community_settings(user: str = "demo"):
+    return _site.public(db(), _user_ok(user))
+
+
+@app.put("/community/settings")
+def community_settings_save(body: SiteSettings):
+    try:
+        return _site.save_settings(db(), _user_ok(body.user), body.url, body.key)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
 
 
 class Star(BaseModel):
