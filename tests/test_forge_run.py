@@ -40,7 +40,7 @@ def crew(db, script):
 def start_and_ask(d, state, slug, msgs):
     """The forge has already started the project's design: the crew picks it up and asks a question."""
     job = d.jobs.find_one({"createdBy": U, "ideaSlug": slug}, sort=[("createdAt", -1)])
-    assert "forge_brief" in msgs[0]["text"] and "Do not start another design" in msgs[0]["text"]
+    assert f'forge_brief("{job["_id"]}")' in msgs[0]["text"] and "Do not call forge_start" in msgs[0]["text"]
     state["jid"], state["slug"] = str(job["_id"]), slug
     thread.say(d, U, slug, "Should it stay on after one press, or only while you hold the button?", "headless")
 
@@ -197,3 +197,17 @@ def test_a_rerun_of_a_project_is_its_next_version_on_the_same_card(db):
     idea = db.ideas.find_one({"userId": U, "slug": PROJECT["id"]})
     assert idea["version"] == 2 and [v["kind"] for v in idea["versions"]] == ["new", "version"]
     assert [e["slug"] for e in views.overview(db, U)] == [PROJECT["id"]]
+
+
+def test_a_crew_that_starts_a_change_on_the_forges_own_idea_has_it_closed(db):
+    """Told the idea but not the job, the crew once started a change on it and the forge followed that instead."""
+    def start_a_change(d, state, slug, msgs):
+        if "extra" not in state:
+            state["extra"] = session.start(d, "the same again", U, slug=slug)["jobId"]
+    turn, state = crew(db, [start_a_change])
+    rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: None, max_turns=3)
+    from bson import ObjectId
+    extra = db.jobs.find_one({"_id": ObjectId(state["extra"])})
+    assert extra["status"] == "cancelled" and rec["jobId"] != state["extra"]
+    assert [g["gate"] for g in rec["gates"]][0] == "design_choices" and "merge_review" not in [g["gate"] for g in rec["gates"]]
+    assert any(q["asked"] == "the crew started another design" for q in rec["questions"])

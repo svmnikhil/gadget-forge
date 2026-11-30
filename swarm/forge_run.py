@@ -196,7 +196,7 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
     run_id = f"{ledger.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
     if not GATE.try_swarm(f"forge {project.get('id') or project['title']}"):
         return {"runId": None, "status": "busy", "reason": "another session is running or a person is waiting"}
-    started, slug, job, turns, asked, status = ledger.now(), None, None, 0, [], None
+    started, slug, job, turns, asked, status, pinned = ledger.now(), None, None, 0, [], None, None
     seen, idle = None, 0
     try:
         saved = db.settings.find_one({"_id": TEST_USER}) or {}
@@ -205,9 +205,11 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
         idea = idea_text(project)
         if project.get("id"):                     # each project is one idea: a rerun is its next version, same card
             from forge import session
-            slug = session.start(db, idea, TEST_USER, slug=project_slug(db, project), fresh=True)["slug"]
-            thread.queue(db, TEST_USER, slug, f"{idea}\n\nThis design is already started as {slug}: call forge_brief "
-                                              f"with its job and work its gates. Do not start another design.")
+            begun = session.start(db, idea, TEST_USER, slug=project_slug(db, project), fresh=True)
+            slug, pinned = begun["slug"], begun["jobId"]
+            thread.queue(db, TEST_USER, slug, f"{idea}\n\nThis design is already started: its job is {pinned} (idea {slug}). Call "
+                                              f"forge_brief(\"{pinned}\") and work its gates. Do not call forge_start: any other "
+                                              f"design or change you start is closed.")
             pending, at = _mine(db, slug), slug
         else:
             thread.queue(db, TEST_USER, thread.NEW_IDEA, idea)
@@ -224,9 +226,15 @@ def run(db, project, runner=None, turn=None, ask_user=None, persona=PERSONA, max
                     status = "no_job"            # the crew never started a design
                     break
                 slug, at = first["ideaSlug"], first["ideaSlug"]
-            job = db.jobs.find_one({"createdBy": TEST_USER, "ideaSlug": slug}, sort=[("createdAt", -1)])
-            others = list(db.jobs.find({"createdBy": TEST_USER, "createdAt": {"$gte": started}, "ideaSlug": {"$ne": slug},
-                                        "status": {"$nin": list(ENDED)}}))
+            if pinned:                              # the job this forge started is the only one it follows
+                from bson import ObjectId
+                job = db.jobs.find_one({"_id": ObjectId(pinned)})
+                others = list(db.jobs.find({"createdBy": TEST_USER, "createdAt": {"$gte": started}, "_id": {"$ne": job["_id"]},
+                                            "status": {"$nin": list(ENDED)}}))
+            else:
+                job = db.jobs.find_one({"createdBy": TEST_USER, "ideaSlug": slug}, sort=[("createdAt", -1)])
+                others = list(db.jobs.find({"createdBy": TEST_USER, "createdAt": {"$gte": started}, "ideaSlug": {"$ne": slug},
+                                            "status": {"$nin": list(ENDED)}}))
             if others:                              # the crew started a second design: not allowed, closed and recorded
                 from forge import session
                 for o in others:
