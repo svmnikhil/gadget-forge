@@ -475,7 +475,9 @@ function paintOrb(s,cj){const G=cj.gates.filter(g=>g.gateId!=='design_choices'&&
     :(!s.run&&!queued?`<button class="btn go2 sm" onclick="carryOn()">Carry on</button>`:'');
   const k=ask+'|'+(last&&last._id);if($('orbask').dataset.k!==k){$('orbask').dataset.k=k;$('orbask').innerHTML=ask}}
 window.orbReply=async e=>{e.preventDefault();const v=$('orbreply').value.trim();if(!v)return false;const r=await post('/messages',{user:USER,slug,text:v});if(r.ok){$('orbask').dataset.k='';$('orbask').innerHTML='';tick()}return false};
-async function tick(){try{if(slug){const s=await (await fetch(`/thread?slug=${encodeURIComponent(slug)}&user=${USER}`)).json();if(forming(s))return;await render(s)}
+async function tick(){try{if(slug){const at=slug,s=await (await fetch(`/thread?slug=${encodeURIComponent(at)}&user=${USER}`)).json();
+  if(slug!==at)return;                       // the page changed while this was on its way
+  if(forming(s))return;await render(s)}
   else home()}catch(e){console.log(e)}}
 
 async function bench(){try{const b=await (await fetch('/bench?user='+USER)).json(),c=$('benchcard');c.hidden=!!b.onboarded;c.href='/bench.html?user='+USER;
