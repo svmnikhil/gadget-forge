@@ -221,7 +221,7 @@ def gate_body(design_dir, printer=None):
             hand_bad, hand_ok = control_problems(presses, named, scored)
 
             # the walls are the kind the user chose: how much of the build shows through them, measured
-            shows = build_shows(body, conn, point, blo, bhi)
+            shows = build_shows(body, conn, point, blo, bhi, used=used_openings(conn, point, direction))
             if shows:
                 said = ", ".join(f"{k} {v:.0%}" for k, v in shows.items())
                 why = wall_problem(wall, shows)
@@ -328,9 +328,32 @@ WALL_FIX = {"solid": "Close the walls: leave openings only for what a person see
                      "panels that carry a screen, button caps or the cable's opening."}
 
 
-def build_shows(body, conn, point, blo, bhi, n=12):
+USED = ("display", "light", "sense_light", "press", "knob", "usb")   # what a person sees, presses or plugs in: its opening is not lattice
+OPENING_MARGIN_MM = 2.0
+
+
+def used_openings(conn, point, direction):
+    """[(side axis, sign, centre, half size)] in the product's frame: the place in front of each thing a person uses, on
+    the side it faces. Its opening belongs to it, whatever the walls are."""
+    out = []
+    for ft in conn.get("features") or []:
+        if ft["kind"] in USED:
+            d = direction(ft["faces"])
+            out.append(("xyz".index(d[1]), 1 if d[0] == "+" else -1, point(ft["center_mm"]), max(ft["size_mm"][:2]) / 2 + OPENING_MARGIN_MM))
+    have = {ft["ref"] for ft in conn.get("features") or []}
+    for p in conn["parts"]:                       # a screen module with no drawing: its whole outline, facing up off the breadboard
+        if p.get("meets_a_person") in USED and p["ref"] not in have and p.get("outline_mm"):
+            a, b = p["outline_mm"]["min"], p["outline_mm"]["max"]
+            d = direction("+z")
+            out.append(("xyz".index(d[1]), 1 if d[0] == "+" else -1, point([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, b[2]]),
+                        max(b[0] - a[0], b[1] - a[1]) / 2 + OPENING_MARGIN_MM))
+    return out
+
+
+def build_shows(body, conn, point, blo, bhi, n=12, used=()):
     """{side: share} of the build seen from outside, from each of the four sides and from above (not from beneath):
-    of n x n straight lines aimed at the build's own space from outside, the share that reach it before any plastic."""
+    of n x n straight lines aimed at the build's own space from outside, the share that reach it before any plastic.
+    Lines through the opening in front of something a person uses (`used`, from used_openings) are not counted."""
     import numpy as np
     lo, hi = contents_box(conn)
     pts = np.array([point([x, y, z]) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])])
@@ -350,6 +373,10 @@ def build_shows(body, conn, point, blo, bhi, n=12):
                 origins.append(p)
         d = [0.0, 0.0, 0.0]
         d[a] = -float(s)
+        mine = [(c_, h) for ax, sg, c_, h in used if ax == a and sg == s]
+        origins = [o for o in origins if not any(abs(o[b] - c_[b]) <= h and abs(o[c] - c_[c]) <= h for c_, h in mine)]
+        if len(origins) < n * n // 4:            # this side is mostly the things a person uses: nothing left to judge
+            continue
         origins = np.array(origins)
         locs, rays, _ = body.ray.intersects_location(origins, np.array([d] * len(origins)), multiple_hits=False)
         blocked = {int(r) for r, p in zip(rays, locs) if abs(p[a] - start) < reach - 0.05}

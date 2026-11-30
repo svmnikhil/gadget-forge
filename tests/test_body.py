@@ -301,3 +301,23 @@ def test_the_walls_are_measured_against_the_kind_the_user_chose(tmp_path):
     bare = _walls(tmp_path / "f", "frame", frame)
     assert bare["ok"] and "a frame only" in bare["detail"], bare
     assert not _walls(tmp_path / "g", "frame", lattice)["ok"]
+
+
+@pytest.mark.walls
+def test_the_opening_in_front_of_something_a_person_uses_is_not_counted_as_lattice():
+    import numpy as np
+    import trimesh
+    from forge import gates_body
+    conn = {"breadboard": {"size_mm": [100, 50, 9]}, "parts": [],
+            "features": [{"ref": "DS1", "kind": "display", "faces": "+z", "center_mm": [50, 25, 20], "size_mm": [40, 30]}]}
+    ident = lambda p: [float(v) for v in p]
+    up = lambda f: f
+    import tempfile
+    from build123d import Box, Pos, export_stl
+    with tempfile.TemporaryDirectory() as t:
+        export_stl(Pos(50, 25, 40) * Box(110, 60, 2) - Pos(50, 25, 40) * Box(44, 34, 6), f"{t}/lid.stl")
+        body = trimesh.load(f"{t}/lid.stl", force="mesh")
+    lo, hi = [-5, -5, 0], [105, 55, 41]
+    plain = gates_body.build_shows(body, conn, ident, lo, hi)
+    fair = gates_body.build_shows(body, conn, ident, lo, hi, used=gates_body.used_openings(conn, ident, up))
+    assert plain["top"] > 0.2 and fair["top"] < 0.05                # the window was most of what showed
