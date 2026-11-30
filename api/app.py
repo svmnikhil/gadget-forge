@@ -257,6 +257,30 @@ def recheck_firmware(job_id: str, body: Recheck | None = None):
     return {"passed": passed, "output": output, **result}
 
 
+@app.post("/jobs/{job_id}/recheck-body")
+def recheck_body(job_id: str):
+    """Run the body gate's code again on a committed design, with today's checks. No model runs and nothing
+    committed changes: the design's files are copied out, checked, and the answer returned."""
+    import tempfile
+    from forge.gates_body import gate_body
+    job = db().jobs.find_one({"_id": ObjectId(job_id)})
+    if not job:
+        raise HTTPException(404)
+    prefix = f"ideas/{job['createdBy']}/{job['ideaSlug']}/"
+    ls = subprocess.run(["git", "ls-tree", "-r", "--name-only", job["branch"], prefix], cwd=gitops.repo(), capture_output=True, text=True)
+    with tempfile.TemporaryDirectory(prefix="gf-recheck-body-") as tmp:
+        for name in ls.stdout.split():
+            rel = name[len(prefix):]
+            if not rel.startswith(("phase-0/", "phase-1/", "phase-5/", "phase-6/")) and rel != "idea.md":
+                continue
+            p = Path(tmp) / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(_design_file(job_id, rel))
+        passed, output, _ = gate_body(tmp)
+        cf = Path(tmp) / "phase-6" / "checks.json"
+        return {"passed": passed, "output": output, **(json.loads(cf.read_text()) if cf.exists() else {})}
+
+
 class Measured(BaseModel):
     idx: int
     value: str = ""

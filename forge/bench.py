@@ -76,7 +76,7 @@ def place(design, board, breadboard, catalogue):
         # pins are recorded as seen from the side a person sees, pins along the bottom edge, left to right. A module
         # lies face up reaching away from the centre: in the top half that keeps the order, in the bottom half it
         # is turned round, so its columns run the other way
-        flip = (not both) and half == "bottom" and cat.get("mech_source") is not None
+        flip = (not both) and half == "bottom" and is_module(cat)
         for pin in cat["pins"]:
             hs = []
             for dc, h in pin["at"]:
@@ -93,7 +93,7 @@ def place(design, board, breadboard, catalogue):
                           "half": "both" if both else half, "col": start, "pins": holes, "shape3d": cat.get("shape3d"),
                           **({"flipped": True} if flip else {})})
         # a module lying over the board covers the holes between its pins and the edge: no jumper goes under it
-        if cat.get("mech_source") is not None and not cat.get("adapter") and not both:
+        if is_module(cat) and not cat.get("adapter") and not both:
             for c in range(start, start + max(width, 1)):
                 for r in (("a", "b", "T+", "T-") if half == "top" else ("i", "j", "B-", "B+")):
                     used.setdefault(f"{r}{c}", f"under {part['ref']}")
@@ -685,6 +685,12 @@ def load_board(board_id="board-nano", breadboard_id="bb-830"):
     return cat[board_id], cat[breadboard_id], cat
 
 
+def is_module(part):
+    """A small board with a pin header (a display or sensor module), as opposed to a discrete part (an LED, a button)
+    whose pins are the part. Every part found during a forge is a module."""
+    return bool(part.get("fetched") or part.get("mountSource") == "fetched" or part.get("mech_source") is not None)
+
+
 # ---- where everything is, in millimetres ----------------------------------------------------------------
 PITCH = 2.54
 ROW_AT = {"T+": 0, "T-": 1, "a": 3.5, "b": 4.5, "c": 5.5, "d": 6.5, "e": 7.5, "f": 10.5, "g": 11.5, "h": 12.5, "i": 13.5, "j": 14.5,
@@ -738,7 +744,7 @@ def dimension(conn, cat):
             p["meets_a_person"] = c["interface"]["kind"]
         # a module lies flat on its header, its board reaching away from the centre of the breadboard, towards the
         # edge of the half its pins are in; pin 1 is the first pin in the part's record
-        if p.get("half") in ("top", "bottom") and not p["on_cable"] and p.get("size_mm") and c.get("mech_source") is not None:
+        if p.get("half") in ("top", "bottom") and not p["on_cable"] and p.get("size_mm") and is_module(c):
             first = next(iter(p["pins"].values()))[0]
             p["pin1_mm"] = hole_mm(first, margin)
             p["extends"] = "-y" if p["half"] == "top" else "+y"
@@ -756,7 +762,7 @@ def dimension(conn, cat):
                                                        round(p["pin1_mm"][1] + across * ft["offset_mm"][1], 2), top],
                                          "size_mm": ft["size_mm"], "axes": ["+x", "+y"], "faces": "+z", "source": ft["source"]})
         # a discrete part (an LED, a button, a knob, a light sensor) is what a person meets: its pins place it
-        if p.get("meets_a_person") and not p.get("pin1_mm") and not p["on_cable"] and (c.get("mech") or {}).get("bbox"):
+        if p.get("meets_a_person") and not is_module(c) and not p["on_cable"] and (c.get("mech") or {}).get("bbox"):
             bx = c["mech"]["bbox"]
             conn["features"].append({"ref": p["ref"], "what": {"press": "button cap", "knob": "knob", "light": "light",
                                                                "sense_light": "light sensor"}.get(p["meets_a_person"], "part"),
