@@ -4,21 +4,21 @@
   "name": "gadgetforge-community",
   "main": "src/index.js",
   "compatibility_date": "2026-11-01",
+  // The site's address. scripts/cloudflare-setup.sh turns this on once gadgetforge.app is active in the Cloudflare
+  // account (Cloudflare then makes the DNS record and certificate); until then the site is on workers.dev.
+  // "routes": [{ "pattern": "gadgetforge.app", "custom_domain": true }],
   "assets": { "directory": "./public", "binding": "ASSETS" },
   "d1_databases": [
-    { "binding": "DB", "database_name": "gadgetforge-community", "database_id": "REPLACE-WITH-YOUR-D1-ID", "migrations_dir": "migrations" }
+    { "binding": "DB", "database_name": "gadgetforge-community", "database_id": "SET-BY-CLOUDFLARE-SETUP", "migrations_dir": "migrations" }
   ],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "gadgetforge-media" }],
   "vars": {
     "SITE_NAME": "GadgetForge",
     "DATA_LICENSE": "CC BY-SA 4.0",
-    "ADMIN_LOGIN": "",
+    "ADMIN_LOGIN": "svmnikhil",
     "PLUGIN_SOURCE": "svmnikhil/gadget-forge",
     "REMIX_READY": "0"
   }
-  // The site's address. Once gadgetforge.app is in this Cloudflare account, uncomment: Cloudflare makes the
-  // DNS record and certificate on deploy. Until then the site answers at gadgetforge-community.<you>.workers.dev.
-  // "routes": [{ "pattern": "gadgetforge.app", "custom_domain": true }],
-  // Secrets, set with `wrangler secret put`: SESSION_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and
-  // RELEASE_TOKEN (the same value as the GitHub repository secret GF_RELEASE_TOKEN; the build publishes with it).
+  // Secrets (SESSION_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, RELEASE_TOKEN) are set by
+  // scripts/cloudflare-setup.sh from the GitHub repository's secrets on every deploy.
 }

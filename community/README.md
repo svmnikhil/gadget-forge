@@ -34,25 +34,24 @@ npm test
 `test/releases.py` publishes releases the way the GitHub workflow does and checks the rules: the release token,
 never replacing a version, damaged uploads, withdrawing, the latest line the launcher reads, and the download page.
 
-## Put it on Cloudflare (once)
+## Put it on Cloudflare
 
-1. `gadgetforge.app` is bought. If it was bought outside Cloudflare, add it to Cloudflare (Add a domain) and point the registrar's nameservers at the two Cloudflare gives you. `.app` sites only work over HTTPS;
-   Cloudflare handles the certificate.
-2. `npx wrangler login`
-3. `npx wrangler d1 create gadgetforge-community` and put the printed `database_id` in `wrangler.jsonc`.
-4. `npx wrangler r2 bucket create gadgetforge-media`
-5. In `wrangler.jsonc`, uncomment the `routes` line for `gadgetforge.app`, and set `ADMIN_LOGIN` to your GitHub
-   login (as admin, reporting a project with the word `hide` takes it down).
-6. On GitHub, Settings, Developer settings, OAuth Apps, New: homepage `https://gadgetforge.app`, callback
-   `https://gadgetforge.app/auth/callback`.
-7. Secrets on the site: `npx wrangler secret put` for `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `SESSION_SECRET`
-   and `RELEASE_TOKEN` (the last two: long random strings, e.g. `openssl rand -hex 32`).
-8. In the GitHub repository, Settings, Secrets and variables, Actions:
-   - variable `GF_SITE` = `https://gadgetforge.app`
-   - secret `GF_RELEASE_TOKEN` = the same value as the site's `RELEASE_TOKEN`
-   - secrets `CLOUDFLARE_API_TOKEN` (a token from the "Edit Cloudflare Workers" template, with D1 edit added) and
-     `CLOUDFLARE_ACCOUNT_ID`
-9. Push to `main`. From then on every push deploys the site and publishes a release (`.github/workflows/release.yml`).
+Nobody signs in to wrangler: the release workflow sets the site up and deploys it on every push to `main`, with
+`scripts/cloudflare-setup.sh`. The first run creates the D1 database and the R2 bucket; every run applies database
+changes, deploys, and copies the site's secrets from the GitHub repository's secrets.
+
+Repository secrets (Settings, Secrets and variables, Actions):
+- `CLOUDFLARE_API_TOKEN` (the "Edit Cloudflare Workers" template, with Account, D1, Edit added) and
+  `CLOUDFLARE_ACCOUNT_ID`
+- `GF_RELEASE_TOKEN`: a long random string (`openssl rand -hex 32`); the build publishes releases with it
+- `GF_GITHUB_CLIENT_ID` and `GF_GITHUB_CLIENT_SECRET`: from a GitHub OAuth app (Settings, Developer settings,
+  OAuth Apps) with homepage `https://gadgetforge.app` and callback `https://gadgetforge.app/auth/callback`.
+  Without them the site works, but "Sign in with GitHub" is off.
+- `GF_SESSION_SECRET` (optional): otherwise one is derived from `GF_RELEASE_TOKEN`.
+
+The address: the site goes on `gadgetforge.app` by itself once the domain is active in the same Cloudflare
+account (bought there, or added there with the registrar's nameservers pointed at Cloudflare). Until then it is
+on its workers.dev address, and releases are published there.
 
 Never set `DEV_LOGIN` on the deployed site: it lets anyone sign in as anyone.
 
