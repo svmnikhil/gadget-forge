@@ -57,6 +57,7 @@
   </div>
 </section>
 <div class="sharesheet" id="sheet" hidden onclick="if(event.target===this)closeSheet()"></div>
+<div class="sharesheet" id="chsheet" hidden onclick="if(event.target===this)this.hidden=true"></div>
 <section class="idea" id="idea" hidden>
   <div class="stage">
     <div id="view3d" class="pane"></div>
@@ -73,6 +74,7 @@
     <div class="log" id="chat"></div>
     <div class="workingbar" id="workingbar" hidden></div>
     <form class="composer" id="composer" onsubmit="return sendMsg(event)">
+      <button type="button" class="btn ghost sm choicebtn" onclick="openChoices()" title="Pick another option for one of your choices">Choices</button>
       <textarea id="msgtext" rows="1" placeholder="Ask or change something about this idea" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMsg(event)}"></textarea>
       <button class="btn send" title="Send" aria-label="Send"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
     </form>
@@ -143,10 +145,67 @@ function jobCard(t,isCur){const j=t.job,st=t.state,id=j._id,kind=j.kind==='evolv
 function msgState(m){const R=(T&&T.runner)||{};if(m.source==='system')return '';
   if(m.status==='queued')return T&&T.run?'The crew reads this at its next step':R.swarmBusy?'Next in line: the crew is finishing one of its own runs':'Sending to the crew';
   if(m.status==='sent')return m.midRun?'Read by the crew while it worked':'Read by the crew';return ''}
-function msgHtml(m){if(m.role==='user'&&m.source==='system')return `<div class="evt">${esc(String(m.text).replace(/^\[From Gadget Forge, not the user\]\s*/,'').replace(/^The user has chosen:/,'You chose:').split(/[:.,]?\s*[Cc]all forge_/)[0])} <span class="dim">· ${when(m.ts)}</span></div>`;
-  if(m.role==='user'){const st=msgState(m);return `<div class="msg user ${m.status==='queued'?'pending':''}"><div>${esc(m.text)}</div><div class="meta">${st?esc(st)+' · ':''}${when(m.ts)}</div></div>`}
+function msgHtml(m,latest){if(m.role==='user'&&m.source==='system')return `<div class="evt">${esc(String(m.text).replace(/^\[From Gadget Forge, not the user\]\s*/,'').replace(/^The user has chosen:/,'You chose:').split(/[:.,]?\s*[Cc]all forge_/)[0])} <span class="dim">· ${when(m.ts)}</span></div>`;
+  if(m.role==='user'){const st=latest===false&&m.status==='sent'?'':msgState(m);return `<div class="msg user ${m.status==='queued'?'pending':''}"><div>${esc(m.text)}</div><div class="meta">${st?esc(st)+' · ':''}${when(m.ts)}</div></div>`}
   if(m.role==='event')return `<div class="evt ${m.source==='system'?'sys':''}">${esc(m.text)} <span class="dim">· ${when(m.ts)}</span></div>`;
   return `<div class="msg assistant"><div class="who">${esc(SRC[m.source]||m.source)}</div><div>${esc(m.text).replace(/\n/g,'<br>')}</div><div class="meta">${when(m.ts)}</div></div>`}
+// ---- the conversation as turns: each request, what came of it in full, and the crew's steps folded into a quiet
+// trail under it (open it to see every step). Questions and proposed changes stay out of the trail: they are answers.
+const isPerson=m=>m.role==='user'&&m.source!=='system';
+const isAnswer=m=>m.role==='assistant'&&!['progress','ask','proposal'].includes(m.kind||'text');
+const dur=ms=>{const s=Math.max(1,Math.round(ms/1000));return s<60?`${s}s`:s<3600?`${Math.round(s/60)} min`:`${Math.floor(s/3600)} h ${Math.round(s%3600/60)} min`};
+const cleanNote=t=>String(t).replace(/^\[From Gadget Forge, not the user\]\s*/,'').replace(/^The user has chosen:/,'You chose:').split(/[:.,]?\s*[Cc]all forge_/)[0];
+function turnsOf(s){const T=[];let t=null;
+  const items=[...(s.messages||[]).map(m=>({ts:tsOf(m.ts),m})),...(s.jobs||[]).map((x,i)=>({ts:tsOf(x.job.createdAt),j:x,i}))].sort((a,b)=>a.ts-b.ts);
+  for(const it of items){if(it.m&&isPerson(it.m)){t={ask:it.m,items:[],ts:it.ts};T.push(t);continue}
+    if(!t){t={ask:null,items:[],ts:it.ts};T.push(t)}t.items.push(it)}
+  return T}
+function trailRow(it,ci){if(it.j)return `<div class="trow job">${jobCard(it.j,it.i===ci)}</div>`;const m=it.m;
+  const txt=m.role==='user'?cleanNote(m.text):m.text,who=m.role==='assistant'?'Crew':m.source==='system'?'GadgetForge':'';
+  return `<div class="trow ${m.role==='event'&&m.source==='system'?'sys':''}"><span class="tt">${esc(when(m.ts).split(', ').pop())}</span><span>${who?`<b>${who}</b> `:''}${esc(txt).replace(/\n/g,'<br>')}</span></div>`}
+function askHtml(m,live){const O=m.options||[];
+  return `<div class="msg assistant ask"><div class="who">${esc(SRC[m.source]||'Claude')}</div><div>${esc(m.text).replace(/\n/g,'<br>')}</div>
+    <div class="opts">${O.map(o=>`<button class="chip" ${live?'':'disabled'} onclick="answer(this.dataset.o)" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>
+    ${live?'<div class="meta">Tap an answer, or type your own below</div>':''}</div>`}
+function changeHtml(m,live){const c=m.change;if(!c)return msgHtml(m);const open=c.status==='proposed';
+  const names=L=>L.map(r=>esc(r.name)).join(', ');
+  const st={accepted:'Accepted',declined:'Turned down',superseded:'Replaced by a newer proposal'}[c.status];
+  return `<div class="msg assistant change ${open?'':'closed'}"><div class="who">Steve · proposed change</div><div>${esc(c.plain)}</div>
+    ${c.said?`<div class="said">You said <q>${esc(c.said)}</q></div>`:''}
+    ${c.kind==='choice'?`<div class="cline"><span>${esc(c.question)}</span><b>${esc(c.from||'—')} → ${esc(c.to)}</b></div>`:`<div class="cline"><span>What changes</span><b>${esc(c.what_changes)}</b></div>`}
+    <div class="cost"><div><span>Runs again</span>${c.rerun.map(r=>`<em title="${esc(r.who)}">${esc(r.name)}</em>`).join('')}</div>${c.kept.length?`<div><span>Kept as it is</span>${names(c.kept)}</div>`:''}</div>
+    ${open?`<div class="row"><button class="btn go2 sm" onclick="answerChange('${c.id}','accept')">Make this change</button><button class="btn ghost sm" onclick="answerChange('${c.id}','decline')">Not this</button></div>`:`<div class="meta">${st||''}</div>`}</div>`}
+function chatHtml(s,ci){const T=turnsOf(s),last=T.length-1,lastAsk=[...T].reverse().find(t=>t.ask);
+  return T.map((t,n)=>{const running=n===last&&!!s.run,lead=[],trail=[];
+    const ans=running?null:[...t.items].reverse().find(it=>it.m&&isAnswer(it.m));
+    for(const it of t.items){const m=it.m;if(m&&(m.kind==='ask'||m.kind==='proposal'))lead.push(it);else if(it===ans)lead.push(it);else trail.push(it)}
+    const k='trail'+t.ts,steps=trail.length,end=t.items.length?t.items[t.items.length-1].ts:t.ts;
+    const lastLine=[...trail].reverse().find(it=>it.m&&it.m.role!=='user');
+    const head=running?`<i class="dot"></i>${esc(s.run.doing?doingWords(s.run.doing):lastLine?String(lastLine.m.text).split('\\n')[0].slice(0,90):'Working')}`
+      :`Worked for ${dur(end-t.ts)} · ${steps} step${steps===1?'':'s'}`;
+    const tr=(steps||running)?`<details class="trail ${running?'live':''}" ${open.has(k)?'open':''} ontoggle="tog('${k}',this)"><summary>${head}<svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary><div class="trows">${trail.map(it=>trailRow(it,ci)).join('')}</div></details>`:'';
+    const ask=t.ask?msgHtml(t.ask,t===lastAsk):'';
+    return `<div class="turn">${ask}${tr}${lead.map(it=>it.m.kind==='ask'?askHtml(it.m,n===last&&!s.run):it.m.kind==='proposal'?changeHtml(it.m,n===last):msgHtml(it.m)).join('')}</div>`}).join('')}
+// an open question or proposed change in the latest turn: the person's next step is to answer it, not to Carry on
+function waitingOnYou(s){const T=turnsOf(s),t=T[T.length-1];if(!t||s.run)return false;
+  return t.items.some(it=>it.m&&((it.m.kind==='ask'&&(it.m.options||[]).length)||(it.m.kind==='proposal'&&it.m.change&&it.m.change.status==='proposed')))}
+window.answer=t=>quick(t);
+let CC=null,ccSel=null;
+window.openChoices=async()=>{try{CC=await (await fetch(`/ideas/${encodeURIComponent(slug)}/choices?user=${USER}`)).json()}catch(e){toast('Could not load your choices.');return}
+  if(!CC.canChange){toast(CC.why?`Not yet: ${CC.why}.`:'Nothing to change yet.');return}ccSel=null;paintCC();$('chsheet').hidden=false};
+window.ccPick=(d,o)=>{ccSel=ccSel&&ccSel.d===d&&ccSel.o===o?null:{d,o};paintCC()};
+window.ccGo=async()=>{if(!ccSel)return;const b=$('ccgo');b.disabled=true;
+  const r=await post(`/ideas/${encodeURIComponent(slug)}/choices/${encodeURIComponent(ccSel.d)}?user=${USER}`,{option:ccSel.o,said:($('ccsaid')||{}).value||''});
+  if(r.ok&&r.changed){$('chsheet').hidden=true;toast('Changed. The crew reruns only what it touches.');tick()}else{b.disabled=false;toast(r.detail||'That did not go through.')}};
+function paintCC(){const P=CC.picks||{};
+  const sel=ccSel&&CC.decisions.find(d=>d.id===ccSel.d),so=sel&&sel.options.find(o=>o.id===ccSel.o);
+  $('chsheet').innerHTML=`<div class="sheetbox ccbox"><button class="drawerx" onclick="$('chsheet').hidden=true" aria-label="Close">&times;</button>
+    <h3>Change a choice</h3><p class="dim">Pick another option for any one of them. Only the stages it touches run again; everything else is kept.</p>
+    ${CC.decisions.map(d=>`<div class="ccq"><i style="background:${FACE[d.owner]||'#555'}">${esc(d.owner[0])}</i>${esc(d.question)}</div><div class="ccrow">${d.options.map(o=>{const now=P[d.id]===o.id,on=ccSel&&ccSel.d===d.id&&ccSel.o===o.id;
+      return `<button class="ct cc ${now?'now':''} ${on?'on':''}" style="--c:${FACE[d.owner]||'#555'}" ${now?'disabled':''} onclick="ccPick('${esc(d.id)}','${esc(o.id)}')">${now?'<span class="crec">now</span>':''}<b>${esc(o.name)}</b><span class="cl">${esc(o.line)}</span></button>`}).join('')}</div>`).join('')}
+    <div class="ccfoot">${so?`<p><b>${esc(sel.question)}</b> → ${esc(so.name)}. Runs again: ${(so.reruns||[]).map(esc).join(', ')}.</p><input id="ccsaid" placeholder="Anything the crew should know? (optional)">`:'<p class="dim">Tap an option to see what it changes.</p>'}
+      <button class="btn go2" id="ccgo" ${so?'':'disabled'} onclick="ccGo()">Make this change</button></div></div>`}
+window.answerChange=async(id,a)=>{const r=await post(`/changes/${id}/${a}`);if(r.ok)toast(a==='accept'?'Changed. The crew reruns only what the change touches.':'Nothing was changed.');else toast(r.detail||'That did not go through. Try again.');tick()};
 function currentIdx(J){for(let i=J.length-1;i>=0;i--){if(J[i].state.open)return i}return J.length-1}
 async function pinCard(t,R){let h='';
   if(R&&R.signedOut)h+=`<div class="pincard bad"><b>Claude Code is signed out.</b> Open Terminal and run <code>claude</code> once to sign in; queued messages then go through.</div>`;
@@ -163,7 +222,7 @@ async function pinCard(t,R){let h='';
   else if(['failed','cancelled'].includes(j.status)&&['new','version'].includes(j.kind)&&!S_LANDED)h+=stoppedCard(j);
   else if(j.status==='failed')h+=`<div class="pincard bad"><div class="pt">Stopped: a gate failed four times</div><div class="pc">Nothing reached main. Open the failed gate below for the last output.</div></div>`;
   return h}
-function stoppedCard(j){return `<div class="pincard bad"><div class="pt">Stopped at ${esc(gname((j.gates.find(g=>g.status!=='verified')||{}).gateId)||'a step')}</div><div class="pc">Your choices and every step that passed are kept. Carrying on gives that step a fresh set of tries.</div><div class="row"><button class="btn go2" onclick="carryOnJob('${j._id}')">Carry on</button></div></div>`}
+function stoppedCard(j){return `<div class="pincard bad"><div class="pt">Stopped at ${esc(gname((j.gates.find(g=>g.status!=='verified')||{}).gateId)||'a step')}</div><div class="pc">Your choices and every step that passed are kept. Trying again gives that step a fresh set of tries; changing a choice reruns only what it touches.</div><div class="row"><button class="btn go2" onclick="carryOnJob('${j._id}')">Try again</button><button class="btn ghost" onclick="openChoices()">Change a choice</button></div></div>`}
 // a project with no version whose first design stopped, with nothing else open: always a way forward
 function stoppedFirst(s){if(s.landed)return null;const J=s.jobs||[];if(J.some(t=>!['done','failed','cancelled'].includes(t.job.status)))return null;
   const f=[...J].reverse().find(t=>['new','version'].includes(t.job.kind));return f&&['failed','cancelled'].includes(f.job.status)?f.job:null}
@@ -177,8 +236,7 @@ async function render(s){
     $('rail').innerHTML=cj.gates.map(g=>{const st=(g.gateId==='merge_review'&&cj.status==='awaiting_merge')?'running':g.status,stl=(cur.state.stale||[]).some(x=>x.gate===g.gateId);
       return `<button class="${mark(st)} ${stl?'stale':''}" title="${esc(gname(g.gateId))}: ${esc(stl?'stale':g.status)}">${esc(gshort(g.gateId))}</button>`}).join('')}
   else $('title').textContent=s.name||slug;
-  const items=[...J.map((t,i)=>({ts:tsOf(t.job.createdAt),html:jobCard(t,i===ci)})),...(s.messages||[]).map(m=>({ts:tsOf(m.ts),html:msgHtml(m)}))].sort((a,b)=>a.ts-b.ts);
-  const h=items.map(x=>x.html).join('');
+  const h=chatHtml(s,ci);
   if(h!==lastHtml){const c=$('chat'),stick=c.scrollTop+c.clientHeight>=c.scrollHeight-80;c.innerHTML=h;lastHtml=h;if(stick)c.scrollTop=c.scrollHeight;
     for(const d of c.querySelectorAll('details.revs[open]'))loadReviews(d.dataset.job,d.dataset.gate,d)}
   S_LANDED=!!s.landed;window._thread=s;
@@ -191,7 +249,7 @@ async function render(s){
   if(s.run)wh=`<span class="working"><i></i>The crew is working${s.run.doing?` · ${esc(doingWords(s.run.doing))}`:''}</span><button class="btn ghost sm" onclick="stopRun()">Stop</button>`;
   else if(queued&&R.swarmBusy)wh=`<span class="working"><i></i>Your message is next: the crew is finishing one of its own runs</span>`;
   else if(queued)wh=`<span class="working"><i></i>Starting the crew</span>`;
-  else if(paused)wh=`<span>The forge is paused at ${esc(gname((cj.gates.find(g=>g.status!=='verified')||{}).gateId)||'its next gate')}.</span><button class="btn go2 sm" onclick="carryOn()">Carry on</button>`;
+  else if(paused&&!waitingOnYou(s))wh=`<span>The crew stopped at ${esc(gname((cj.gates.find(g=>g.status!=='verified')||{}).gateId)||'its next gate')}.</span><button class="btn ghost sm" onclick="openChoices()">Change a choice</button><button class="btn go2 sm" onclick="carryOn()">Carry on</button>`;
   wb.hidden=!wh;if(wb.innerHTML!==wh)wb.innerHTML=wh;
   $('msgtext').placeholder=s.run?'Steer the crew: it reads this at its next step':'Ask or change something about this idea';
   $('composernote').innerHTML=!R.claude?'Claude Code is not installed on this computer, so messages here cannot be answered yet. <a href="/bench.html#claude">Setup</a>':

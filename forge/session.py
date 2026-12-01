@@ -677,6 +677,10 @@ def brief(db, job_id, reviewer=True):
                                         "rule": "The whole gadget was reviewed against the goal spec and this gate's work was "
                                                 "found wrong. Fix exactly these and submit this gate again; keep everything "
                                                 "that was not faulted."}
+    from . import change
+    co = change.for_brief(db, job, gate["gateId"])
+    if co:
+        b["change_order"] = co
     if gate["check"] == "gate_acceptance":
         def _read(rel):
             f = ddir / rel

@@ -70,7 +70,7 @@ def problems():
         at = [a.strip() for a in head.get("at", "").split(",") if a.strip()]
         if not at:
             out.append(f"{f.relative_to(ROOT)}: no 'at:' line naming the gates it is used at")
-        out += [f"{f.relative_to(ROOT)}: unknown gate '{a}'" for a in at if a not in (*GATES.values(), "review")]
+        out += [f"{f.relative_to(ROOT)}: unknown gate '{a}'" for a in at if a not in (*GATES.values(), "review", "triage")]
         if head.get("name") != f.stem:
             out.append(f"{f.relative_to(ROOT)}: its name is not its file name")
     return out

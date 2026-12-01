@@ -207,3 +207,37 @@ def choose(ddir, picked, by, defaulted=(), said=None):
         data["said"] = said
     files(ddir)[1].write_text(json.dumps(data, indent=1))
     return data
+
+
+def add_option(ddir, decision_id, option):
+    """A new option for a decision the user already made, when none offered is what they now ask for. It joins
+    the offer as it was made: never recommended, the crew's pick stays the crew's pick."""
+    f = files(ddir)[0]
+    data = json.loads(f.read_text())
+    d = next(d for d in data["decisions"] if d["id"] == decision_id)
+    if any(o["id"] == option["id"] for o in d["options"]):
+        return data
+    d["options"].append({**{k: v for k, v in option.items() if v is not None}, "recommended": False, "added_later": True})
+    f.write_text(json.dumps(data, indent=1))
+    return data
+
+
+def repick(ddir, decision_id, option_id, said=None):
+    """Change one made choice; the others stay. The record keeps what it was and when it changed."""
+    got, off = picks(ddir), offered(ddir)
+    if not got or not off:
+        raise ValueError("no choices have been made for this idea yet")
+    d = next((d for d in off["decisions"] if d["id"] == decision_id), None)
+    if d is None or option_id not in [o["id"] for o in d["options"]]:
+        raise ValueError(f"'{option_id}' is not an option of '{decision_id}'")
+    from .ledger import now
+    got.setdefault("changed", []).append({"decision": decision_id, "from": got["picks"].get(decision_id), "to": option_id,
+                                          "ts": now().isoformat()})
+    got["picks"][decision_id] = option_id
+    got["defaulted"] = [x for x in got.get("defaulted", []) if x != decision_id]
+    if said:
+        got.setdefault("said", {})[decision_id] = str(said).strip()[:600]
+    elif decision_id in got.get("said", {}):
+        del got["said"][decision_id]
+    files(ddir)[1].write_text(json.dumps(got, indent=1))
+    return got

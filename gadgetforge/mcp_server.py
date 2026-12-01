@@ -17,7 +17,7 @@ forge.require_config()
 
 from mcp.server.fastmcp import FastMCP  # noqa: E402
 
-from forge import session, thread, toolchain, tray, views  # noqa: E402
+from forge import change, session, thread, toolchain, tray, views  # noqa: E402
 
 PORT = int(os.environ.get("GF_PORT", os.environ.get("PORT", "7610")))
 USER = os.environ.get("GF_USER", "demo")
@@ -277,16 +277,55 @@ def forge_merge(job_id: str) -> dict:
 def forge_thread(slug: str) -> list:
     """The idea's conversation, shared with the Gadget Forge viewer: what the user typed there and what Claude
     said from the viewer or the desktop app. Read it before acting on an idea."""
-    return [{"source": m["source"], "role": m["role"], "text": m["text"], "ts": m["ts"].isoformat()}
+    return [{"id": str(m["_id"]), "source": m["source"], "role": m["role"], "text": m["text"], "ts": m["ts"].isoformat()}
             for m in thread.messages(db(), USER, slug)][-60:]
 
 
 @mcp.tool()
-def forge_say(slug: str, text: str, job_id: str = "") -> dict:
-    """Post a message to the idea's conversation in the viewer (progress, results, review findings, questions).
-    The user reads the viewer, so report there as well as here."""
-    mid = thread.say(db(), USER, slug or thread.NEW_IDEA, text, SOURCE, job_id=job_id or None, run_id=RUN_ID)
+def forge_say(slug: str, text: str, job_id: str = "", progress: bool = False) -> dict:
+    """Post a message to the idea's conversation in the viewer (results, review findings, answers).
+    The user reads the viewer, so report there as well as here. Pass progress=True for a step on the way (a stage
+    started or passed, what you are doing now): the viewer folds those into a quiet trail under the request, and
+    shows your last message of the turn in full."""
+    mid = thread.say(db(), USER, slug or thread.NEW_IDEA, text, SOURCE, job_id=job_id or None, run_id=RUN_ID,
+                     kind="progress" if progress else "text")
     return {"posted": True, "id": str(mid), "view": _view(slug or None)}
+
+
+@mcp.tool()
+def forge_ask(slug: str, question: str, options: list[str], job_id: str = "") -> dict:
+    """Ask the person something only they can decide, with 2 to 4 short answers they can tap (each at most 6 words).
+    They can still type their own. Use it instead of a question in forge_say whenever the answers can be listed,
+    then end your turn: their answer resumes you."""
+    opts = [str(o).strip() for o in options if str(o).strip()]
+    if not 2 <= len(opts) <= 4 or any(len(o.split()) > 6 for o in opts):
+        return {"asked": False, "reason": "give 2 to 4 answers, each at most 6 words"}
+    mid = thread.say(db(), USER, slug, question, SOURCE, job_id=job_id or None, run_id=RUN_ID, kind="ask")
+    db().messages.update_one({"_id": mid}, {"$set": {"options": opts}})
+    return {"asked": True, "next": "End your turn; the person's answer resumes you."}
+
+
+@mcp.tool()
+def forge_triage(slug: str, message_id: str = "") -> dict:
+    """When the person asks for something the stage at work does not do (another option for a choice they made, a
+    change to what the gadget must do, or a stage that passed done again or differently), never refuse it: call
+    this. You become Steve, their product owner, and read the request. Pass the message id from forge_thread, or
+    leave it empty for their latest message. Then call forge_propose_change."""
+    return _quiet(change.triage_brief, db(), USER, slug, message_id or None)
+
+
+@mcp.tool()
+def forge_propose_change(slug: str, order: dict, message_id: str = "") -> dict:
+    """Steve's change order, matching the triage brief's submit_schema. Code checks it, works out which stages run
+    again and who does them, and shows the person; nothing changes until they accept. Then end your turn."""
+    return _quiet(change.propose, db(), USER, slug, order, message_id or None, SOURCE)
+
+
+@mcp.tool()
+def forge_answer_change(change_id: str, accept: bool) -> dict:
+    """The person's answer to a proposed change, only after you showed them the change and what it reruns and they
+    said yes or no themselves. Accepting makes the change; the crew is woken to do it."""
+    return _quiet(change.accept if accept else change.decline, db(), change_id, "the person, through Claude")
 
 
 @mcp.tool()

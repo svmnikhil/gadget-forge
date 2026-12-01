@@ -31,7 +31,7 @@ RUNS = paths.data() / "runs"
 SERVER = "gadgetforge"
 ALLOWED = ["forge_bench", "forge_ideas", "forge_start", "forge_brief", "forge_submit", "forge_status",
            "forge_evidence", "forge_review", "forge_cancel", "forge_summary", "forge_thread", "forge_say",
-           "forge_need_part", "forge_layout"]
+           "forge_need_part", "forge_layout", "forge_ask", "forge_triage", "forge_propose_change"]
 READER_ALLOWED = ["forge_add_part", "forge_part_not_found"]          # the part-reading session's only tools, plus the web
 READER_WEB = ["WebSearch", "WebFetch"]
 READER_DISALLOWED = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "Task", "Read", "Glob", "Grep", "LS"]
@@ -41,6 +41,7 @@ READER_RULES = ("You find one electronic part and record it. You can read the we
 DISALLOWED = ["Bash", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task",
               "Read", "Glob", "Grep", "LS",          # the crew works through Gadget Forge's tools; it does not read this folder
               f"mcp__{SERVER}__forge_merge", f"mcp__{SERVER}__forge_set_bench", f"mcp__{SERVER}__forge_choose",
+              f"mcp__{SERVER}__forge_answer_change",          # the person accepts a change by tapping it in the viewer
               f"mcp__{SERVER}__forge_add_part", f"mcp__{SERVER}__forge_part_not_found"]
 # Crews run on the person's own Claude plan, through the Claude Code login on this computer. Anything that would
 # switch the turn to API billing (a key, a token, a cloud provider) is removed before `claude` starts.
@@ -56,7 +57,17 @@ idea's slug, and the job id when there is one). Keep each forge_say short and co
 - You can never merge. When a change is ready, say so with forge_say; the user presses Merge in the viewer.
 - You can never make the user's design choices. When forge_brief says the user is choosing, say the choices are
   ready in one line and end your turn; they pick in the viewer.
-- When you need the user's answer, ask it with forge_say and end your turn; their reply resumes this session.
+- When you need the user's answer, ask it with forge_ask and the 2 to 4 answers they are likely to give, then end
+  your turn; their reply resumes this session. Use forge_say for a question only when its answers cannot be listed.
+- When the user asks for something the stage at work does not do (another option for a choice they made, a change
+  to what the gadget must do or be like, a passed stage done again or differently), never answer that you cannot:
+  call forge_triage. You become Steve, read the request, and propose a change with forge_propose_change; code shows
+  the person what it costs and they accept it in the viewer. Then end your turn. Never cancel a job or start a new
+  one to make a change: a proposed change is the only way.
+- A stage that runs again because of an accepted change has a change_order in its brief: do exactly that, keep
+  what it says must still hold, and say in one line what changed because of it.
+- Report steps on the way with forge_say(progress=True), one short line each. Your last forge_say of a turn is the
+  one the person reads in full: what came of their request, or what you need from them.
 - The user can write while you work. When a tool result carries `the_user_just_said`, those are their words, typed
   since you started: read them before anything else, say in one short forge_say line what you will do about them,
   and follow them. They outrank your plan, never the gates. "Stop" or "wait" means finish nothing more: say where
@@ -76,8 +87,8 @@ forge_say.
   the design, decide, say in one line what you assumed, and carry on.
 - When a part is missing, call forge_need_part and end your turn. You are resumed with the result.
 - Finish every gate. If a gate cannot be passed, say plainly why and stop; that is a result too.
-- The user's design choices are final for this job. Never cancel the job or start a new one to change them, even if
-  the customer asks: say plainly that the choice is fixed, and carry on with it.
+- Never cancel the job or start a new one to change a choice, even if the customer asks. Nobody here can accept a
+  proposed change, so say in one line what you would propose, and carry on with the choices as made.
 - Never ask the customer to buy, measure, test or wait for anything, and never pause for them: nobody will act.
   When the design truly cannot go on, say why once, in one message, and end. Do not repeat it.
 """
@@ -156,7 +167,7 @@ def command(prompt, config_path, session_id=None, claude=None, unattended=False)
 
 def reader_command(prompt, config_path, claude=None):
     """The part-reading session: web read and two write tools, nothing that designs, edits or runs."""
-    forge_tools = [f"mcp__{SERVER}__{n}" for n in ALLOWED + ["forge_merge", "forge_set_bench", "forge_choose"]]
+    forge_tools = [f"mcp__{SERVER}__{n}" for n in ALLOWED + ["forge_merge", "forge_set_bench", "forge_choose", "forge_answer_change"]]
     return [claude or claude_bin() or "claude", "-p", prompt, "--output-format", "stream-json", "--verbose",
             "--mcp-config", str(config_path), "--strict-mcp-config",
             "--allowedTools", ",".join(tool_names(READER_ALLOWED) + READER_WEB),
@@ -203,8 +214,9 @@ def prompt_for(slug, texts, is_new):
                 "Forge it: call forge_bench, then forge_start with the idea in their words, then work the gates. "
                 "Report to the user with forge_say using the slug forge_start returns.")
     return (f"The user wrote in the Gadget Forge viewer about the idea '{slug}':\n\n{said}\n\n"
-            f"Call forge_thread('{slug}') for the conversation so far, then do what they ask. To change the idea, "
-            f"call forge_start with slug '{slug}'. Report with forge_say.")
+            f"Call forge_thread('{slug}') for the conversation so far, then do what they ask. If they ask to change "
+            f"something already designed, call forge_triage('{slug}') and propose the change; code puts it to them. "
+            f"Report with forge_say.")
 
 
 AUTH_HINTS = ("login", "log in", "logged in", "sign in", "authenticate", "authentication", "unauthorized", "oauth")

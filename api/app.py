@@ -17,7 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 import forge
-from forge import gitops, session, thread, toolchain, views
+from forge import change, gitops, session, thread, toolchain, views
 from forge.plan import load_catalogue
 from forge.runner import Runner
 
@@ -278,6 +278,55 @@ def carry_on_job(job_id: str):
     return r
 
 
+class ChoiceChange(BaseModel):
+    option: str
+    said: str = ""
+
+
+@app.get("/ideas/{slug}/choices")
+def idea_choices(slug: str, user: str = "demo"):
+    """The idea's choices as they stand, to change one: what was offered, what is picked, and whether it can change now."""
+    c = change.current_choices(db(), user, slug)
+    job = change._idea_job(db(), user, slug)
+    why = None if c.get("picks") else "nothing has been chosen yet"
+    if job and job["status"] == "awaiting_choices":
+        why = "you are still making the first choices"
+    for d in c.get("decisions", []):                 # what picking each other option would run again, before they pick it
+        for o in d["options"]:
+            if o["id"] != (c.get("picks") or {}).get(d["id"]):
+                first = change.first_stage({"kind": "choice", "decision": d["id"], "option": o["id"]}, c)
+                o["reruns"] = [r["name"] for r in change.impact(first)["rerun"]]
+    return _j({**c, "canChange": why is None, "why": why})
+
+
+@app.post("/ideas/{slug}/choices/{decision}")
+def idea_choice_change(slug: str, decision: str, body: ChoiceChange, user: str = "demo"):
+    """The person picks another option for one choice: code works out what runs again, and the crew is woken."""
+    r = change.change_choice(db(), user, slug, decision, body.option, body.said.strip() or None)
+    if not r.get("changed"):
+        raise HTTPException(409, r.get("reason", "the choice could not be changed"))
+    return _j(r)
+
+
+@app.get("/changes/{change_id}")
+def change_card(change_id: str):
+    c = change.card(db(), change_id)
+    if not c:
+        raise HTTPException(404)
+    return c
+
+
+@app.post("/changes/{change_id}/{answer}")
+def change_answer(change_id: str, answer: str):
+    """The person's answer to a proposed change: accept makes it, decline leaves everything as it is."""
+    if answer not in ("accept", "decline"):
+        raise HTTPException(404)
+    r = change.accept(db(), change_id) if answer == "accept" else change.decline(db(), change_id)
+    if not (r.get("accepted") or r.get("declined")):
+        raise HTTPException(409, r.get("reason", "nothing changed"))
+    return _j(r)
+
+
 @app.post("/jobs/{job_id}/recheck-body")
 def recheck_body(job_id: str):
     """Run the body gate's code again on a committed design, with today's checks. No model runs and nothing
@@ -346,7 +395,11 @@ def thread_view(slug: str, user: str = "demo", after: int = 0):
     spec = views.branch_json(jobs[-1]["job"], "phase-1/goalspec.json") if jobs else None
     name = idea.get("name") or ((spec or {}).get("name") or "").strip()[:views.NAME_MAX] or \
         views.short_name(jobs[0]["job"]["prompt"] if jobs else slug)
-    return _j({"jobs": jobs, "messages": thread.messages(db(), user, slug), "run": run, "name": name,
+    msgs = thread.messages(db(), user, slug)
+    for m in msgs:                                   # a proposed change travels with its card: what, cost, and its answer
+        if m.get("changeId"):
+            m["change"] = change.card(db(), m["changeId"])
+    return _j({"jobs": jobs, "messages": msgs, "run": run, "name": name,
                "landed": bool(idea.get("mainSha")), "version": idea.get("version"),
                "runner": runner().status(db(), user)})
 
