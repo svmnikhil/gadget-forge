@@ -208,4 +208,5 @@ def test_the_conversation_tests_pass_on_a_method_with_no_mechanical_stage(tmp_pa
     assert not stray, f"a cover was submitted to a job that has no mechanical stage: {stray[0]}"
     states = [r.get("state") for _, _, r in calls]
     assert "done" in states, "no new idea landed on main, so the helpers were not really run"
-    assert "awaiting_merge" in states, "no change reached its merge review, so the helpers were not really run"
+    assert any(r.get("state") == "done" and "design_choices" not in gates for _, gates, r in calls), \
+        "no change landed, so the helpers were not really run"

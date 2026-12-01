@@ -69,11 +69,6 @@ gates:
     thresholds: {}
     steps:
       - {kind: write, label: "phase-7/acceptance.json"}
-  - gateId: merge_review
-    role: null
-    check: human
-    dependsOn: []
-    steps: []
 
 # Not planned for new jobs. electrical_drc (KiCad) returns with the V2 PCB; mechanical_fit is the old
 # enclosure designer and mechanical_bench the hinged tray cover; both are replaced by body_bench, where

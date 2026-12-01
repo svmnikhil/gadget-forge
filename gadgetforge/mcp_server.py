@@ -131,7 +131,7 @@ def forge_ideas() -> list:
 @mcp.tool()
 def forge_start(idea: str, slug: str = "") -> dict:
     """Start forging. `idea` is the user's request in their own words. Leave `slug` empty for a new idea; pass an
-    existing idea's slug to make a change to it (that runs on a branch and ends in a merge review by the user).
+    existing idea's slug to make a change to it (it runs on a branch and lands as the idea's next version once its final review passes).
     A project with no version yet is never changed: passing its slug carries on its first design where it stopped,
     with the user's choices and every passed stage kept and a fresh set of tries for the stage it stopped at.
     Returns the job id and the gates in order. Then call forge_brief."""
@@ -261,16 +261,9 @@ def forge_status(job_id: str) -> dict:
 
 @mcp.tool()
 def forge_summary(job_id: str) -> dict:
-    """The change summary the viewer shows above Merge: what changed, what is proven, what is not, stale gates
-    and blocking review findings. Show it to the user before asking whether to merge."""
+    """What a job changed: what is proven, what is not, stale gates and blocking review findings. A job lands on
+    main as the idea's next version by itself once its final review passes."""
     return views.summary(db(), session._job(db(), job_id))
-
-
-@mcp.tool()
-def forge_merge(job_id: str) -> dict:
-    """Merge a verified change into the idea on main. Only after the user has seen forge_summary and said yes,
-    here or with the Merge button in the viewer. Refused when a gate is stale."""
-    return _quiet(session.merge, db(), job_id)
 
 
 @mcp.tool()

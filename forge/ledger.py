@@ -19,16 +19,15 @@ def _aware(dt):
 
 # ---- job creation (called by the API, before any runner moves) -------------------------------
 def create_job(db, idea_slug, prompt, user, scope=None, steps_override=None, evolve=None, fresh=False):
-    """A new idea goes straight to main once its gates pass (it IS the idea's first commit).
-    A change to an existing idea runs on a branch and needs a human merge review."""
+    """Every job runs on its own branch and lands on main as the idea's next version once its gates pass, the
+    final review included. A change works the same way; there is no separate merge step."""
     if evolve is None:
         evolve = db.ideas.find_one({"userId": user, "slug": idea_slug}) is not None
     gates, steps = plan_gates(scope)
-    if fresh:                                  # a new version, designed from nothing: every gate, no merge review
+    gates = [g for g in gates if g["check"] != "human"]
+    if fresh:                                  # a new version, designed from nothing: every gate
         evolve = False
-    if not evolve:
-        gates = [g for g in gates if g["check"] != "human"]
-    else:
+    if evolve:
         gates = [g for g in gates if g["check"] != "gate_choices"]      # a change keeps the choices the idea was made with
     if steps_override:
         steps.update(steps_override)

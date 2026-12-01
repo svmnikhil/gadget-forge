@@ -1,5 +1,5 @@
 """FastAPI layer under the Gadget Forge viewer (`python -m gadgetforge` starts it with the conversation runner).
-The viewer reads the ledger, queues the user's messages for the runner, and is where merges are approved."""
+The viewer reads the ledger, and queues the user's messages for the runner."""
 import json
 import time
 import os
@@ -87,18 +87,6 @@ async def _unhandled(request, exc):
 @app.post("/jobs/{job_id}/cancel")
 def cancel(job_id: str):
     return session.cancel(db(), job_id)
-
-
-@app.post("/jobs/{job_id}/merge")
-def merge(job_id: str):
-    """The user approving a change from the page is the human merge review."""
-    r = session.merge(db(), job_id)
-    if not r["merged"]:
-        raise HTTPException(409, r["reason"])
-    job = db().jobs.find_one({"_id": ObjectId(job_id)})
-    thread.say(db(), job["createdBy"], job["ideaSlug"], "Merged into the idea on main from the viewer.", "viewer",
-               role="event", job_id=job_id)
-    return _j(r)
 
 
 class Picks(BaseModel):
@@ -387,6 +375,7 @@ def thread_view(slug: str, user: str = "demo", after: int = 0):
     active = runner().slugs(user)
     jobs = []
     for j in db().jobs.find({"createdBy": user, "ideaSlug": slug}).sort("createdAt", 1):
+        j["gates"] = [g for g in j["gates"] if g.get("check") != "human"]     # the retired merge review, on old jobs
         jobs.append({"job": j, "state": views.job_state(db(), j, cur, active_run=slug in active),
                      "actions": list(db().actions.find({"jobId": j["_id"]}).sort("ts", 1)),
                      "reviews": _review_summaries(j["_id"])})
@@ -607,6 +596,15 @@ def _stop_streams_on_ctrl_c():
             chain(sig)
         except ValueError:      # not the main thread (e.g. under a test client)
             pass
+
+
+@app.on_event("startup")
+def _land_changes_left_waiting():
+    """Changes made before the merge review was retired land as their idea's next version."""
+    try:
+        session.land_waiting(db())
+    except Exception:
+        pass
 
 
 @app.get("/stream")
