@@ -55,7 +55,7 @@ maker's plan; the site is `gadgetforge.app` (bought); macOS first (Apple silicon
 ### What a maker does
 
 1. In Claude Code: `/plugin marketplace add svmnikhil/gadget-forge`, then
-   `/plugin install gadgetforge@gadgetforge`. (Optional, ahead of time: `curl -fsSL https://gadgetforge.app/install.sh | bash`.)
+   `/plugin install gadgetforge@gadgetforge`. (The site has no download page or install script; it is a waitlist.)
 2. Says "forge a desk lamp". The first start downloads the newest release, checks its checksum, and sets up
    Python and the libraries with uv: about 11 seconds on a fast connection with nothing cached, longer at home.
    MongoDB (about 120 MB) downloads on first use, as before.
