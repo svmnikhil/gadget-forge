@@ -52,8 +52,14 @@ def ensure_branch(branch, user, slug, prompt, fresh=False):
     return commit(f"{slug}: idea (c0)")
 
 
-def commit(message):
-    git("add", "-A")
+def commit(message, only=None):
+    """Commit the design. A gate that passed commits everything its attempt wrote. Anything else (`only`: the files
+    or folders that changed, possibly none) commits just those: a failed attempt's files can sit uncommitted in the
+    folder, and must not reach the branch as if they had passed."""
+    if only is None:
+        git("add", "-A")
+    elif only:
+        git("add", "-A", "--", *[str(p) for p in only])
     git("commit", "-q", "--allow-empty", "-m", message)
     return git("rev-parse", "HEAD")
 

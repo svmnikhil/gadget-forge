@@ -342,7 +342,8 @@ def layout(db, job_id, moves):
     asked = {r: lay["wishes"][r] for r in lay.get("asked_by_archie", [])}
     (ddir / "phase-5" / "layout.json").write_text(json.dumps({"wishes": asked, "by": "Archie"}, indent=1))
     (ddir / "phase-5" / "wiring.md").write_text(bench.wiring_table(conn))
-    sha = gitops.commit(f"{job['ideaSlug']}: Archie moved {', '.join(sorted(moves))} on the breadboard; wiring rechecked")
+    sha = gitops.commit(f"{job['ideaSlug']}: Archie moved {', '.join(sorted(moves))} on the breadboard; wiring rechecked",
+                        only=[ddir / "phase-5"])
     db.actions.insert_one({"jobId": job["_id"], "gateId": "body_bench", "kind": "plan", "label": "parts moved on the breadboard",
                            "status": "verified", "attempt": _attempt(db, job, gate), "planned": False, "ts": ledger.now(),
                            "commitSha": sha, "result": json.dumps(moves)[:400]})
@@ -946,7 +947,7 @@ def submit(db, job_id, gate_id, design, lesson=None, reviewer=True):
         first = min((order.index(o) for o in sent_back(ddir) if o in order), default=None)
         if first is not None and attempt < MAX_ATTEMPTS:
             ledger.reopen(db, job["_id"], order[first:], output)
-            gitops.commit(f"{job['ideaSlug']}: the review sent it back to {order[first]}")
+            gitops.commit(f"{job['ideaSlug']}: the review sent it back to {order[first]}", only=[ddir / "phase-7"])
             thread.wake(db, job["createdBy"], job["ideaSlug"], SENT_BACK_WAKE)
             return {**result, "state": "sent_back", "reopened": order[first:],
                     "next": "Your review is recorded and the design has gone back. End your turn."}
@@ -1034,7 +1035,7 @@ def choose(db, job_id, picked, by="user", defaulted=(), said=None):
         choices.choose(ddir, picked, by, defaulted, said)
     except ValueError as e:
         return {"chosen": False, "reason": str(e)}
-    gitops.commit(f"{job['ideaSlug']}: the user's design choices")
+    gitops.commit(f"{job['ideaSlug']}: the user's design choices", only=[ddir / "phase-0"])
     ledger.set_job(db, job["_id"], status="running")
     made = choices.chosen(ddir)
     db.actions.insert_one({"jobId": job["_id"], "gateId": "design_choices", "kind": "plan", "label": "the user chose", "status": "verified",

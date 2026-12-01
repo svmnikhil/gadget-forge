@@ -188,3 +188,27 @@ def test_a_buzzer_is_hidden_behind_a_vent_not_sealed_in_and_not_on_show(tmp_path
         return lid
     vented = _vent_case(tmp_path / "c", slots)
     assert vented["ok"] and "behind a vent" in vented["detail"], vented
+
+
+def test_moving_a_part_after_a_failed_body_does_not_commit_that_body(env):
+    """The focus timer: body attempts failed, Archie moved a part, and the move's commit swept the failed body onto
+    the branch, so the home card showed it as the design."""
+    from bodyhelp import body_submission
+    from forge import cards, views
+    from test_flow import BENCH_FW
+    db = env
+    jid = session.start(db, "A desk light with a button", "nikhil")["jobId"]
+    run_to_electrical(db, jid)
+    assert session.submit(db, jid, "electrical_bench", bench_submission())["passed"]
+    assert session.submit(db, jid, "firmware_bench", {"firmware": BENCH_FW, "rationale": "t"})["passed"]
+    r = session.submit(db, jid, "body_bench", body_submission(openings=("U1 USB",)))         # no opening for the light: fails
+    assert not r["passed"]
+    job = session._job(db, jid)
+    d = gitops.design_dir(job["createdBy"], job["ideaSlug"])
+    assert (d / "phase-6" / "body.json").exists()                                            # the failed attempt is in the folder
+    assert session.layout(db, jid, {"D1": {"to": "far_end"}})["moved"]
+    on_branch = gitops.git("ls-tree", "-r", "--name-only", job["branch"]).split()
+    assert not [p for p in on_branch if "/phase-6/" in p]                                    # and not on the branch
+    assert [p for p in on_branch if p.endswith("phase-5/layout.json")]                       # the move is
+    entry = next(e for e in views.overview(db, "nikhil") if e["slug"] == job["ideaSlug"])
+    assert not [p for p in cards.card(db, "nikhil", entry)["pictures"] if "body.png" in p["url"]]

@@ -104,7 +104,8 @@ def card(db, user, e, catalogue=None):
         steps = conn.get("bringup") or []
         got = job.get("bringup_measured") or {}
         out["readings"] = {"done": sum(1 for i in range(len(steps)) if str((got.get(str(i)) or {}).get("value") or "").strip()), "of": len(steps)}
-    if body and views._branch_file(job, "phase-6/body.png"):
+    body_passed = any(g["gateId"] == "body_bench" and g["status"] == "verified" for g in job.get("gates", []))
+    if body and body_passed and views._branch_file(job, "phase-6/body.png"):          # a failed attempt is never the design
         out["pictures"].append({"url": f"/jobs/{job['_id']}/body/body.png", "what": "design", "kind": "photo"})
     for s in ((_json(job, "phase-5/firmware/checks.json") or {}).get("screens") or [])[:3]:
         out["pictures"].append({"url": f"/jobs/{job['_id']}/screens/{s['file']}", "what": "design", "kind": "photo"})
