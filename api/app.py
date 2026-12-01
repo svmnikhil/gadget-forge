@@ -273,8 +273,8 @@ def carry_on_job(job_id: str):
     r = session.carry_on(db(), job_id)
     if r.get("carried_on"):
         job = db().jobs.find_one({"_id": ObjectId(job_id)})
-        thread.queue(db(), job["createdBy"], job["ideaSlug"],
-                     f"Carry on with this design from where it stopped: call forge_brief('{job_id}').")
+        thread.wake(db(), job["createdBy"], job["ideaSlug"],
+                    f"You pressed Carry on: the design carries on from where it stopped. Call forge_brief('{job_id}').")
     return r
 
 

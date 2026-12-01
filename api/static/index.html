@@ -143,7 +143,7 @@ function jobCard(t,isCur){const j=t.job,st=t.state,id=j._id,kind=j.kind==='evolv
 function msgState(m){const R=(T&&T.runner)||{};if(m.source==='system')return '';
   if(m.status==='queued')return T&&T.run?'The crew reads this at its next step':R.swarmBusy?'Next in line: the crew is finishing one of its own runs':'Sending to the crew';
   if(m.status==='sent')return m.midRun?'Read by the crew while it worked':'Read by the crew';return ''}
-function msgHtml(m){if(m.role==='user'&&m.source==='system')return `<div class="evt">${esc(String(m.text).replace(/^\[From Gadget Forge, not the user\]\s*/,'').replace(/^The user has chosen:/,'You chose:').split(/ Call forge_/)[0])} <span class="dim">· ${when(m.ts)}</span></div>`;
+function msgHtml(m){if(m.role==='user'&&m.source==='system')return `<div class="evt">${esc(String(m.text).replace(/^\[From Gadget Forge, not the user\]\s*/,'').replace(/^The user has chosen:/,'You chose:').split(/[:.,]?\s*[Cc]all forge_/)[0])} <span class="dim">· ${when(m.ts)}</span></div>`;
   if(m.role==='user'){const st=msgState(m);return `<div class="msg user ${m.status==='queued'?'pending':''}"><div>${esc(m.text)}</div><div class="meta">${st?esc(st)+' · ':''}${when(m.ts)}</div></div>`}
   if(m.role==='event')return `<div class="evt ${m.source==='system'?'sys':''}">${esc(m.text)} <span class="dim">· ${when(m.ts)}</span></div>`;
   return `<div class="msg assistant"><div class="who">${esc(SRC[m.source]||m.source)}</div><div>${esc(m.text).replace(/\n/g,'<br>')}</div><div class="meta">${when(m.ts)}</div></div>`}

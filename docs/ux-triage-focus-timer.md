@@ -39,6 +39,8 @@ The project: a desk focus timer. Low wedge, rechargeable 5 V pack, 830-point bre
 | 14 | The home card said "The crew is working on it" when nothing was running | Open: it means "a job is open". Say "Stopped" or "Waiting for you" when that is the truth. |
 | 15 | Crew messages are long paragraphs in our words: gate, attempt, brief, layout, merge review | Open: covered by the progress trail proposal (stage names a user knows, one line each). |
 | 16 | The conversation shows internal cards ("Change: discarded", "New idea: discarded") | Open: hide jobs the user never chose; the trail replaces them. |
+| 18 | GadgetForge's own notes to the crew showed in the conversation with tool calls in them ("call forge_brief('6b0df…')"), and the Carry on note looked as if the user had typed it | Fixed in this commit: notes are grey lines in plain words; Carry on's note is marked as GadgetForge's. |
+| 19 | The battery pack is drawn outside the body, though it sits in a bay inside | Open: the viewer draws parts on leads beside the build because nothing records where the body holds them. Archie should declare each bay; the viewer and the room check then use it. |
 | 17 | The knob is a trimmer turned with a screwdriver | Open: the catalogue has no panel potentiometer with a shaft; Tesla had to take the trimmer and Archie must print a cap. |
 
 ## What this run says about GadgetForge
