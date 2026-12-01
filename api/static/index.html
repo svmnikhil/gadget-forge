@@ -446,7 +446,8 @@ async function waitForProject(){while(F.mode==='reading'&&!F.slug){await new Pro
 // what to show for a project with no first version: the binder while it asks, the orb while the crew works
 function forming(s){const J=s.jobs||[],cj=J.length?J[J.length-1].job:null;
   const ended=cj&&['done','failed','cancelled'].includes(cj.status);
-  if(SWARM||s.landed||ended||(!cj&&F.mode!=='reading')){if(F.mode&&F.mode!=='brief'){const was=F.mode;F={mode:null,slug:null};revealDesign(was)}return false}
+  // only the project's first job, from its questions to its first version: any later job is a change to what exists
+  if(SWARM||s.landed||ended||J.length>1||(!cj&&F.mode!=='reading')){if(F.mode&&F.mode!=='brief'){const was=F.mode;F={mode:null,slug:null};revealDesign(was)}return false}
   if(!cj)return true;
   F.slug=slug;$('create').hidden=false;$('idea').hidden=true;
   if(cj.status==='awaiting_choices'){if(F.mode!=='asking'){F.fromReading=F.mode==='reading';F.mode='asking';CH=null;chJob=null;formingUi()}loadChoices(cj._id);return true}
