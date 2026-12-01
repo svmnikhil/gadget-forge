@@ -79,6 +79,7 @@ def spread_for_cover(db, jid):
     p5 = gitops.design_dir(job["createdBy"], job["ideaSlug"]) / "phase-5"
     p5.mkdir(parents=True, exist_ok=True)
     (p5 / "layout.json").write_text(json.dumps({"wishes": {"D1": {"to": "far_end"}}}))
+    gitops.commit("test: the light goes to the far end", only=[p5])           # as forge_layout would save it
 
 
 def cover_gate(db, jid, design):

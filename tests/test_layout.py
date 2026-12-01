@@ -205,10 +205,40 @@ def test_moving_a_part_after_a_failed_body_does_not_commit_that_body(env):
     assert not r["passed"]
     job = session._job(db, jid)
     d = gitops.design_dir(job["createdBy"], job["ideaSlug"])
-    assert (d / "phase-6" / "body.json").exists()                                            # the failed attempt is in the folder
+    assert not (d / "phase-6" / "body.json").exists()                                        # the failed attempt is set aside
     assert session.layout(db, jid, {"D1": {"to": "far_end"}})["moved"]
     on_branch = gitops.git("ls-tree", "-r", "--name-only", job["branch"]).split()
     assert not [p for p in on_branch if "/phase-6/" in p]                                    # and not on the branch
     assert [p for p in on_branch if p.endswith("phase-5/layout.json")]                       # the move is
     entry = next(e for e in views.overview(db, "nikhil") if e["slug"] == job["ideaSlug"])
     assert not [p for p in cards.card(db, "nikhil", entry)["pictures"] if "body.png" in p["url"]]
+
+
+def test_a_failed_attempt_never_blocks_another_job_or_a_retry(env):
+    """The focus timer: a failed body left its files in the shared designs folder, the next job's branch could not
+    be checked out over them, and the crew asked the user to run git."""
+    from bodyhelp import body_submission
+    from forge import paths
+    from test_flow import BENCH_FW
+    db = env
+    jid = session.start(db, "A desk light with a button", "nikhil")["jobId"]
+    run_to_electrical(db, jid)
+    assert session.submit(db, jid, "electrical_bench", bench_submission())["passed"]
+    assert session.submit(db, jid, "firmware_bench", {"firmware": BENCH_FW, "rationale": "t"})["passed"]
+    assert not session.submit(db, jid, "body_bench", body_submission(openings=("U1 USB",)))["passed"]
+    assert gitops.git("status", "--porcelain") == ""                                           # nothing left behind
+    kept = list((paths.data() / "attempts").glob("*body-bench-attempt-1-failed/**/body.json"))
+    assert kept                                                                                # but nothing lost either
+    other = session.start(db, "A night light that turns on in the dark", "nikhil")             # another job switches branch
+    assert other["jobId"]
+    # leftovers from somewhere else (a crash, an old version of this code) are moved aside, not a dead end
+    job = session._job(db, jid)
+    (gitops.design_dir("nikhil", other["slug"]) / "stray.txt").write_text("left behind")
+    r = session.submit(db, jid, "body_bench", body_submission())
+    assert r["accepted"] and r["passed"], r.get("output")
+    assert gitops.git("rev-parse", "--abbrev-ref", "HEAD") in (job["branch"], "main")
+
+
+def test_the_crew_is_told_never_to_hand_a_user_a_command():
+    from forge import runner
+    assert "never ask them to" in runner.HEADLESS_RULES and "Gadget Forge hit a problem of its own" in runner.HEADLESS_RULES

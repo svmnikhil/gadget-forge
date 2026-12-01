@@ -315,6 +315,7 @@ def layout(db, job_id, moves):
     firmware do not change. Only at the body gate, and only if the wiring still passes."""
     import tempfile
     job = _job(db, job_id)
+    _on_branch(job)
     _idx, gate, _sysh = _current(db, job)
     if gate is None or gate["check"] != "gate_body":
         return {"moved": False, "reason": "parts are moved at the body gate, after the wiring and firmware have passed"}
@@ -474,6 +475,14 @@ def _job(db, job_id):
     if not job:
         raise ValueError(f"no job {job_id}")
     return job
+
+
+def _on_branch(job):
+    """Every step that writes a job's design works on that job's own branch, made now if starting it was cut short."""
+    if job["branch"] in gitops.git("branch", "--list", job["branch"]):
+        gitops.use(job["branch"])
+    else:
+        gitops.ensure_branch(job["branch"], job["createdBy"], job["ideaSlug"], job["prompt"], fresh=job.get("kind") == "version")
 
 
 def _idea_text(job):
@@ -898,6 +907,7 @@ def submit(db, job_id, gate_id, design, lesson=None, reviewer=True):
     job = _job(db, job_id)
     if job["status"] in ("done", "failed", "cancelled"):
         return {"accepted": False, "reason": f"job is {job['status']}"}
+    _on_branch(job)
     idx, gate, sysh = _current(db, job)
     if gate is not None and gate["check"] == "gate_acceptance" and not reviewer:
         return {"accepted": False, "reason": REVIEW_PENDING}
@@ -953,6 +963,7 @@ def submit(db, job_id, gate_id, design, lesson=None, reviewer=True):
                     "next": "Your review is recorded and the design has gone back. End your turn."}
     if not passed:
         write_learning(db, job["createdBy"], job["ideaSlug"], gate_id, output)
+        gitops.tidy(f"{job['ideaSlug']} {gate_id} attempt {attempt} failed")    # kept aside; the folder holds only what passed
         left = MAX_ATTEMPTS - attempt
         if left <= 0:
             ledger.set_job(db, job["_id"], status="failed")
@@ -1024,6 +1035,7 @@ def offered_choices(db, job_id):
 
 
 def choose(db, job_id, picked, by="user", defaulted=(), said=None):
+    _on_branch(_job(db, job_id))
     """The user's picks. Recorded once, committed, and the forge is woken to carry on with them. Only a job waiting
     for choices, after the offer passed its gate, takes them."""
     from . import thread

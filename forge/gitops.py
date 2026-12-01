@@ -23,6 +23,37 @@ def ensure_repo():
         git("commit", "-q", "--allow-empty", "-m", "init")
 
 
+def tidy(why="set aside"):
+    """The ideas repo's folder holds only committed work. Anything else, such as a failed attempt's files, is moved
+    into the data folder's attempts/ (kept, out of the repo) and the folder restored, so switching to another job's
+    branch never fails on leftovers. -> where they went, or None when there was nothing."""
+    import re
+    import shutil
+    import time
+    from . import paths
+    out = git("status", "--porcelain", "-uall")
+    if not out:
+        return None
+    dest = paths.data() / "attempts" / f"{time.strftime('%Y%m%d-%H%M%S')}-{re.sub(r'[^a-z0-9]+', '-', why.lower())[:60]}"
+    for line in out.splitlines():
+        rel = line[3:].split(" -> ")[-1].strip('"')
+        src = repo() / rel
+        if src.is_file():
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest / rel)
+    git("reset", "-q")
+    git("checkout", "-q", "--", ".")
+    git("clean", "-fdq")
+    return dest
+
+
+def use(branch):
+    """Put the job's branch in the folder, whatever another job left there."""
+    tidy(f"before {branch}")
+    if git("rev-parse", "--abbrev-ref", "HEAD") != branch:
+        git("checkout", "-q", branch)
+
+
 def design_dir(user, slug):
     return repo() / "ideas" / user / slug
 
@@ -32,6 +63,7 @@ def ensure_branch(branch, user, slug, prompt, fresh=False):
     existing idea from nothing: its folder is emptied on this branch, so the crew designs it again without seeing
     the last version, which stays in main's history until this one lands."""
     ensure_repo()
+    tidy(f"before {branch}")
     if branch in git("branch", "--list", branch):
         git("checkout", "-q", branch)
         return git("rev-parse", "HEAD")
@@ -65,6 +97,7 @@ def commit(message, only=None):
 
 
 def merge_to_main(branch):
+    tidy(f"before landing {branch}")
     git("checkout", "-q", "main")
     git("merge", "-q", "--no-edit", "-X", "theirs", branch)
     return git("rev-parse", "HEAD")
