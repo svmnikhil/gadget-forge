@@ -80,3 +80,21 @@ def test_a_screen_drawn_with_one_command_byte_per_message_is_decoded_whole(monke
     im = Image.open(tmp_path / res["scenarios"][0]["screen"]).convert("L")
     w, h = im.size
     assert im.getpixel((w // 2, h - 2)) > 128 and im.getpixel((w // 2, 2)) < 64
+
+
+@needs_tools
+def test_a_knob_is_turned_in_simulation(monkeypatch):
+    """The focus timer's firmware 'passed' with none of its scenarios run: the simulator could not turn a knob. A
+    scenario's knob position is now the voltage on the pin that reads 'knob'."""
+    monkeypatch.delenv("GF_FW_OFF", raising=False)
+    hexf, log = fw.compile_sketch((Path(__file__).parent / "data" / "knob.ino").read_text())
+    assert hexf, log
+    beh = fw.as_readings([{"name": "knob low", "knob": 0.1, "expect_led": "off"},
+                          {"name": "knob high", "knob": 0.9, "expect_led": "on"}])
+    assert beh[0]["sense"] == {"knob": 0.1} and "knob" not in beh[0]
+    res, slog = fw.simulate(hexf, beh, None, "D9", {"knob": {"pin": "A0", "v0": 0.0, "v1": 5.0}}, False)
+    assert res and res["ok"] and not res["not_simulated"], slog
+    wrong, _ = fw.simulate(hexf, fw.as_readings([{"name": "knob low", "knob": 0.1, "expect_led": "on"}]), None, "D9",
+                           {"knob": {"pin": "A0", "v0": 0.0, "v1": 5.0}}, False)
+    assert not wrong["ok"]                                                  # and a wrong expectation is caught
+

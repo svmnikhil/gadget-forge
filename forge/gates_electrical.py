@@ -118,7 +118,8 @@ def gate_electrical_bench(design_dir):
     # every sensor a scenario names must be read by exactly one ADC pin
     behfile = Path(design_dir) / "phase-3" / "behaviour.json"
     behaviour = json.loads(behfile.read_text()) if behfile.exists() else []
-    named = sorted({k for sc in behaviour for k in (sc.get("sense") or {})})
+    named = sorted({k for sc in behaviour for k in (sc.get("sense") or {})}
+                   | {k for sc in behaviour for k in ("knob", "light") if sc.get(k) is not None})    # a knob or the room's light is read too
     pressed = sorted({k for sc in behaviour for k in (sc.get("press") or {})})
     reads, buttons, sounds = {}, {}, []
     for m in design.get("pin_modes", []):

@@ -22,7 +22,7 @@ def gate_firmware_bench(design_dir):
         return False, "missing firmware.ino", files
     design = json.loads(design_file.read_text())
     firmware = sketch_file.read_text()
-    behaviour = json.loads(behfile.read_text()) if behfile.exists() else []
+    behaviour = fwmod.as_readings(json.loads(behfile.read_text()) if behfile.exists() else [])
     board, _breadboard, cat = bench.load_board(design.get("boardId", "board-nano"), design.get("breadboardId", "bb-830"))
 
     checks, not_checked, note, shots = [bench.firmware_check(design, firmware, board)], [], "", []
@@ -87,7 +87,7 @@ def gate_firmware_bench(design_dir):
                             detail = f"{len(res['scenarios'])} scenarios" + (" and the held-press test pass (with 4 ms contact bounce injected)" if pressed else " pass")
                         checks.append({"id": "fw_behaviour", "title": title, "ok": not fails, "detail": detail})
                         if res.get("not_simulated"):
-                            not_checked.append("scenarios not simulated (knob or light stimulus not modelled yet, or no pin to drive): "
+                            not_checked.append("scenarios not simulated (no pin reads what they set, or nothing to watch): "
                                                f"{', '.join(res['not_simulated'])}")
                         shots = [{"scenario": x["name"], "expect": x.get("show"), "file": x["screen"], "lit_pixels": x.get("lit_pixels")}
                                  for x in res["scenarios"] if x.get("screen")]

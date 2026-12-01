@@ -84,6 +84,21 @@ def compile_sketch(firmware: str, workdir: Path | None = None):
     return hexf, "compiled with avr-gcc + minimal core shim"
 
 
+def as_readings(behaviour):
+    """A scenario's knob position or room light is a reading like any sensor's: the voltage on the pin that reads
+    'knob' or 'light'. -> the scenarios with those moved into `sense`."""
+    out = []
+    for sc in behaviour:
+        sc = dict(sc)
+        for k in ("knob", "light"):
+            if sc.get(k) is not None:
+                sc["sense"] = {**(sc.get("sense") or {}), k: sc.pop(k)}
+            else:
+                sc.pop(k, None)
+        out.append(sc)
+    return out
+
+
 def simulate(hex_path: Path, behaviour: list, btn_pin=None, led_pin=None, sense=None, display=False, screens=None, buttons=None, sound=None):
     """Run every scenario. `sense` maps a scenario's sense name to the ADC pin that reads it, either as the pin
     name or as {pin, v0, v1}: the volts on the pin at a reading of 0.0 and of 1.0. `display` says a display hangs

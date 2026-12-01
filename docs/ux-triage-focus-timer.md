@@ -24,7 +24,7 @@ The project: a desk focus timer. Low wedge, rechargeable 5 V pack, 830-point bre
 |---|---|---|---|
 | 7 | The home card showed a finished body for a design whose body never passed | Moving a part committed every changed file, including a failed body; the card did not check the body passed. | Fixed `dadcc0e`. |
 | 8 | Editing after the first run hid everything behind the orb | The orb covered any job on a project with no version. | Fixed `9f95272`: only the first job. |
-| 9 | "Firmware passed" although none of its three behaviour tests ran | The simulator cannot turn a knob; a scenario it cannot run is listed as "not proven" while the stage still passes. It also runs 5 seconds at most, so a timer's "time is up" can never be tested. | Open. Model the knob as a voltage on its pin (as sensors already are) and fast-forward the clock, or show a stage that tested nothing as "not tested", not "passed". |
+| 9 | "Firmware passed" although none of its three behaviour tests ran | The simulator could not turn a knob; a scenario it cannot run is listed as "not proven" while the stage still passes. It also runs a few seconds at most, so a timer's "time is up" can never be tested. | Knob and room light fixed (this commit): a scenario's knob or light is the voltage on the pin that reads it, as for sensors; tested with a compiled sketch. Still open: a stage that tested nothing should say "not tested", not "passed"; minutes-long behaviour cannot be simulated. |
 | 10 | Grid walls failed on a 75% limit | The limit is a number I chose, not a standard. Archie's own skill aims at 20 to 60% open. | Open: Nikhil's call. |
 | 11 | The Body card still reads "4 tries" after Carry on gave it fresh ones | The count shows every attempt ever made. | Open, minor. |
 
