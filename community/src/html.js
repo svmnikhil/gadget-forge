@@ -47,7 +47,7 @@ export function homePage({ listings, q, me, origin }) {
   <p class="lede">Gadgets designed with GadgetForge and then built for real. Every one comes with its parts list, its checks and a video of it working.</p>
   <form class="search" action="/" method="get"><input type="search" name="q" value="${esc(q || "")}" placeholder="Search projects" aria-label="Search projects"><button class="btn">Search</button></form>
   ${listings.length ? `<div class="cards">${listings.map(card).join("")}</div>`
-    : `<p class="empty">${q ? `Nothing matches “${esc(q)}” yet.` : "No projects yet."} <a href="/get">Build the first one with GadgetForge</a>.</p>`}
+    : `<p class="empty">${q ? `Nothing matches “${esc(q)}” yet.` : "No projects yet."}</p>`}
   </section>`;
   return page({ title: q ? `${q} · GadgetForge projects` : "GadgetForge: gadgets designed with AI and built for real", desc: "Open hardware projects designed with GadgetForge and built by makers, each with parts, checks and a video of it working.",
     body, me, url: origin + "/" + (q ? `?q=${encodeURIComponent(q)}` : ""), home: true });
@@ -100,40 +100,6 @@ export function makerPage({ maker, listings, drafts, me, origin }) {
   ${mine && drafts.length ? `<h2>Not listed yet</h2><ul class="drafts">${drafts.map((d) => `<li><b>${esc(d.name)}</b><span>${esc(d.missing.join(", "))}</span></li>`).join("")}</ul>` : ""}
   ${listings.length ? `<div class="cards">${listings.map(card).join("")}</div>` : `<p class="empty">No projects listed yet.</p>`}</section>`;
   return page({ title: `${maker.login} · GadgetForge`, desc: `Projects built by ${maker.login} with GadgetForge.`, body, me, url: `${origin}/m/${maker.login}` });
-}
-
-function size(bytes) {
-  return bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`;
-}
-
-function day(t) {
-  return new Date(t * 1000).toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
-}
-
-function versionRows(releases, source) {
-  return releases.map((r) => `<tr${r.withdrawn ? ' class="withdrawn"' : ""}>
-    <td class="v"><a href="${esc(r.url)}" download>${esc(r.version)}</a>${r.withdrawn ? '<span class="tag">Withdrawn</span>' : ""}
-      <code class="sum" title="SHA-256 ${esc(r.sha256)}">sha256 ${esc(r.sha256.slice(0, 12))}…</code></td>
-    <td class="what">${r.subject ? esc(r.subject) : ""} <a class="sha" href="https://github.com/${esc(source)}/commit/${esc(r.commit)}" title="The commit this version was built from">${esc(r.commit.slice(0, 7))}</a></td>
-    <td class="when">${esc(day(r.created))}</td>
-    <td class="num">${esc(size(r.bytes))}</td></tr>`).join("");
-}
-
-export function getPage({ me, source, origin, latest, releases = [], invite = "" }) {
-  const body = `<section class="home narrow get"><h1 class="h2">Get GadgetForge</h1>
-  <p class="lede">GadgetForge is a free plugin for Claude. Describe a gadget and a crew of AI engineers designs it for the dev board you own: wiring, firmware and a printable body, each checked before you build it.</p>
-  <h2>What you need</h2><ul class="plain"><li>A Mac, Apple silicon or Intel. Windows and Linux are not supported yet.</li><li>A paid Claude plan (Pro or Max). GadgetForge's crews run on your plan's usage, never on an API key.</li><li>Claude Code, signed in: run <code>claude</code> once in Terminal.</li></ul>
-  <h2>Install</h2><p>In Claude Code, run:</p>
-  <pre class="cmd"><code>/plugin marketplace add ${esc(source)}
-/plugin install gadgetforge@gadgetforge</code></pre>
-  <p>Then say “forge a desk lamp with a dimmer knob”. The first start downloads ${latest ? `GadgetForge <strong>${esc(latest.version)}</strong>` : "GadgetForge"}, checks it against the checksum below and sets up its tools, which takes a few minutes once. New versions install themselves the same way.</p>
-  ${latest ? `<p>To set up ahead of time instead, run this in Terminal:</p><pre class="cmd"><code>curl -fsSL "${esc(origin)}/install.sh?invite=${esc(invite)}" | bash</code></pre>` : ""}
-  <h2>Share what you build</h2><p>${me ? `<a class="btn" href="/key">Connect GadgetForge to your account</a>` : `<a class="btn" href="/signin">Sign in with GitHub</a>, then connect GadgetForge to your account.`} Your project is listed once it has a video of it working and three photos.</p>
-  <h2 id="versions">Every version</h2>
-  ${releases.length ? `<p>Each change to GadgetForge is published here as it is made, and every earlier version stays. To stay on one, put <code>GF_VERSION=&lt;version&gt;</code> in the plugin's environment.</p>
-  <div class="versions-wrap"><table class="versions"><thead><tr><th>Version</th><th>Change</th><th>Published</th><th class="num">Size</th></tr></thead>
-  <tbody>${versionRows(releases, source)}</tbody></table></div>` : `<p>No version has been published yet.</p>`}</section>`;
-  return page({ title: "Get GadgetForge", desc: "Your invite to GadgetForge.", body, me, noindex: true });
 }
 
 export function keyPage({ me, key }) {
@@ -217,7 +183,7 @@ export function waitlistPage({ origin, count = null, error = null, form = null, 
         </fieldset>
         <input class="wl-trap" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
         ${ref ? `<input type="hidden" name="ref" value="${esc(String(ref).slice(0, 60))}">` : ""}
-        <p class="wl-fine">${count ? `${count.toLocaleString("en-US")} makers are on the list. ` : ""}Invite-only for now. I'll email you when your spot opens, and never share your address.</p>
+        <p class="wl-fine">${count ? `${count.toLocaleString("en-US")} makers are on the list. ` : ""}I'll email you when it's ready, and never share your address.</p>
       </form>
     </div>
     ${gadgetCarousel()}
@@ -246,7 +212,7 @@ export function waitlistPage({ origin, count = null, error = null, form = null, 
 export function thanksPage({ origin, place, token }) {
   const body = `<section class="wl wl-done">
   <h1>You're on the list.</h1>
-  <p class="wl-lede">I'll email you when your spot opens. If you know someone who'd build with GadgetForge, send them <strong>gadgetforge.app</strong>.</p>
+  <p class="wl-lede">I'll email you when it's ready. If you know someone who'd build with GadgetForge, send them <strong>gadgetforge.app</strong>.</p>
   <p><button class="wl-copy-link" type="button" data-copy="${esc(origin)}/?ref=friend">Copy the link</button></p>
   ${token ? `<p class="wl-fine">Changed your mind? <a href="/waitlist/leave?t=${esc(token)}">Take me off the list</a>. Keep this page if you might want that later.</p>` : ""}
   </section>`;

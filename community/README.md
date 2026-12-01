@@ -11,7 +11,6 @@ Worker serves the pages and the API; listings live in D1, photos and videos in R
   words, the parts list with shop links, the checks, the design files to download, a star and a report button.
   Rendered on the server, with schema.org HowTo data and a sitemap, so search engines and AI assistants can read it.
 - **A maker** (`/m/<login>`): their listed projects; signed in, also what each draft still needs.
-- **Get GadgetForge** (`/get`): what it is, what you need and how to install the plugin.
 - **Sign in** with GitHub. A signed-in maker makes a key at `/key` and pastes it into GadgetForge (Account, Community).
   Share in the app then publishes here.
 
@@ -58,15 +57,12 @@ Never set `DEV_LOGIN` on the deployed site: it lets anyone sign in as anyone.
 ## The waitlist
 
 The front page is a waitlist: an email, and optionally what they'd build first, their dev board and whether they
-have a 3D printer. Nothing about downloading GadgetForge is in any public page; the download page, the install
-script and the list of releases open only with an invite. (The launcher's own `latest.txt` and the archives stay
-reachable, since installed copies update through them.)
+have a 3D printer. No public page offers a download, and the list of releases is admin only. (The launcher's own
+`latest.txt` and the archives stay reachable, since installed copies update through them.)
 
 - `bash scripts/waitlist.sh stats`: counts, boards, printers and where people came from (`?ref=` on the link you
   post, e.g. `https://gadgetforge.app/?ref=reddit`, or the referring site)
 - `bash scripts/waitlist.sh csv > list.csv`: everyone
-- `bash scripts/waitlist.sh invite someone@example.com`: an invite link; send it yourself. It opens the download
-  page for 90 days.
 - The front page shows how many are waiting once there are at least `WAITLIST_SHOW_COUNT` (50).
 - Everyone gets a private "take me off the list" link on the thanks page; it deletes their row.
 
@@ -78,7 +74,7 @@ Every push to `main` runs `.github/workflows/release.yml`: it deploys this site,
 that commit into `gadgetforge-<version>.tar.gz` (`scripts/build_release.py`), uploads it here and checks the
 download, and keeps a second copy as a GitHub release. Versions are `<year>.<month>.<day>.<build>`.
 
-- The site keeps every release in R2 under `rel/` and lists them all on `/get`. A version is never replaced: the
+- The site keeps every release in R2 under `rel/` (`GET /api/releases` lists them, with the token). A version is never replaced: the
   same upload again is accepted (a re-run), different bytes under the same version are refused.
 - The site computes each release's SHA-256 from the bytes it stored. The plugin's launcher reads
   `/api/releases/latest.txt` and checks every download against it.

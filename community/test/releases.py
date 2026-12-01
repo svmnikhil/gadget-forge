@@ -50,9 +50,5 @@ check("the download matches its checksum", hashlib.sha256(data).hexdigest() == s
 check("the list of releases is admin only", call("GET", "/api/releases")[0] == 401)
 listed = [r["version"] for r in json.loads(call("GET", "/api/releases", headers={"authorization": f"Bearer {TOKEN}"})[1])["releases"]]
 check("every version is listed", a["version"] in listed and b["version"] in listed)
-code = json.loads(call("POST", "/api/waitlist/invite", b"{}", {"authorization": f"Bearer {TOKEN}", "content-type": "application/json"})[1])["link"].split("invite=")[1]
-s, page = call("GET", "/get", headers={"cookie": f"gf_inv={code}"})
-check("with an invite, the download page shows the history", a["version"] in page.decode() and b["version"] in page.decode())
-check("install.sh offers the newest to an invite", b["version"] in call("GET", f"/install.sh?invite={code}")[1].decode())
-check("and nothing without one", call("GET", "/install.sh")[0] == 403)
+check("there is no download page", "Join the waitlist" in call("GET", "/get")[1].decode())
 check("releases are not reachable through /media", call("GET", f"/media/rel/{a['version']}/{a['file']}")[0] == 404)

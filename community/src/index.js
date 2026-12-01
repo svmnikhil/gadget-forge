@@ -1,6 +1,6 @@
 // GadgetForge community site: one Cloudflare Worker.
 //
-// Pages: / (projects, search), /p/<id>-<slug> (a project), /m/<login> (a maker), /get, /signin, /key.
+// Pages: / (projects, search), /p/<id>-<slug> (a project), /m/<login> (a maker), /signin, /key.
 // API for the GadgetForge app, with the maker's key as a Bearer token:
 //   PUT  /api/listings                 create or update a listing from the app's card
 //   PUT  /api/listings/<id>/media/<n>  add a photo, or the one video of at most 10 seconds
@@ -12,12 +12,12 @@
 // Releases of the plugin, published by the GitHub workflow on every push to main (RELEASE_TOKEN as the Bearer):
 //   PUT  /api/releases/<version>          the archive; kept for good, never replaced
 //   POST /api/releases/<version>/withdraw {"withdrawn": true|false}: never offered as the latest, still downloadable
-//   GET  /api/releases                    every release, newest first
+//   GET  /api/releases                    admin: every release, newest first
 //   GET  /api/releases/latest[.txt]       what the launcher installs; .txt is one line: <version> <sha256> <url>
 //   GET  /api/releases/<version>[.txt]
-//   GET  /dl/<version>/<file>             the archive;  GET /install.sh  sets up the newest release ahead of time
+//   GET  /dl/<version>/<file>             the archive
 
-import { esc, projectPage, makerPage, getPage, keyPage, signinPage, messagePage, waitlistPage, thanksPage, leavePage } from "./html.js";
+import { esc, projectPage, makerPage, keyPage, signinPage, messagePage, waitlistPage, thanksPage, leavePage } from "./html.js";
 import { safeName, videoSeconds, tooLong, MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, MAX_VIDEO_S, NEED_PHOTOS, NEED_VIDEOS } from "./media.js";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -276,45 +276,16 @@ async function putRelease(req, env, version) {
   return json(releaseOut(origin, await env.DB.prepare("SELECT * FROM releases WHERE version = ?").bind(version).first()), 201);
 }
 
-function installScript(origin, r, source) {
-  const https = r.url.startsWith("https://") ? "--proto '=https' --tlsv1.2 " : "";
-  return `#!/bin/bash
-# Sets up GadgetForge ${r.version} on this computer ahead of time, so the plugin's first start is quick.
-# From ${origin}/install.sh. It downloads the release, checks it against the site's checksum, and runs the
-# release's own launcher. Nothing outside ~/Library/Application Support/GadgetForge is changed.
-set -euo pipefail
-V='${r.version}'
-SHA='${r.sha256}'
-URL='${r.url}'
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-echo "Downloading GadgetForge $V ..."
-curl -fsSL ${https}--retry 2 -o "$tmp/gf.tgz" "$URL"
-if command -v shasum >/dev/null 2>&1; then got="$(shasum -a 256 "$tmp/gf.tgz" | cut -d' ' -f1)"; else got="$(sha256sum "$tmp/gf.tgz" | cut -d' ' -f1)"; fi
-[ "$got" = "$SHA" ] || { echo "The download did not match its checksum; nothing was installed." >&2; exit 1; }
-tar -xzf "$tmp/gf.tgz" -C "$tmp" plugin/gadgetforge/bin/launch
-GF_SITE='${origin}' GF_VERSION="$V" bash "$tmp/plugin/gadgetforge/bin/launch" prepare
-cat <<'NEXT'
-
-GadgetForge is set up. Last step, in Claude Code:
-  /plugin marketplace add ${source}
-  /plugin install gadgetforge@gadgetforge
-NEXT
-`;
-}
-
-// ---------------------------------------------------------------- the waitlist and invites
+// ---------------------------------------------------------------- the waitlist
 //
-// The front page is a waitlist. Nothing about downloading GadgetForge is in any public page: the download page,
-// the install script and the list of releases open only with an invite. Admin calls use the release token.
+// The front page is a waitlist. No public page offers a download. Admin calls use the release token.
 //   POST /waitlist                         the form (no script needed); 303 to /waitlist/thanks?t=<their token>
 //   GET  /waitlist/leave?t=  POST          their own "remove me" link
 //   GET  /api/waitlist[.csv]  /api/waitlist/stats       admin: everyone on the list, and counts
-//   POST /api/waitlist/invite {email?, note?}           admin: an invite link for /get
 
 const BOARDS = ["Arduino Uno", "Arduino Nano", "ESP32", "Raspberry Pi Pico", "Something else", "Not sure yet"];
 const PRINTERS = { yes: "Yes", "not-yet": "Not yet", no: "No" };
 const EMAIL_RE = /^[^\s@<>()",;:]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,24}$/i;
-const INVITE_DAYS = 90;
 
 const adminAllowed = (req, env) => releaseAllowed(req, env);
 
@@ -376,39 +347,18 @@ async function waitlistAdmin(req, env, p) {
       total: (await one("SELECT COUNT(*) AS n FROM waitlist")).n,
       lastWeek: (await one("SELECT COUNT(*) AS n FROM waitlist WHERE created > ?", now() - 7 * DAY)).n,
       wantUpdates: (await one("SELECT COUNT(*) AS n FROM waitlist WHERE updates = 1")).n,
-      invited: (await one("SELECT COUNT(*) AS n FROM waitlist WHERE invited IS NOT NULL")).n,
       boards: await all("SELECT COALESCE(board, 'not said') AS board, COUNT(*) AS n FROM waitlist GROUP BY 1 ORDER BY n DESC"),
       printers: await all("SELECT COALESCE(printer, 'not said') AS printer, COUNT(*) AS n FROM waitlist GROUP BY 1 ORDER BY n DESC"),
       sources: await all("SELECT COALESCE(source, 'direct') AS source, COUNT(*) AS n FROM waitlist GROUP BY 1 ORDER BY n DESC LIMIT 20"),
     });
   }
-  const rows = (await env.DB.prepare("SELECT id, email, build, board, printer, updates, source, created, invited FROM waitlist ORDER BY id").all()).results;
+  const rows = (await env.DB.prepare("SELECT id, email, build, board, printer, updates, source, created FROM waitlist ORDER BY id").all()).results;
   if (p === "/api/waitlist.csv") {
-    const cols = ["id", "email", "build", "board", "printer", "updates", "source", "created", "invited"];
-    const lines = [cols.join(",")].concat(rows.map((r) => cols.map((c) => csvCell(c === "created" || c === "invited" ? (r[c] ? new Date(r[c] * 1000).toISOString() : "") : r[c])).join(",")));
+    const cols = ["id", "email", "build", "board", "printer", "updates", "source", "created"];
+    const lines = [cols.join(",")].concat(rows.map((r) => cols.map((c) => csvCell(c === "created" ? (r[c] ? new Date(r[c] * 1000).toISOString() : "") : r[c])).join(",")));
     return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store" } });
   }
   return json({ waitlist: rows });
-}
-
-async function makeInvite(req, env) {
-  if (!(await adminAllowed(req, env))) return fail("Admin only.", 401);
-  const b = await req.json().catch(() => ({}));
-  const email = b.email ? String(b.email).trim().toLowerCase() : null;
-  const code = b64url(crypto.getRandomValues(new Uint8Array(15)));
-  await env.DB.prepare("INSERT INTO invites (code_hash, email, note, created) VALUES (?, ?, ?, ?)").bind(await sha256(code), email, b.note ? String(b.note).slice(0, 200) : null, now()).run();
-  if (email) await env.DB.prepare("UPDATE waitlist SET invited = ? WHERE email = ? AND invited IS NULL").bind(now(), email).run();
-  return json({ link: `${env.__origin}/get?invite=${code}`, email, expiresInDays: INVITE_DAYS }, 201);
-}
-
-// The invite in the link or the cookie, if it is real and not too old.
-async function inviteOf(req, env, url) {
-  const code = url.searchParams.get("invite") || cookie(req, "gf_inv");
-  if (!code || code.length > 64) return null;
-  const row = await env.DB.prepare("SELECT code_hash, created, first_used FROM invites WHERE code_hash = ?").bind(await sha256(code)).first();
-  if (!row || row.created < now() - INVITE_DAYS * DAY) return null;
-  if (!row.first_used) await env.DB.prepare("UPDATE invites SET first_used = ? WHERE code_hash = ?").bind(now(), row.code_hash).run();
-  return code;
 }
 
 // ---------------------------------------------------------------- sign in with GitHub
@@ -460,7 +410,6 @@ export default {
           return json({ releases: (await listReleases(env)).map((r) => releaseOut(url.origin, r)) });
         }
         if (p === "/api/waitlist" || p === "/api/waitlist.csv" || p === "/api/waitlist/stats") return m === "GET" ? waitlistAdmin(req, env, p) : fail("", 405);
-        if (p === "/api/waitlist/invite") return m === "POST" ? makeInvite(req, env) : fail("", 405);
         if ((rel = p.match(/^\/api\/releases\/([0-9.]+|latest)(\.txt)?$/))) {
           if (m === "PUT" && !rel[2] && rel[1] !== "latest") {
             if (!(await releaseAllowed(req, env))) return fail("Releases are published by GadgetForge's build only.", 401);
@@ -498,13 +447,7 @@ export default {
         const row = await env.DB.prepare("SELECT version, file FROM releases WHERE version = ? AND file = ?").bind(d[1], d[2]).first();
         return row ? serveObject(req, env, `rel/${row.version}/${row.file}`, row.file) : new Response("Not found", { status: 404 });
       }
-      if (p === "/install.sh") {
-        if (!(await inviteOf(req, env, url))) return new Response("echo 'GadgetForge is invite-only for now. Join the waitlist at https://gadgetforge.app' >&2; exit 1\n", { status: 403, headers: { "content-type": "text/plain" } });
-        const row = await latestRelease(env);
-        if (!row) return new Response("echo 'No GadgetForge release has been published yet.' >&2; exit 1\n", { status: 404, headers: { "content-type": "text/plain" } });
-        return new Response(installScript(url.origin, releaseOut(url.origin, row), env.PLUGIN_SOURCE), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
-      }
-      if (p === "/robots.txt") return new Response(`User-agent: *\nAllow: /\nDisallow: /get\nDisallow: /install.sh\nDisallow: /api/\nDisallow: /dl/\nDisallow: /waitlist/\nSitemap: ${url.origin}/sitemap.xml\n`);
+      if (p === "/robots.txt") return new Response(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /dl/\nDisallow: /waitlist/\nSitemap: ${url.origin}/sitemap.xml\n`);
       if (p === "/sitemap.xml") {
         const rows = (await env.DB.prepare(`SELECT id, slug, updated FROM listings WHERE ${LISTED} ORDER BY updated DESC LIMIT 5000`).all()).results;
         return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url.origin}/</loc></url>${rows.map((r) => `<url><loc>${url.origin}/p/${r.id}-${esc(r.slug)}</loc><lastmod>${new Date(r.updated * 1000).toISOString().slice(0, 10)}</lastmod></url>`).join("")}</urlset>`, { headers: { "content-type": "application/xml" } });
@@ -533,15 +476,7 @@ export default {
         }
         return html(leavePage({ token: row ? t : null }), row ? 200 : 404, { "cache-control": "no-store", "referrer-policy": "no-referrer" });
       }
-      if (p === "/get") {
-        const code = await inviteOf(req, env, url);
-        if (!code) return redirect("/", { "set-cookie": "gf_inv=; Path=/; Max-Age=0" });
-        if (url.searchParams.get("invite"))           // keep the invite in a cookie and the code out of the address bar
-          return redirect("/get", { "set-cookie": `gf_inv=${code}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${INVITE_DAYS * DAY}` });
-        const releases = (await listReleases(env, 200)).map((r) => releaseOut(url.origin, r));
-        return html(getPage({ me: you, source: env.PLUGIN_SOURCE, origin: url.origin, releases, latest: releases.find((r) => !r.withdrawn), invite: code }),
-          200, { "cache-control": "no-store", "x-robots-tag": "noindex" });
-      }
+      if (p === "/get" || p === "/install.sh") return redirect("/");   // the old download page and script are gone
       if (p === "/signin" && m === "GET") return you ? redirect("/m/" + you.login) : html(signinPage({ dev, next: url.searchParams.get("next") }));
       if (p === "/signin" && m === "POST" && dev) {        // local testing only: no GitHub
         const f = await req.formData();

@@ -99,7 +99,7 @@ everything stays in the checkout as before (`forge/paths.py`).
 
 `.github/workflows/release.yml` deploys the site, runs the tests, builds the release, uploads it with
 `GF_RELEASE_TOKEN`, downloads it back to check it, and keeps a second copy as a GitHub release. The site stores
-each release for good in R2 and lists every one on `/get`, with its date, change, commit, size and checksum. A
+each release for good in R2; `GET /api/releases` (admin only) lists every one with its date, change, commit, size and checksum. A
 version is never replaced; a bad one can be withdrawn (still listed and downloadable, never offered as latest).
 
 ### Running on the maker's Claude plan, never an API key

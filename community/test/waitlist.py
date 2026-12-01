@@ -1,5 +1,5 @@
 # Against a running `npm run dev` (RELEASE_TOKEN="local-release-token" in .dev.vars, fresh local database):
-# the waitlist, the admin calls, and the invite that opens the download page.   python3 test/waitlist.py
+# the waitlist, the admin calls, and the old download page staying gone.   python3 test/waitlist.py
 import json, re, sys, urllib.error, urllib.parse, urllib.request
 
 B, TOKEN = "http://127.0.0.1:8787", "local-release-token"
@@ -34,7 +34,7 @@ def check(label, ok):
 
 admin = {"authorization": f"Bearer {TOKEN}"}
 s, home, _ = call("GET", "/")
-check("the front page is the waitlist", s == 200 and "Join the waitlist" in home and "Invite-only" in home)
+check("the front page is the waitlist", s == 200 and "Join the waitlist" in home and "Invite-only" not in home)
 check("nothing about downloads, install or source in the public page",
       not re.search(r"open.source|source-available|github|/get|install\.sh|/dl/|marketplace", home, re.I))
 
@@ -76,21 +76,10 @@ out = Path(tempfile.mkdtemp())
 rel = build_release.build("2026.12.1.77", out=out, lock_bytes=b"x==1\n")
 s, _, _ = call("PUT", f"/api/releases/{rel['version']}", (out / rel["file"]).read_bytes(), {**admin, "x-commit": rel["commit"]})
 check("a release is published for the rest of the test", s in (200, 201))
-check("the download page is closed without an invite", call("GET", "/get")[0] == 303)
-check("so is the install script", call("GET", "/install.sh")[0] == 403)
-check("and the list of releases", call("GET", "/api/releases")[0] == 401)
-check("an invite needs the token", call("POST", "/api/waitlist/invite", b"{}", {"content-type": "application/json"})[0] == 401)
-s, body, _ = call("POST", "/api/waitlist/invite", json.dumps({"email": "maker@example.com"}).encode(), {**admin, "content-type": "application/json"})
-link = json.loads(body)["link"]
-code = link.split("invite=")[1]
-s, _, h = call("GET", "/get?invite=" + code)
-check("the invite link sets a cookie and drops the code from the address", s == 303 and h["Location"] == "/get" and "gf_inv=" in h.get("Set-Cookie", ""))
-s, page, h = call("GET", "/get", headers={"cookie": f"gf_inv={code}"})
-check("with it, the download page opens, and is not indexed", s == 200 and "Get GadgetForge" in page and h.get("X-Robots-Tag") == "noindex")
-check("its install command carries the invite", f"install.sh?invite={code}" in page)
-check("the install script works with it", call("GET", f"/install.sh?invite={code}")[0] in (200, 404))   # 404: no release yet
-check("a made-up invite opens nothing", call("GET", "/get?invite=madeup")[0] == 303)
-check("the invite is marked on their waitlist entry", json.loads(call("GET", "/api/waitlist/stats", headers=admin)[1])["invited"] == 1)
+check("the old download page is gone", call("GET", "/get")[0] == 303 and call("GET", "/get")[2]["Location"] == "/")
+check("so is the install script", call("GET", "/install.sh")[2]["Location"] == "/")
+check("and the list of releases is admin only", call("GET", "/api/releases")[0] == 401)
+check("stats work", "total" in json.loads(call("GET", "/api/waitlist/stats", headers=admin)[1]))
 
 s, page, _ = call("GET", f"/waitlist/leave?t={token}")
 check("the remove link asks first", s == 200 and "Take me off the list" in page)
@@ -98,4 +87,4 @@ s, page, _ = call("POST", f"/waitlist/leave?t={token}", form={})
 check("and then deletes them", "off the list" in page and "maker@example.com" not in call("GET", "/api/waitlist.csv", headers=admin)[1])
 check("the link is spent", call("GET", f"/waitlist/leave?t={token}")[0] == 404)
 robots = call("GET", "/robots.txt")[1]
-check("robots keep crawlers off the gated paths", all(f"Disallow: {p}" in robots for p in ("/get", "/install.sh", "/api/", "/dl/")))
+check("robots keep crawlers off the API and archives", all(f"Disallow: {p}" in robots for p in ("/api/", "/dl/")))
