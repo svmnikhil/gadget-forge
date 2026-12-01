@@ -299,7 +299,7 @@ export function mountAssembly(el, data, onSelect) {
   const bodyMat = mat('#d9d2c2', {transparent: true, opacity: .34, side: THREE.DoubleSide, depthWrite: false, roughness: .85});
   let bodyGroup = null, bodyMeshes = [], awayMeshes = [];
   const bodyLook = (shown, ghost) => { if (!bodyGroup) return; bodyGroup.visible = shown; bodyMat.opacity = ghost ? .34 : 1; bodyMat.transparent = ghost; bodyMat.depthWrite = !ghost; bodyMat.needsUpdate = true; };
-  async function setBody(urls, seat) {
+  async function setBody(urls, seat, bays) {
     if (bodyGroup || !seat || !AX[seat.usb_end] || !AX[seat.top_faces]) return false;
     const ex = new THREE.Vector3(...AX[seat.usb_end]).negate(), ey = new THREE.Vector3(...AX[seat.top_faces]), ez = new THREE.Vector3().crossVectors(ex, ey);
     const R = new THREE.Matrix4().makeBasis(ex, ey, ez);                                  // breadboard frame -> body frame
@@ -319,8 +319,22 @@ export function mountAssembly(el, data, onSelect) {
     root.updateMatrixWorld(true);
     const front = new THREE.Box3().setFromObject(bodyGroup).max.z;
     let slot = 0;
+    const bayOf = Object.fromEntries((bays || []).map(b => [b.ref, b]));
     for (const g of partGroups) { if (!g.away) continue;
       for (const m of g.away.meshes) g.remove(m);
+      const bay = bayOf[g.ref];
+      if (bay) {                                    // it sits in the bay the body gives it, its leads running to their holes
+        const sz = bay.max_mm.map((v, i) => v - bay.min_mm[i]), mid = bay.min_mm.map((v, i) => v + sz[i] / 2);
+        const pack = new THREE.Mesh(new THREE.BoxGeometry(sz[0], sz[1], sz[2]), mat(g.away.col));
+        pack.position.set(mid[0], mid[1], mid[2]); pack.userData = {kind: 'part', ref: g.ref}; bodyGroup.add(pack);
+        pack.applyMatrix4(fromBody); bodyGroup.remove(pack); root.add(pack); awayMeshes.push(pack);
+        root.updateMatrixWorld(true);
+        const plug = g.localToWorld(new THREE.Vector3(0, 6, 0)), end = pack.localToWorld(new THREE.Vector3(0, 0, 0));
+        const curve = new THREE.CatmullRomCurve3([plug, plug.clone().lerp(end, .5).add(new THREE.Vector3(0, 8, 0)), end]);
+        const lead = new THREE.Mesh(new THREE.TubeGeometry(curve, 30, .9, 8), mat('#3a3a3a'));
+        lead.userData = {kind: 'part', ref: g.ref}; scene.add(lead); awayMeshes.push(lead);
+        continue;
+      }
       const {L, Wd, th, col} = g.away, plug = g.localToWorld(new THREE.Vector3(0, 6, 0)), z = front + 16 + Wd / 2 + slot++ * (Wd + 8);
       const pcb = box(L, th, Wd, mat(col)); pcb.position.set(plug.x, th / 2, z);
       const curve = new THREE.CatmullRomCurve3([plug, new THREE.Vector3(plug.x, Math.max(plug.y * .5, 4), front + 5), new THREE.Vector3(plug.x, 2, front + 10), new THREE.Vector3(plug.x, th, z - Wd / 2 + 2)]);

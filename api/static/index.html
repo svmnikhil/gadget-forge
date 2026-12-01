@@ -313,7 +313,7 @@ function chInner(){
         <button class="btn sm ghost" onclick="chInWords('${esc(d.id)}')">${chWords.has(d.id)?'Remove my words':'Reply in words'}</button></div>`).join('')}
     <div class="chnav">${chPage?`<button class="btn ghost" onclick="chGo(${chPage-1})">Back</button>`:'<span></span>'}<button class="btn go2" id="chnext" ${mine.every(d=>chPick[d.id]||chSaid[d.id])?'':'disabled'} title="Pick a tile, or reply in words, for each question" onclick="chGo(${chPage+1})">${chPage<O.length-1?'Next':'Start designing'}</button></div>`}
 async function attachBody(){if(!asm||!B||!B.breadboard_seat||B._on)return;B._on=true;
-  try{const r=await asm.setBody(B.pieces.map(p=>`/jobs/${shown.body}/body/${encodeURIComponent(p.file)}`),B.breadboard_seat);if(r){B.size_mm=r.size_mm;if(window._facts){window._facts.size=r.size_mm;renderReadouts()}}}catch(e){console.log('body load failed',e)}}
+  try{const r=await asm.setBody(B.pieces.map(p=>`/jobs/${shown.body}/body/${encodeURIComponent(p.file)}`),B.breadboard_seat,B.bays);if(r){B.size_mm=r.size_mm;if(window._facts){window._facts.size=r.size_mm;renderReadouts()}}}catch(e){console.log('body load failed',e)}}
 async function loadBody(id){try{B=await (await fetch(`/jobs/${id}/body?t=${Date.now()}`)).json();B.files=`/jobs/${id}/body`;if(D)D.body=B;attachBody();paintDrawer()}catch(e){shown.body=null}}
 async function loadBench(id){try{const d=await (await fetch(`/jobs/${id}/bench?t=${Date.now()}`)).json();clearAsm(true);D=d;if(B){D.body=B;B._on=false}
   asm=mountAssembly($('view3d'),d,(sel,nets)=>{const b=$('selinfo');b.hidden=!sel;b.innerHTML=sel?describe(sel,nets,D)+'<button class="btn sm ghost" onclick="asm_clear()">Close</button>':''});

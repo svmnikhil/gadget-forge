@@ -231,12 +231,13 @@ def gate_body(design_dir, printer=None):
 
             # the body is shaped around what is in it: its outer size against the build's own size
             if "handheld" in have:
-                cables = [p["ref"] for p in conn["parts"] if p.get("on_cable")]
+                cables = [p["ref"] for p in conn["parts"] if p.get("on_cable") and p.get("cable") != "its own leads"]   # a bay is a fixed place
                 if cables:
                     wrap_skipped = f"how closely the body wraps the build: {', '.join(cables)} hang on a cable and have no fixed place"
                 else:
                     clo, chi = contents_box(conn)
-                    corners = np.array([point([x, y, z]) for x in (clo[0], chi[0]) for y in (clo[1], chi[1]) for z in (clo[2], chi[2])])
+                    corners = np.array([point([x, y, z]) for x in (clo[0], chi[0]) for y in (clo[1], chi[1]) for z in (clo[2], chi[2])]
+                                       + [[b[k][0], b[k][1], b[k][2]] for b in decl.get("bays") or [] for k in ("min_mm", "max_mm")])
                     need3 = corners.max(axis=0) - corners.min(axis=0)
                     for i, axis in enumerate(("width (x)", "depth (y)", "height (z)")):
                         got, most = bhi[i] - blo[i], need3[i] + 2 * t.get("wrap_mm", WRAP_MM)
@@ -251,6 +252,25 @@ def gate_body(design_dir, printer=None):
             boxes += [(f"{p['ref']}", [x + 0.5 for x in p["outline_mm"]["min"]], [x - 0.5 for x in p["outline_mm"]["max"]])
                       for p in conn["parts"] if p.get("outline_mm")]
             hull = body.convex_hull
+            # a part on its own leads sits where Archie's bay says: the bay is in the model's own frame already
+            bays = {b.get("ref"): b for b in decl.get("bays") or []}
+            for p in [p for p in conn["parts"] if p.get("cable") == "its own leads"]:
+                b = bays.get(p["ref"])
+                if not b:
+                    s_bad.append(f"{p['ref']} ({p['name']}) hangs on its leads and has no bay: give it one in `bays`")
+                    continue
+                size = sorted(b["max_mm"][i] - b["min_mm"][i] for i in range(3))
+                need = sorted(v for v in (p.get("size_mm") or []) if v)
+                if len(need) == 3 and any(s < n - 0.5 for s, n in zip(size, need)):
+                    s_bad.append(f"{p['ref']}'s bay is {' x '.join(f'{v:.0f}' for v in size)} mm; the part is {' x '.join(f'{v:.0f}' for v in need)} mm")
+                    continue
+                lo_, hi_ = [v + 0.5 for v in b["min_mm"]], [v - 0.5 for v in b["max_mm"]]
+                grid = np.array([[lo_[0] + (hi_[0] - lo_[0]) * i / 4, lo_[1] + (hi_[1] - lo_[1]) * j / 4, lo_[2] + (hi_[2] - lo_[2]) * k / 2]
+                                 for i in range(5) for j in range(5) for k in range(3)])
+                if body.contains(grid).any():
+                    s_bad.append(f"the body's plastic fills part of {p['ref']}'s bay ({int(body.contains(grid).sum())} of {len(grid)} points)")
+                if (~hull.contains(grid)).any():
+                    s_bad.append(f"{p['ref']}'s bay reaches outside the body ({int((~hull.contains(grid)).sum())} of {len(grid)} points)")
             for what, lo, hi in boxes:
                 grid = np.array([[lo[0] + (hi[0] - lo[0]) * i / 4, lo[1] + (hi[1] - lo[1]) * j / 4, lo[2] + (hi[2] - lo[2]) * k / 2]
                                  for i in range(5) for j in range(5) for k in range(3)])

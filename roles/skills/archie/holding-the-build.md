@@ -12,3 +12,7 @@ at: body
   that the body becomes twice the gadget's height.
 - Hold the breadboard so it cannot slide: a pocket that fits it, or ribs against its edges.
 - Something with no user role stays covered.
+- A battery pack or holder hangs on its own leads: it has no place on the breadboard. Choose where it sits (under
+  the breadboard, behind it, in the grip), give it a bay a little larger than the part, and record the bay in
+  `bays`. Put the charging socket or the cells' door where a hand can reach without taking the body apart, and keep
+  the leads short and off the moving parts.

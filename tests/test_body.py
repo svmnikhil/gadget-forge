@@ -321,3 +321,43 @@ def test_the_opening_in_front_of_something_a_person_uses_is_not_counted_as_latti
     plain = gates_body.build_shows(body, conn, ident, lo, hi)
     fair = gates_body.build_shows(body, conn, ident, lo, hi, used=gates_body.used_openings(conn, ident, up))
     assert plain["top"] > 0.2 and fair["top"] < 0.05                # the window was most of what showed
+
+
+def _pack_case(tmp_path, bays):
+    """A closed hollow box over a full-size breadboard and a battery pack on its leads."""
+    import json
+    from build123d import Box, Pos, export_stl
+    from forge import bench, gates_body
+    board, bb, cat = bench.load_board("board-nano", "bb-830")
+    design = {"boardId": "board-nano", "breadboardId": "bb-830", "parts": [{"ref": "BT1", "partId": "battery-liion-5v"}], "nets": [], "pin_modes": []}
+    conn, _ = bench.place(design, board, bb, cat)
+    seat = {"min_mm": [-82.55, -27.3, 2.0], "max_mm": [82.55, 27.3, 10.5], "top_faces": "+z", "usb_end": "-x"}
+    full = bench.dimension(json.loads(json.dumps(conn)), cat)
+    point, _ = bench.to_product(full, seat)
+    usb = point(next(f for f in full["features"] if f["kind"] == "usb")["center_mm"])
+    d = tmp_path / "idea"
+    for sub in ("phase-5", "phase-6"):
+        (d / sub).mkdir(parents=True, exist_ok=True)
+    (d / "phase-5" / "design.json").write_text(json.dumps(design))
+    (d / "phase-5" / "connections.json").write_text(json.dumps(conn))
+    shape = Pos(0, 25, 30) * Box(180, 120, 60) - Pos(0, 25, 31) * Box(176, 116, 60) + Pos(0, 25, 59) * Box(180, 120, 2)
+    export_stl(shape - Pos(-90, usb[1], usb[2]) * Box(8, 12, 8), str(d / "phase-6" / "shell.stl"))
+    (d / "phase-6" / "body.json").write_text(json.dumps({"breadboard_seat": seat, "source": "body.sc", "bays": bays,
+        "pieces": [{"name": "shell", "file": "shell.stl", "purpose": "the body"}],
+        "openings": [{"for_ref": "U1 USB", "piece": "shell", "size_mm": [12, 8], "face": "-x", "why": "cable"}],
+        "how_it_goes_together": ["a", "b"], "rationale": "r"}))
+    (d / "phase-6" / "body.sc").write_text("x")
+    gates_body.gate_body(d)
+    return next(c for c in json.loads((d / "phase-6" / "checks.json").read_text())["checks"] if c["id"] == "room")
+
+
+def test_a_battery_pack_needs_a_bay_of_its_size_inside_the_body(tmp_path):
+    """The focus timer's pack was drawn outside the body: nothing recorded where the body holds a part on its leads."""
+    none = _pack_case(tmp_path / "a", [])
+    assert not none["ok"] and "BT1" in none["detail"] and "no bay" in none["detail"]
+    small = _pack_case(tmp_path / "b", [{"ref": "BT1", "min_mm": [-50, 40, 3], "max_mm": [0, 70, 20]}])
+    assert not small["ok"] and "the part is 25 x 45 x 95 mm" in small["detail"]
+    outside = _pack_case(tmp_path / "c", [{"ref": "BT1", "min_mm": [-50, 75, 3], "max_mm": [50, 125, 30]}])
+    assert not outside["ok"] and "reaches outside the body" in outside["detail"]
+    good = _pack_case(tmp_path / "d", [{"ref": "BT1", "min_mm": [-50, 36, 3], "max_mm": [50, 82, 30]}])
+    assert good["ok"], good["detail"]

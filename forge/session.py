@@ -192,8 +192,16 @@ class BreadboardSeat(BaseModel):
     usb_end: str = Field(description="the direction the board's USB socket points, along the breadboard's length: +x, -x, +y, -y, +z or -z")
 
 
+class BodyBay(BaseModel):
+    ref: str = Field(description="the part that sits here: one listed in where_things_are.on_leads, e.g. 'BT1'")
+    min_mm: list[float] = Field(min_length=3, max_length=3, description="the lowest [x, y, z] corner of the space the part fills, in your model's coordinates")
+    max_mm: list[float] = Field(min_length=3, max_length=3, description="the highest [x, y, z] corner of that space")
+
+
 class BodyDesign(BaseModel):
     breadboard_seat: BreadboardSeat = Field(description="exactly where the breadboard sits in the body, so the finished product can be shown and checked as one thing")
+    bays: list[BodyBay] = Field(default_factory=list, description="where each part on its own leads sits in the body (a battery pack, a "
+                                "holder): one bay for every part in where_things_are.on_leads, at least its size, inside the body and empty")
     source: str = Field("body.sc", description="the Solidcraft design you saved in the work folder: a file name only")
     pieces: list[BodyPiece] = Field(min_length=1, max_length=6, description="every piece that is printed, one STL each")
     openings: list[BodyOpening] = Field(description="one for every part a person sees, touches or plugs into")
@@ -803,6 +811,11 @@ def brief(db, job_id, reviewer=True):
                                  "features": [{k: f[k] for k in ("ref", "what", "center_mm", "size_mm", "axes", "faces")} for f in conn["features"]],
                                  "modules": [{"ref": p["ref"], "outline_mm": p["outline_mm"], "reaches": p["extends"]} for p in conn["parts"] if p.get("outline_mm")],
                                  "position_unknown": [p["ref"] for p in conn["parts"] if p.get("position_unknown")],
+                                 "on_leads": [{"ref": p["ref"], "name": p["name"], "size_mm": p.get("size_mm"),
+                                               "leads_plug_in_at_mm": p["at_mm"][:2]} for p in conn["parts"] if p.get("cable") == "its own leads"],
+                                 "on_leads_rule": "a part on its own leads (a battery pack, a holder) has no place on the breadboard: only its "
+                                                  "leads plug in there. You choose where it sits in the body: give it a bay in `bays`, at "
+                                                  "least its size, inside the body and empty. Code checks the bay and draws the part in it.",
                                  "note": "features are in the breadboard frame; code takes them through your seat into the product frame "
                                          "and checks each opening against them. A part with an unknown position gets an opening, unchecked."}
         from .gates_body import WRAP_MM, button_names, contents_box
@@ -877,7 +890,8 @@ def brief(db, job_id, reviewer=True):
             "controls are at least 10 mm apart centre to centre; a button pressed as 'up' is not below 'down', and "
             "'right' is not left of 'left', as the person sees them",
             "held in the hand: the body's outer size is at most the_build_takes plus 12 mm along each direction",
-            "the walls are the kind the user chose (walls): how much of the build shows from outside is measured"]
+            "the walls are the kind the user chose (walls): how much of the build shows from outside is measured",
+            "every part on its own leads (where_things_are.on_leads) has a bay in `bays`, at least its size, inside the body and empty"]
         b["the_code_cannot_check"] = ["whether each opening lines up with its part", "wall thickness and printing without supports",
                                       "whether the shape suits the use: the reviewer and the red team judge that from the picture"]
         b["thresholds"] = gate_defs()[gate["gateId"]]["thresholds"]
