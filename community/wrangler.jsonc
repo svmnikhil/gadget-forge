@@ -13,7 +13,7 @@
     "SITE_NAME": "GadgetForge",
     "DATA_LICENSE": "CC BY-SA 4.0",
     "ADMIN_LOGIN": "",
-    "PLUGIN_SOURCE": "saisturaga/gadgetforge-runner",
+    "PLUGIN_SOURCE": "svmnikhil/gadget-forge",
     "REMIX_READY": "0"
   }
   // The site's address. Once gadgetforge.app is in this Cloudflare account, uncomment: Cloudflare makes the

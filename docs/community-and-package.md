@@ -49,12 +49,12 @@ it needs a lawyer's read before launch.
 
 ## Part 2: the download package (built)
 
-Decided 2026-11-30: the package lives in `saisturaga/gadgetforge-runner`; the window starts crews itself, on the
+Decided 2026-11-30: the package lives in `svmnikhil/gadget-forge`; the window starts crews itself, on the
 maker's plan; the site is `gadgetforge.app` (bought); macOS first (Apple silicon and Intel).
 
 ### What a maker does
 
-1. In Claude Code: `/plugin marketplace add saisturaga/gadgetforge-runner`, then
+1. In Claude Code: `/plugin marketplace add svmnikhil/gadget-forge`, then
    `/plugin install gadgetforge@gadgetforge`. (Optional, ahead of time: `curl -fsSL https://gadgetforge.app/install.sh | bash`.)
 2. Says "forge a desk lamp". The first start downloads the newest release, checks its checksum, and sets up
    Python and the libraries with uv: about 11 seconds on a fast connection with nothing cached, longer at home.

@@ -3,7 +3,7 @@
   "description": "Design benchtop gadgets on a dev board. Claude does the design; Gadget Forge places and wires the parts, runs the engineering checks, keeps the audit ledger and shows the result in 3D.",
   "author": {
     "name": "Nikhil",
-    "url": "https://github.com/saisturaga"
+    "url": "https://github.com/svmnikhil"
   },
   "keywords": [
     "hardware",
@@ -13,5 +13,5 @@
     "3d-printing"
   ],
   "homepage": "https://gadgetforge.app",
-  "repository": "https://github.com/saisturaga/gadgetforge-runner"
+  "repository": "https://github.com/svmnikhil/gadget-forge"
 }

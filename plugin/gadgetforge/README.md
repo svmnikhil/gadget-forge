@@ -16,7 +16,7 @@ your computer and does the placing, wiring, checking, record-keeping and the 3D 
 In Claude Code:
 
 ```
-/plugin marketplace add saisturaga/gadgetforge-runner
+/plugin marketplace add svmnikhil/gadget-forge
 /plugin install gadgetforge@gadgetforge
 ```
 

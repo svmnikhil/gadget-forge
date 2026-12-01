@@ -52,3 +52,9 @@ python -m pytest -q tests
 
 Dormant, kept for the V2 PCB step: the KiCad gate (`gate_electrical`) and the old enclosure gate.
 Dormant until real shells exist: the mechanical gate (`gate_mechanical_bench`); a job builds no body.
+
+## Licence
+
+Apache License 2.0 with the Commons Clause (see `LICENSE`): use, change and share GadgetForge freely, but you may
+not sell it or offer it as a paid hosted service without an agreement with the licensor. This makes GadgetForge
+source-available rather than open source. Projects published on the community site are CC BY-SA 4.0.
