@@ -46,3 +46,8 @@ if (wl) wl.addEventListener("submit", (e) => {
     em.focus();
   }
 });
+
+// The front page's turning Focus Timer holds still for anyone who has asked for less motion.
+for (const v of document.querySelectorAll(".wl-video")) {
+  if (still) { v.removeAttribute("autoplay"); v.pause(); v.controls = true; }
+}

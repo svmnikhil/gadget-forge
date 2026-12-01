@@ -42,7 +42,7 @@ s, _, h = call("POST", "/waitlist", form={"email": "maker@example.com", "build":
 check("signing up goes to the thanks page", s == 303 and h["Location"].startswith("/waitlist/thanks?t="))
 token = h["Location"].split("t=")[1]
 s, page, _ = call("GET", h["Location"])
-check("the thanks page gives their place and a remove link", "number <strong>1</strong>" in page and f"/waitlist/leave?t={token}" in page)
+check("the thanks page confirms, with a remove link and no count", "on the list" in page and "number" not in page and f"/waitlist/leave?t={token}" in page)
 
 s, _, h = call("POST", "/waitlist", form={"email": "MAKER@example.com"})
 s2, page2, _ = call("GET", h["Location"])

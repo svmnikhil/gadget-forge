@@ -191,7 +191,9 @@ export function waitlistPage({ origin, count = null, error = null, form = null, 
       </form>
     </div>
     <figure class="wl-shot">
-      <picture><source srcset="/focus-timer.webp" type="image/webp"><img src="/focus-timer.jpg" width="800" height="533" alt="The 3D-printable case GadgetForge designed for a desk focus timer: a box with a screen window, a knob, a button and vents."></picture>
+      <video class="wl-video" autoplay muted loop playsinline preload="auto" poster="/hero-poster.jpg" width="800" height="532"
+        aria-label="The Focus Timer as GadgetForge designed it: the 3D view turns all the way round its printed case, with the board, screen, knob, buzzer and wires inside, then hides the case to show the electronics and puts it back.">
+        <source src="/hero.mp4" type="video/mp4"></video>
       <figcaption>
         <span class="wl-name">Focus Timer</span><span class="wl-by">designed by the crew</span>
         <dl class="wl-specs"><div><dt>Draws</dt><dd>18 mA</dd></div><div><dt>Case</dt><dd>103 × 126 × 40 mm</dd></div><div><dt>Wires</dt><dd>19</dd></div><div><dt>Parts</dt><dd>$28.00</dd></div></dl>
@@ -206,13 +208,12 @@ export function waitlistPage({ origin, count = null, error = null, form = null, 
   <p class="wl-needs">For now GadgetForge runs on a Mac with a paid Claude plan (Pro or Max). Its crews work inside Claude Code, on your own plan.</p>
 </div>`;
   return page({ title: "GadgetForge: join the waitlist", desc: "Describe a gadget and a crew of AI engineers designs it for the dev board you own: wiring, firmware and a printable case, each checked before you build. Join the waitlist.",
-    body, url: origin + "/", image: origin + "/focus-timer.jpg", bare: true, home: false });
+    body, url: origin + "/", image: origin + "/hero-poster.jpg", bare: true, home: false });
 }
 
 export function thanksPage({ origin, place, token }) {
   const body = `<section class="wl wl-done">
   <h1>You're on the list.</h1>
-  ${place ? `<p class="wl-place">You're number <strong>${place.toLocaleString("en-US")}</strong>.</p>` : ""}
   <p class="wl-lede">I'll email you when your spot opens. If you know someone who'd build with GadgetForge, send them <strong>gadgetforge.app</strong>.</p>
   <p><button class="wl-copy-link" type="button" data-copy="${esc(origin)}/?ref=friend">Copy the link</button></p>
   ${token ? `<p class="wl-fine">Changed your mind? <a href="/waitlist/leave?t=${esc(token)}">Take me off the list</a>. Keep this page if you might want that later.</p>` : ""}
