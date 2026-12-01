@@ -10,7 +10,7 @@ import json
 import tempfile
 from pathlib import Path
 
-from .gates_common import _thresholds
+from .gates_common import _thresholds, advice, settle
 
 MEETS = ("display", "light", "sense_light", "press", "knob")     # catalogue interface kinds a person sees or touches
 
@@ -148,6 +148,7 @@ def gate_body(design_dir, printer=None):
     import numpy as np
     conn_file = Path(design_dir) / "phase-5" / "connections.json"
     clear, unanchored, a_bad, s_bad = [], [], [], []
+    looked_at, sight_bad, sight_ok = [], [], []
     from . import skills as _skills
     have = _skills.facts(design_dir)
     hand_bad, hand_ok, wrap_bad, wrap_ok, wrap_skipped = [], "", [], "", None
@@ -199,6 +200,8 @@ def gate_body(design_dir, printer=None):
                     a_bad.append(f"{name} is covered: {int(hits.sum())} of {len(starts)} lines from it out along {faces} hit "
                                  f"the body (it sits at {[round(x, 1) for x in c]} in your model)")
                     continue
+                if ft["kind"] in ("display", "light"):
+                    looked_at.append((name, c, n, u, v, hw if ft["kind"] == "display" else 0.0, hh if ft["kind"] == "display" else 0.0))
                 if pressed:
                     why = reach_problem(shell_of, caps, c, n, u, v, hw, hh)
                     if why:
@@ -219,6 +222,11 @@ def gate_body(design_dir, printer=None):
             use = ergo.use_model(spec_, have, sorted(set(named.values())))
             scored = ergo.judge(ergo.things_in_product(conn, named, point, direction), (blo, bhi), direction("+z"), direction("-x"), use)
             hand_bad, hand_ok = control_problems(presses, named, scored)
+
+            # what a person looks at is seen whole from where their eyes are, not only from square on
+            for name, c, n, u, v, hw, hh in looked_at:
+                why = sight_problem(body, c, n, u, v, hw, hh, ergo.eye_lines(use["grip"], seen, n, u, v), bhi, blo)
+                (sight_bad if why else sight_ok).append(f"{name}: {why}" if why else name)
 
             # the walls are the kind the user chose: how much of the build shows through them, measured
             shows = build_shows(body, conn, point, blo, bhi, used=used_openings(conn, point, direction))
@@ -284,6 +292,8 @@ def gate_body(design_dir, printer=None):
                     s_bad.append(f"{what} reaches outside the body ({int(out.sum())} of {len(grid)} points), e.g. at "
                                  f"{[round(float(v), 1) for v in far[0]]} in your model")
     check("room", "The breadboard and every module fit inside the body", s_bad, "their space is inside the body and empty")
+    if looked_at:
+        check("sight", "A screen or light is seen whole from where the person's eyes are", sight_bad, ", ".join(sight_ok))
     check("anchors", "What a person meets can be seen or reached through the body, facing them", a_bad,
           f"{len(clear)} clear: {', '.join(clear)}" if clear else "nothing a person meets has a known position")
     if "has_press" in have or "has_knob" in have:
@@ -307,13 +317,13 @@ def gate_body(design_dir, printer=None):
 
     not_checked += ["wall thickness, and whether the pieces print without supports",
                     "fit and feel: needs a real print"]
+    bad = settle("body_bench", checks)
     (d / "checks.json").write_text(json.dumps({"checks": checks, "not_checked": not_checked}, indent=1))
     files.append(d / "checks.json")
-    bad = [c for c in checks if not c["ok"]]
     if bad:
         return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files
     return True, (f"ok: {len(checks)} checks passed on {len(decl['pieces'])} printed piece(s). "
-                  f"Not proven: {'; '.join(not_checked)}.")[:900], files
+                  f"Not proven: {'; '.join(not_checked)}."[:900] + advice(checks))[:1400], files
 
 
 # How much of the build can be seen from outside, as a share of straight lines from each side and from above that
@@ -476,6 +486,28 @@ def control_problems(presses, named, scored):
                 bad.append(f"'{hi_name}' sits {'below' if word == 'above' else 'to the left of'} '{lo_name}' as the person sees "
                            f"it; it must be {word} it or level with it. Turn the breadboard in its seat or move one with forge_layout")
     return bad, "; ".join(notes) or f"{len(presses)} control(s) placed"
+
+
+def sight_problem(body, c, n, u, v, hw, hh, eyes, bhi, blo):
+    """Why a person cannot see all of the thing at `c` (facing n, half-sizes hw x hh along u, v), or None. From each
+    place the eyes may be, a straight line to its centre and to each corner must meet no plastic: a window cut square
+    on but deep, or narrower than the lit area, hides the edges from where the person actually sits."""
+    import numpy as np
+    pts = [("the centre", c + n * 0.3)] + ([(f"a corner", c + n * 0.3 + u * i * hw + v * j * hh) for i in (-1, 1) for j in (-1, 1)] if hw and hh else [])
+    for e, where in eyes:
+        facing = float(np.dot(n, e))
+        if facing < 0.5:
+            return (f"faces {np.degrees(np.arccos(max(-1.0, min(1.0, facing)))):.0f} degrees away from the person's eyes ({where}): "
+                    "tilt its face towards them or turn the breadboard in its seat")
+        hits = body.ray.intersects_any(np.array([p for _, p in pts]), np.array([e] * len(pts)))
+        if hits.any():
+            top = max(float(np.dot(n, np.array(b))) for b in (bhi, blo))
+            deep = max(0.0, top - float(np.dot(n, c)))
+            hidden = int(hits.sum())
+            return (f"{hidden} of {len(pts)} points of it are hidden by the body from {where}. It sits about {deep:.0f} mm below "
+                    "the surface: the wall round its window is in the line of sight. Widen or chamfer the window on the side "
+                    "towards the eyes, thin the wall there, or bring the screen up to the surface")
+    return None
 
 
 REACH_MM = 2.0          # a fingertip presses a cap up to this far below the surface around it

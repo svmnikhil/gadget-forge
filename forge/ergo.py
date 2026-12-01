@@ -27,6 +27,14 @@ HAND = {
     "front_share": 0.4,                # standing on a surface, a finger comes over the front: this share of the depth is easy
     "one_hand_width_mm": 80.0,         # the widest thing one hand closes round
 }
+# Where the eyes are, in the product's own frame (z up from the surface it stands on, -y towards the person).
+# Standing on a surface, the person sits in front of it and looks down at it: the angle of the line from the gadget
+# to their eyes, above level. Held, they turn it to face them, but never perfectly: it must read this far off square.
+EYES = {
+    "front_up_deg": 25.0,              # a thing seen from the front: eyes this far above level (a monitor's neighbour)
+    "above_up_deg": 60.0,              # a thing glanced down at on a desk: eyes this far above level, still in front
+    "held_off_deg": 15.0,              # a held thing, or one seen from the side: readable this far off square, any way
+}
 OFTEN = {"constantly": 3.0, "often": 2.0, "rarely": 1.0}
 GRIPS = ("two_hands", "one_hand", "none")
 DIGITS = ("left_thumb", "right_thumb", "either_thumb", "finger")
@@ -243,3 +251,22 @@ def _count(movable):
     for _, opts in movable:
         n *= len(opts)
     return n
+
+
+def eye_lines(grip, seen_from, n, u, v):
+    """Unit vectors from a thing a person looks at towards their eyes, in the product frame, with what each is called.
+    `n` is the way the thing faces; `u`, `v` span its face."""
+    import math
+    import numpy as np
+    n, u, v = (np.array(a, float) for a in (n, u, v))
+    if grip == "none" and seen_from in ("front", "above"):
+        up = math.radians(EYES["front_up_deg" if seen_from == "front" else "above_up_deg"])
+        e = np.array([0.0, -math.cos(up), math.sin(up)])
+        return [(e, f"in front and {math.degrees(up):.0f} degrees above level, where someone sitting at it looks from")]
+    t = math.radians(EYES["held_off_deg"])
+    out = []
+    for axis, names in ((u, ("one side", "the other side")), (v, ("one end", "the other end"))):
+        for sign, name in zip((1, -1), names):
+            e = n * math.cos(t) + sign * axis * math.sin(t)
+            out.append((e / np.linalg.norm(e), f"{EYES['held_off_deg']:.0f} degrees off square towards {name}"))
+    return out

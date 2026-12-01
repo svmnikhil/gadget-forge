@@ -35,7 +35,10 @@ gates:
     dependsOn: [method, catalogue]
     # V1 is a benchtop build: a dev board on a breadboard. Code checks the wiring like an engineer would
     # before powering it. The firmware is the next gate.
-    thresholds: {max_parts_cost: 25.0}
+    thresholds: {max_parts_cost: 25.0, min_supply_share: 0.85}
+    # Checks that run and are shown but do not fail the gate yet. A check leaves this list once the designs that
+    # already landed pass it (GET /ideas/<slug>/recheck shows how each does).
+    on_trial: [supply_volts]
     steps:
       - {kind: write, label: "phase-5/design.json"}
       - {kind: write, label: "phase-5/connections.json"}
@@ -57,6 +60,7 @@ gates:
     # The printed body around the verified build. Archie models it in Solidcraft; code rebuilds the saved
     # design and measures the pieces.
     thresholds: {clearance_mm: 1.0, max_fill: 0.6, rebuild_tol: 0.01}
+    on_trial: [sight]
     steps:
       - {kind: write, label: "phase-6/body.sc"}
       - {kind: write, label: "phase-6/body.json"}

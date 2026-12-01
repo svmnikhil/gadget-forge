@@ -153,12 +153,12 @@ def test_a_covered_screen_fails_and_an_open_one_passes(monkeypatch, tmp_path):
     screen = point(next(f for f in conn["features"] if f["ref"] == "DS1")["center_mm"])
     usb = point(next(f for f in conn["features"] if f["kind"] == "usb")["center_mm"])
 
-    def body(window):
+    def body(window, size=(26, 15), towards_person=0.0):
         shape = Pos(0, 4, 15) * Box(174, 84, 30) - Pos(0, 4, 17) * Box(170, 80, 30)        # an open box with room for the module's overhang, then a lid
         shape = shape - Pos(-87, usb[1], usb[2]) * Box(8, 12, 8)
         lid = Pos(0, 4, 31) * Box(174, 84, 2)
         if window:
-            lid = lid - Pos(screen[0], screen[1], 31) * Box(26, 15, 6)
+            lid = lid - Pos(screen[0], screen[1] - towards_person / 2, 31) * Box(size[0], size[1] + towards_person, 6)
         export_stl(shape + lid, str(d / "phase-6" / "shell.stl"))
         (d / "phase-6" / "body.json").write_text(json.dumps({
             "breadboard_seat": seat, "source": "body.sc", "pieces": [{"name": "shell", "file": "shell.stl", "purpose": "x"}],
@@ -174,6 +174,20 @@ def test_a_covered_screen_fails_and_an_open_one_passes(monkeypatch, tmp_path):
     opened = body(window=True)
     assert opened["anchors"]["ok"] and "DS1 lit area" in opened["anchors"]["detail"], opened["anchors"]
     assert opened["room"]["ok"], opened["room"]
+
+    # square on is not where anyone looks from. The screen sits well below this lid, and the window is barely
+    # larger than the lit area: off square, the window's own wall hides the edges
+    assert not opened["sight"]["ok"] and "hidden by the body" in opened["sight"]["detail"] and "15 degrees off square" in opened["sight"]["detail"]
+    assert body(window=True, size=(36, 24))["sight"]["ok"]
+    # on a desk, glanced down at: the eyes are in front and above, so the window must open towards the person
+    from forge import choices
+    monkeypatch.setattr(choices, "setting", lambda d, k: {"seen_from": "above"}.get(k))
+    desk = body(window=True, size=(36, 24))
+    assert not desk["sight"]["ok"] and "in front and 60 degrees above level" in desk["sight"]["detail"]
+    assert body(window=True, size=(26, 15), towards_person=10)["sight"]["ok"]
+    # and a screen lying flat cannot be read by someone looking at it from the front
+    monkeypatch.setattr(choices, "setting", lambda d, k: {"seen_from": "front"}.get(k))
+    assert "faces" in body(window=True, size=(60, 60))["anchors"]["detail"]
 
 
 def test_a_module_poking_out_of_the_body_fails(monkeypatch, tmp_path):

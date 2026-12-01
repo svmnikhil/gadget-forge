@@ -271,6 +271,12 @@ class ChoiceChange(BaseModel):
     said: str = ""
 
 
+@app.get("/ideas/{slug}/recheck")
+def idea_recheck(slug: str, user: str = "demo"):
+    """Every stage's check run again on the landed design, in a copy. Shows how a check on trial does on real designs."""
+    return _j(session.recheck(db(), user, slug))
+
+
 @app.get("/ideas/{slug}/choices")
 def idea_choices(slug: str, user: str = "demo"):
     """The idea's choices as they stand, to change one: what was offered, what is picked, and whether it can change now."""

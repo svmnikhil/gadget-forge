@@ -7,6 +7,8 @@ installed is recorded as not checked; it never counts as a pass of that check.
 import json
 from pathlib import Path
 
+from .gates_common import advice, settle
+
 
 def gate_firmware_bench(design_dir):
     from . import bench
@@ -98,10 +100,10 @@ def gate_firmware_bench(design_dir):
                                                "scenarios expecting different things send it different bytes")
                         note = "Compiled and simulated." if not fails else ""
 
+    bad = settle("firmware_bench", checks)
     out_file.write_text(json.dumps({"checks": checks, "not_checked": not_checked, "screens": shots}, indent=1))
-    bad = [c for c in checks if not c["ok"]]
     if bad:
         return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files + [out_file]
     files = files + sorted((d / "firmware" / "screens").glob("*.png")) if (d / "firmware" / "screens").exists() else files
     unproven = f" Not proven: {'; '.join(not_checked)}." if not_checked else ""
-    return True, (f"ok: {len(checks)} checks passed on the {board['name']}. {note}{unproven}")[:900], files + [out_file]
+    return True, (f"ok: {len(checks)} checks passed on the {board['name']}. {note}{unproven}"[:900] + advice(checks))[:1400], files + [out_file]
