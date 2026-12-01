@@ -506,7 +506,8 @@ def _current(db, job):
 def _attempt(db, job, gate):
     """This gate's attempt number, counted since the job was last carried on after stopping."""
     q = {"jobId": job["_id"], "gateId": gate["gateId"], "kind": "gate", "status": {"$in": ["verified", "failed"]}}
-    last = db.actions.find_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "carried_on"}, sort=[("ts", -1)])
+    last = db.actions.find_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "plan", "label": {"$regex": "^carried on"}},
+                               sort=[("ts", -1)])
     if last:
         q["ts"] = {"$gt": last["ts"]}
     return 1 + db.actions.count_documents(q)
@@ -527,21 +528,22 @@ def carry_on(db, job_id, by="user"):
     job = _job(db, job_id)
     if job.get("kind") not in ("new", "version") or first_design(db, job["createdBy"], job["ideaSlug"]) is None:
         return {"carried_on": False, "reason": "only a project's first design, before it has a version, is carried on this way"}
-    others = db.jobs.update_many({"createdBy": job["createdBy"], "ideaSlug": job["ideaSlug"], "_id": {"$ne": job["_id"]},
-                                  "status": {"$nin": ["done", "failed", "cancelled"]}}, {"$set": {"status": "cancelled"}})
+    close = lambda: db.jobs.update_many({"createdBy": job["createdBy"], "ideaSlug": job["ideaSlug"], "_id": {"$ne": job["_id"]},
+                                         "status": {"$nin": ["done", "failed", "cancelled"]}}, {"$set": {"status": "cancelled"}}).modified_count
     if job["status"] not in ("failed", "cancelled"):
         return {"carried_on": False, "jobId": str(job["_id"]), "reason": f"it is {job['status']}, not stopped",
-                "closed_other_jobs": others.modified_count}
+                "closed_other_jobs": close()}
     _on_branch(job)
     _i, gate, _h = _current(db, job)
     if gate is not None:
-        db.actions.insert_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "carried_on", "label": f"carried on by {by}",
+        db.actions.insert_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "plan", "label": f"carried on by {by}",
                                "status": "verified", "attempt": 0, "planned": False, "ts": ledger.now()})
         ledger.set_gate_status(db, job["_id"], gate["gateId"], "pending")
     ledger.set_job(db, job["_id"], status="running", runnerId=OWNER)
+    closed = close()
     return {"carried_on": True, "jobId": str(job["_id"]), "slug": job["ideaSlug"], "gate": gate and gate["gateId"],
             "kind": job["kind"], "gates": [g["gateId"] for g in job["gates"]],
-            "attempts": MAX_ATTEMPTS, "closed_other_jobs": others.modified_count,
+            "attempts": MAX_ATTEMPTS, "closed_other_jobs": closed,
             "next": f"Call forge_brief('{job['_id']}') and work from {gate and gate['gateId']}: the user's choices and every "
                     "stage that passed are kept."}
 

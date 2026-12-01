@@ -45,3 +45,52 @@ def _stand_in_bodies_are_not_judged_as_walls(request, monkeypatch):
     if not request.node.get_closest_marker("walls"):
         from forge import gates_body
         monkeypatch.setattr(gates_body, "wall_problem", lambda wall, shows: None)
+
+
+@pytest.fixture(autouse=True)
+def _the_real_databases_rules(monkeypatch):
+    """The test database (mongomock) does not enforce the real database's validators. The Carry on button once
+    wrote an action kind the real database refuses, and every test passed. Hold writes to the same rules here."""
+    import mongomock
+    from forge import migrations
+    kinds = migrations.ACTIONS_V2["$jsonSchema"]["properties"]["kind"]["enum"]
+    a_status = migrations.ACTIONS_V2["$jsonSchema"]["properties"]["status"]["enum"]
+
+    def check(name, doc):
+        if name == "actions":
+            assert doc.get("kind") in kinds, f"the real database refuses an action of kind {doc.get('kind')!r}"
+            assert doc.get("status") in a_status, f"the real database refuses an action with status {doc.get('status')!r}"
+        if name == "jobs" and "status" in doc:
+            assert doc["status"] in migrations.JOB_STATUSES, f"the real database refuses a job with status {doc['status']!r}"
+
+    real_one, real_many = mongomock.collection.Collection.insert_one, mongomock.collection.Collection.insert_many
+    real_u1, real_um = mongomock.collection.Collection.update_one, mongomock.collection.Collection.update_many
+
+    def insert_one(self, doc, *a, **k):
+        check(self.name, doc)
+        return real_one(self, doc, *a, **k)
+
+    def insert_many(self, docs, *a, **k):
+        docs = list(docs)
+        for d in docs:
+            check(self.name, d)
+        return real_many(self, docs, *a, **k)
+
+    def setting(update):
+        return (update or {}).get("$set") or {} if isinstance(update, dict) else {}
+
+    def update_one(self, f, update, *a, **k):
+        s = setting(update)
+        if self.name == "jobs" and "status" in s:
+            check("jobs", s)
+        return real_u1(self, f, update, *a, **k)
+
+    def update_many(self, f, update, *a, **k):
+        s = setting(update)
+        if self.name == "jobs" and "status" in s:
+            check("jobs", s)
+        return real_um(self, f, update, *a, **k)
+    monkeypatch.setattr(mongomock.collection.Collection, "insert_one", insert_one)
+    monkeypatch.setattr(mongomock.collection.Collection, "insert_many", insert_many)
+    monkeypatch.setattr(mongomock.collection.Collection, "update_one", update_one)
+    monkeypatch.setattr(mongomock.collection.Collection, "update_many", update_many)
