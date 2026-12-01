@@ -132,6 +132,8 @@ def forge_ideas() -> list:
 def forge_start(idea: str, slug: str = "") -> dict:
     """Start forging. `idea` is the user's request in their own words. Leave `slug` empty for a new idea; pass an
     existing idea's slug to make a change to it (that runs on a branch and ends in a merge review by the user).
+    A project with no version yet is never changed: passing its slug carries on its first design where it stopped,
+    with the user's choices and every passed stage kept and a fresh set of tries for the stage it stopped at.
     Returns the job id and the gates in order. Then call forge_brief."""
     r = _quiet(session.start, db(), idea, USER, slug or None)
     return {**r, "view": _view(r["slug"]), "next": "Call forge_brief with this jobId."}

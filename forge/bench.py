@@ -64,7 +64,7 @@ def body_rect(cat, half, pin_cols, flipped=False):
     (column - 1) x 2.54, y is the row's place x 2.54 (ROW_AT). None when its size is not known or it hangs on a cable.
     A discrete part sits centred over its pins; a module lies flat from its pin row out towards the board's edge."""
     box = cat.get("footprint_mm") or (cat.get("mech") or {}).get("bbox")
-    if not box or cat.get("adapter"):
+    if not box or cat.get("adapter") or cat.get("on_leads"):      # on a cable or its own leads: no place on the breadboard
         return None
     lo, hi = (min(pin_cols) - 1) * PITCH, (max(pin_cols) - 1) * PITCH
     if is_module(cat) and half in ("top", "bottom"):
@@ -819,9 +819,11 @@ def dimension(conn, cat):
             p["model"] = {"url": f"/parts/{p['partId']}/model.stl", "height_mm": c["model"]["height_mm"], "source": c["model"].get("source")}
             if p.get("size_mm"):
                 p["size_mm"][2] = max(p["size_mm"][2] or 0, c["model"]["height_mm"])
-        p["on_cable"] = bool(c.get("adapter"))
+        p["on_cable"] = bool(c.get("adapter") or c.get("on_leads"))
         if c.get("adapter"):
             p["cable"] = c["adapter"].get("name")
+        elif c.get("on_leads"):              # a battery pack or holder: its leads plug in, the body gives it a bay
+            p["cable"] = "its own leads"
         if (c.get("interface") or {}).get("kind"):
             p["meets_a_person"] = c["interface"]["kind"]
         # a module lies flat on its header, its board reaching away from the centre of the breadboard, towards the

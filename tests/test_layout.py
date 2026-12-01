@@ -284,3 +284,19 @@ def test_carry_on_closes_a_change_started_on_a_project_with_no_version(env):
     assert r["carried_on"] and r["closed_other_jobs"] == 1
     assert db.jobs.find_one({"_id": stray})["status"] == "cancelled" and session._job(db, jid)["status"] == "running"
     assert not session.carry_on(db, jid)["carried_on"]                                        # already running
+
+
+def test_a_battery_pack_hangs_on_its_leads_and_takes_no_place_on_the_breadboard():
+    """The focus timer: the code stood its 95 x 45 x 25 mm pack on the far end of the breadboard, the wall check
+    looked at it there while Archie drew a bay elsewhere, and the body failed four times."""
+    board, bb, cat = _bench("bb-830")
+    assert all(c.get("on_leads") for c in cat.values() if c.get("category") == "power")
+    design = {"parts": [{"ref": "BT1", "partId": "battery-liion-5v"}, {"ref": "SW1", "partId": "btn-tact-6mm"}], "nets": [], "pin_modes": []}
+    conn, problems = bench.place(design, board, bb, cat)
+    assert not problems and bench.body_rect(cat["battery-liion-5v"], "bottom", [30, 32]) is None
+    full = bench.dimension(conn, cat)
+    bt = next(p for p in full["parts"] if p["ref"] == "BT1")
+    assert bt["on_cable"] and bt["cable"] == "its own leads"
+    from forge import gates_body
+    lo, hi = gates_body.contents_box(full)
+    assert hi[0] <= full["breadboard"]["size_mm"][0] + 0.01                                 # not standing past the far end

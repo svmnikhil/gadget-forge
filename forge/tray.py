@@ -34,6 +34,9 @@ def printers():
 
 def bench_parts():
     parts = {p["partId"]: p for p in load_json("catalogue/bench.json")}
+    for p in parts.values():                    # a battery pack, holder or power feed plugs in by its own leads
+        if p.get("category") == "power":
+            p["on_leads"] = True
     for f in sorted((ROOT / "catalogue" / "boards").glob("*.json")):
         b = json.loads(f.read_text())
         parts[b["partId"]] = b

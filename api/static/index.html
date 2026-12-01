@@ -177,7 +177,7 @@ async function render(s){
   const h=items.map(x=>x.html).join('');
   if(h!==lastHtml){const c=$('chat'),stick=c.scrollTop+c.clientHeight>=c.scrollHeight-80;c.innerHTML=h;lastHtml=h;if(stick)c.scrollTop=c.scrollHeight;
     for(const d of c.querySelectorAll('details.revs[open]'))loadReviews(d.dataset.job,d.dataset.gate,d)}
-  S_LANDED=!!s.landed;
+  S_LANDED=!!s.landed;window._thread=s;
   let ph=await pinCard(cur,R);
   for(const o of stalledOthers(J,ci))ph+=`<div class="pincard warn slim"><span><b>Stalled</b> · ${esc(o.job.prompt)}</span><button class="btn ghost sm" onclick="act('${o.job._id}','cancel')">Discard</button></div>`;
   if(ph!==lastPin){$('pin').innerHTML=ph;lastPin=ph}
@@ -220,7 +220,10 @@ window.renderReadouts=()=>{const f=window._facts;if(!f)return;const F=f.F,e=wind
 window.sendMsg=async ev=>{ev&&ev.preventDefault&&ev.preventDefault();const t=$('msgtext').value.trim();if(!t)return false;$('msgtext').value='';
   await post('/messages',{user:USER,slug,text:t});tick();return false};
 window.stopRun=async()=>{await post(`/runs/${encodeURIComponent(slug)}/stop?user=${encodeURIComponent(USER)}`);tick()};
-window.carryOn=async()=>{await post('/messages',{user:USER,slug,text:'Carry on with this forge from where it stopped.'});tick()};
+window.carryOn=async()=>{const s=window._thread,J=(s&&s.jobs)||[];
+  const first=!s||s.landed?null:[...J].reverse().find(t=>['new','version'].includes(t.job.kind));
+  if(first&&['failed','cancelled'].includes(first.job.status)){await carryOnJob(first.job._id);return}
+  await post('/messages',{user:USER,slug,text:'Carry on with this forge from where it stopped.'});tick()};
 // What the crew is doing, in words: the runner records the tool it last called.
 const DOING={forge_brief:'reading the brief',forge_submit:'submitting',forge_say:'writing to you',forge_thread:'reading the conversation',forge_start:'starting the design',
   forge_status:'checking progress',forge_need_part:'asking for a part',forge_layout:'arranging the parts',forge_evidence:'reviewing',forge_review:'reviewing',forge_choose:'recording your choices'};
