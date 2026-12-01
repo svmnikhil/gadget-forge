@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from .gates_common import _thresholds
+from .gates_common import _thresholds, advice, settle
 from .plan import load_catalogue
 
 
@@ -168,10 +168,12 @@ def gate_electrical_bench(design_dir):
                                  f"the user chose {power}; the parts give {', '.join(cells) or 'no battery'}"})
     (d / "checks.json").write_text(json.dumps({"checks": checks, "facts": facts,
                                                "not_checked": []}, indent=1))
-    bad = [c for c in checks if not c["ok"]]
+    bad = settle("electrical_bench", checks)
+    (d / "checks.json").write_text(json.dumps({"checks": checks, "facts": facts, "not_checked": []}, indent=1))
     if bad:
         return False, "; ".join(f"{c['title']}: {c['detail']}" for c in bad)[:900], files + [d / "checks.json"]
     ok = (f"ok: {len(checks)} checks passed on the {board['name']}; {len(conn['wires'])} jumper wires, "
           f"{len(conn['parts'])} parts; worst pin {facts.get('worst_pin_mA', 0)} mA, 5 V rail {facts.get('rail5_mA', 0)} mA. "
           "Wiring only; the firmware has its own gate.")
+    ok = (ok + advice(checks))[:1400]
     return True, ok, files + [d / "checks.json"]

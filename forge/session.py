@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, ValidationError
 from . import bench, choices, gitops, hashes, ledger, paths, thread
 from . import gates as gate_checks
 from .learnings import write_learning
-from .plan import gate_defs
+from .plan import gate_defs, plan_gates
 
 MAX_ATTEMPTS = 4
 OWNER = "claude-desktop"
@@ -866,6 +866,14 @@ def brief(db, job_id, reviewer=True):
         spec = json.loads((ddir / "phase-1" / "goalspec.json").read_text()) if (ddir / "phase-1" / "goalspec.json").exists() else {}
         if spec.get("size_limit_mm"):
             b["size_limit_mm"] = spec["size_limit_mm"]
+        from . import ergo, skills as _sk
+        grip = ergo.use_model(spec, _sk.facts(ddir), [])["grip"]
+        lines = ergo.eye_lines(grip, seen, [0, 0, 1], [1, 0, 0], [0, 1, 0])
+        b["the_eyes_are"] = ({"direction_from_the_gadget": [round(float(x), 2) for x in lines[0][0]], "in_words": lines[0][1]}
+                             if len(lines) == 1 else
+                             {"in_words": f"square on to the screen, give or take {ergo.EYES['held_off_deg']:.0f} degrees any way"})
+        b["the_eyes_are"]["rule"] = ("from there, a straight line to the centre and each corner of a screen's lit area must meet no "
+                                     "plastic: size and place the window for that line of sight, not for square on")
         b["printer"] = {"name": printer["name"], "bed_mm": printer["bed_mm"], "nozzle_mm": printer.get("nozzle_mm"),
                         "fit_clearance_mm": printer.get("fit_clearance_mm")}
         b["rules_the_code_checks"] = [
@@ -882,6 +890,8 @@ def brief(db, job_id, reviewer=True):
             "(its centre, edges and corners) must leave the body without touching plastic: cut the opening where the feature is",
             "the breadboard's space and every module's outline, taken through your seat, are empty in your model",
             "a display faces where the user sees it from",
+            "a screen is seen whole from the_eyes_are: its centre and four corners, along that line of sight (on trial: "
+            "reported, and blocking soon)",
             "a buzzer is heard, not seen: the wall stays over it, with a vent of small holes or slots in front of it that "
             "leaves at least half that wall (no opening is listed for it in needs_an_opening)",
             "a button or knob a person presses: its top is within 2 mm of the outer surface around its opening, or a printed "
@@ -1217,3 +1227,37 @@ def land_waiting(db):
             db.actions.insert_one({"jobId": job["_id"], "gateId": None, "kind": "commit", "label": f"could not land: {e}"[:300],
                                    "status": "failed", "attempt": 1, "planned": False, "ts": ledger.now()})
     return landed
+
+
+def recheck(db, user, slug):
+    """Run every stage's check again on the idea's landed design, in a copy: the design itself is not touched.
+    This is how a check on trial is proven before it blocks: it must pass what already landed, or what it finds
+    there must be a real fault."""
+    import subprocess
+    import tempfile
+    idea = db.ideas.find_one({"userId": user, "slug": slug}) or {}
+    if not idea.get("mainSha"):
+        return {"ok": False, "reason": "this idea has no landed version to check"}
+    rel = f"ideas/{user}/{slug}"
+    with tempfile.TemporaryDirectory() as tmp:
+        tar = subprocess.run(["git", "-C", str(gitops.repo()), "archive", idea["mainSha"], rel], capture_output=True)
+        if tar.returncode:
+            return {"ok": False, "reason": tar.stderr.decode()[:300]}
+        subprocess.run(["tar", "-x", "-C", tmp], input=tar.stdout, check=True)
+        ddir = Path(tmp) / rel
+        gates_, _ = plan_gates()
+        out = []
+        for g in gates_:
+            if g["check"] in ("human", "gate_choices", "gate_acceptance"):
+                continue
+            try:
+                passed, output, _ = RUN[g["check"]](ddir)
+            except Exception as e:
+                passed, output = False, f"{type(e).__name__}: {e}"
+            out.append({"gate": g["gateId"], "passed": passed, "output": output[:600]})
+        found = []
+        for f in (ddir / "phase-5" / "checks.json", ddir / "phase-5" / "firmware" / "checks.json", ddir / "phase-6" / "checks.json"):
+            if f.exists():
+                found += [{"where": str(f.relative_to(ddir)), **c} for c in json.loads(f.read_text()).get("checks", [])
+                          if not c["ok"] or c.get("advisory")]
+    return {"ok": True, "slug": slug, "version": idea.get("version"), "gates": out, "failing_or_on_trial": found}

@@ -397,8 +397,42 @@ def operating_point(conn, catalogue, board, level, pressed=False, knob=0.5, ligh
                     "rail5_mA": abs(I.get("rail5", 0.0)) * 1000, "rail3v3_mA": abs(I.get("rail3v3", 0.0)) * 1000,
                     "psu_mA": {k[4:]: abs(v) * 1000 for k, v in I.items() if k.startswith("psu:")},
                     "res_w": {ref: (V.get(a, 0.0) - V.get(b, 0.0)) ** 2 / ohms for ref, a, b, ohms in rlist},
-                    "led_mA": {r: max(I.get(f"led:{r}", 0.0), 0.0) * 1000 for r in leds}, "V": V}
+                    "led_mA": {r: max(I.get(f"led:{r}", 0.0), 0.0) * 1000 for r in leds}, "V": V,
+                    "across_v": {ref: abs(V.get(a, 0.0) - V.get(b, 0.0)) for ref, a, b in _supplied(conn, catalogue)}}
     return None
+
+
+def _supplied(conn, catalogue):
+    """(ref, node, node) for every part that runs on a supply: a load across its two pins, a module across its own
+    supply and ground pins."""
+    node = {p: net["name"] for net in conn["nets"] for p in net["pins"]}
+    nd = lambda p: node.get(p, f"_nc_{p}")
+    out = []
+    for p in conn["parts"]:
+        s = (catalogue.get(p["partId"]) or {}).get("sim") or {}
+        names = list(p["pins"])
+        if s.get("type") == "load" and len(names) >= 2:
+            out.append((p["ref"], nd(f"{p['ref']}.{names[0]}"), nd(f"{p['ref']}.{names[-1]}")))
+        elif s.get("type") == "module":
+            out.append((p["ref"], nd(f"{p['ref']}.{s['vcc']}"), nd(f"{p['ref']}.{s['gnd']}")))
+    return out
+
+
+def rated_volts(part, low_share=0.85, over=1.1):
+    """The supply range a part's datasheet asks for, as (lowest, highest) volts, or None when it states none. A range
+    is taken as written; a single rated figure ('5 V buzzer') allows the usual tolerance either side: it works down
+    to `low_share` of it, quieter or dimmer, and must not see more than `over` times it."""
+    v = (part.get("supply") or {}).get("v")
+    if isinstance(v, (list, tuple)) and len(v) == 2:
+        return float(v[0]), float(v[1])
+    kc = (part.get("datasheet") or {}).get("key_constraints") or {}
+    raw = v if v is not None else next((kc[k] for k in ("v", "supply_v", "vcc", "v_supply", "rated_v") if k in kc), None)
+    if raw is None:
+        return None
+    nums = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", str(raw))]
+    if not nums:
+        return None
+    return (min(nums), max(nums)) if len(nums) > 1 else (nums[0] * low_share, nums[0] * over)
 
 
 # ---- the gate ------------------------------------------------------------------------------------------
@@ -557,6 +591,7 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
     if structural_ok and conn is not None:
         lim = board["limits"]
         worst_pin, worst_rail, led_probs, cur_probs, leds_max, psu_max, res_w_max = {}, 0.0, [], [], {}, {}, {}
+        across_max = {}
         solved = True
         for level, pressed, knob, light in itertools.product(("high", "low"), (False, True), (0.0, 1.0), ("bright", "dark")):
             op = operating_point(conn, catalogue, board, level, pressed, knob, light)
@@ -572,6 +607,8 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
                 psu_max[r] = max(psu_max.get(r, 0), v)
             for r, v in op.get("res_w", {}).items():
                 res_w_max[r] = max(res_w_max.get(r, 0), v)
+            for r, v in op.get("across_v", {}).items():
+                across_max[r] = max(across_max.get(r, 0), v)
         if not solved:
             cur_probs.append("the circuit has no consistent operating point in some state")
         for k, v in worst_pin.items():
@@ -654,6 +691,25 @@ def check(design, conn, firmware, board, breadboard, catalogue, thresholds):
         if srcs:
             add("power_protection", "Every supply is fused and lands on a pin that can take its voltage", prot_probs,
                 "; ".join(f"{p['ref']} fused" for p in srcs) if not prot_probs else "")
+        # every load and module gets the voltage its datasheet asks for, through whatever is in series with it
+        sup_probs, sup_ok = [], []
+        for r, got in across_max.items():
+            rng = rated_volts(catalogue[part_by_ref[r]["partId"]], thresholds.get("min_supply_share", 0.85))
+            if not rng:
+                continue
+            lo, hi = rng
+            want = f"{lo:g} to {hi:g} V"
+            if got < lo - 0.05:
+                sup_probs.append(f"{r} gets {got:.1f} V at most; its datasheet asks for {want}. Whatever is in series with it "
+                                 "(a resistor, the pin's own resistance, a diode) takes the rest, and it runs weak or not at "
+                                 "all: drive it straight from a pin if its current is within the pin's limit, otherwise "
+                                 "switch it from the supply rail with a transistor")
+            elif got > hi + 0.05:
+                sup_probs.append(f"{r} gets {got:.1f} V; its datasheet allows {want}: feed it from a rail within that range")
+            else:
+                sup_ok.append(f"{r} {got:.1f} V")
+        if sup_probs or sup_ok:
+            add("supply_volts", "Every load and module gets the voltage its datasheet asks for", sup_probs, ", ".join(sup_ok))
         add("leds", "Every LED is current-limited and can light", led_probs,
             ", ".join(f"{r} {v:.1f} mA" for r, v in leds_max.items()) or "no LEDs")
         if thresholds.get("min_lumens"):
