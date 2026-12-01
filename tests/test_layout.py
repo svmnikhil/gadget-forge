@@ -242,3 +242,45 @@ def test_a_failed_attempt_never_blocks_another_job_or_a_retry(env):
 def test_the_crew_is_told_never_to_hand_a_user_a_command():
     from forge import runner
     assert "never ask them to" in runner.HEADLESS_RULES and "Gadget Forge hit a problem of its own" in runner.HEADLESS_RULES
+
+
+def test_carrying_on_a_stopped_first_design_keeps_the_choices_and_passed_stages(env):
+    """The focus timer: the first design stopped at the body, the crew restarted it as a change, the change began from
+    main where nothing existed, lost the user's grid walls, and asked the user to sort it out."""
+    from bodyhelp import body_submission
+    from forge import choices
+    from test_flow import BENCH_FW
+    db = env
+    jid = session.start(db, "A desk light with a button", "nikhil")["jobId"]
+    run_to_electrical(db, jid)
+    assert session.submit(db, jid, "electrical_bench", bench_submission())["passed"]
+    assert session.submit(db, jid, "firmware_bench", {"firmware": BENCH_FW, "rationale": "t"})["passed"]
+    job = session._job(db, jid)
+    picks = choices.chosen(gitops.design_dir("nikhil", job["ideaSlug"]))
+    for _ in range(4):
+        r = session.submit(db, jid, "body_bench", body_submission(openings=("U1 USB",)))
+    assert r["state"] == "failed"
+    # the crew restarts the project by its name: it is carried on, not changed
+    again = session.start(db, "the same, try again", "nikhil", slug=job["ideaSlug"])
+    assert again["carried_on"] and again["jobId"] == jid and again["gate"] == "body_bench"
+    assert db.jobs.count_documents({"ideaSlug": job["ideaSlug"]}) == 1                        # no second job
+    b = session.brief(db, jid)
+    assert b["gate"] == "body_bench" and b["attempt"] == 1                                    # a fresh set of tries
+    assert choices.chosen(gitops.design_dir("nikhil", job["ideaSlug"])) == picks              # the user's choices kept
+    assert session.submit(db, jid, "body_bench", body_submission())["passed"]
+
+
+def test_carry_on_closes_a_change_started_on_a_project_with_no_version(env):
+    from test_flow import BENCH_FW  # noqa: F401
+    db = env
+    jid = session.start(db, "A desk light with a button", "nikhil")["jobId"]
+    run_to_electrical(db, jid)
+    slug = session._job(db, jid)["ideaSlug"]
+    db.jobs.update_one({"_id": session._job(db, jid)["_id"]}, {"$set": {"status": "cancelled"}})
+    from forge import ledger
+    stray = ledger.create_job(db, slug, "a change", "nikhil", evolve=True)                    # as the old code made
+    db.jobs.update_one({"_id": stray}, {"$set": {"status": "running"}})
+    r = session.carry_on(db, jid)
+    assert r["carried_on"] and r["closed_other_jobs"] == 1
+    assert db.jobs.find_one({"_id": stray})["status"] == "cancelled" and session._job(db, jid)["status"] == "running"
+    assert not session.carry_on(db, jid)["carried_on"]                                        # already running

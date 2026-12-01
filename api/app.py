@@ -267,6 +267,17 @@ def recheck_firmware(job_id: str, body: Recheck | None = None):
     return {"passed": passed, "output": output, **result}
 
 
+@app.post("/jobs/{job_id}/carry-on")
+def carry_on_job(job_id: str):
+    """The user's Carry on: a stopped first design reopens where it stopped, and the crew is woken to work it."""
+    r = session.carry_on(db(), job_id)
+    if r.get("carried_on"):
+        job = db().jobs.find_one({"_id": ObjectId(job_id)})
+        thread.queue(db(), job["createdBy"], job["ideaSlug"],
+                     f"Carry on with this design from where it stopped: call forge_brief('{job_id}').")
+    return r
+
+
 @app.post("/jobs/{job_id}/recheck-body")
 def recheck_body(job_id: str):
     """Run the body gate's code again on a committed design, with today's checks. No model runs and nothing

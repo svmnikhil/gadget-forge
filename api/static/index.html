@@ -95,6 +95,8 @@ const post=async(u,b,method='POST')=>{const r=await fetch(u,{method,headers:{'co
   if(!r.ok||d.error)toast(d.error||d.detail||d.reason||`request failed (${r.status})`);return {ok:r.ok,...d}};
 window.goHome=()=>{if(SWARM&&!location.hash)location.href='/';else location.hash=''};
 window.toast=m=>{let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t)}t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),6000)};
+let S_LANDED=false;
+window.carryOnJob=async id=>{const r=await post(`/jobs/${id}/carry-on`);if(r.ok&&r.carried_on)toast('Carrying on from where it stopped.');else if(r.reason)toast(r.reason);tick()};
 window.act=async(id,a)=>{if(a==='cancel'&&!confirm('Discard this change? Main stays as it is.'))return;await post(`/jobs/${id}/${a}`);sumCache={};tick()};
 window.tog=(k,el)=>{el.open?open.add(k):open.delete(k);if(el.open&&k.endsWith('rev'))loadReviews(el.dataset.job,el.dataset.gate,el)};
 function route(){if(SWARM)$('composer').hidden=true;
@@ -158,6 +160,7 @@ async function pinCard(t,R){let h='';
       <div class="row">${S.canMerge?`<button class="btn go2" onclick="act('${id}','merge')">Merge to main</button>`:`<button class="btn" disabled title="A gate went stale: re-run it first">Merge to main</button>`}
       ${S.stale.length?`<button class="btn ghost" onclick="quick('Re-run the stale gates of this change against the current catalogue and rules.')">Ask Claude to re-run</button>`:''}<button class="btn ghost" onclick="act('${id}','cancel')">Discard</button></div></div>`}
   else if(st.stalled)h+=`<div class="pincard warn"><div class="pt">Stalled</div><div class="pc">${esc(j.prompt)}: ${esc(st.label)}. The conversation that was working on it ended.</div><div class="row"><button class="btn ghost" onclick="quick('Continue the stalled job on this idea where it stopped.')">Ask Claude to continue</button><button class="btn ghost" onclick="act('${id}','cancel')">Discard</button></div></div>`;
+  else if(['failed','cancelled'].includes(j.status)&&['new','version'].includes(j.kind)&&!S_LANDED)h+=`<div class="pincard bad"><div class="pt">Stopped at ${esc(gname((j.gates.find(g=>g.status!=='verified')||{}).gateId)||'a step')}</div><div class="pc">Your choices and every step that passed are kept. Carrying on gives that step a fresh set of tries.</div><div class="row"><button class="btn go2" onclick="carryOnJob('${id}')">Carry on</button></div></div>`;
   else if(j.status==='failed')h+=`<div class="pincard bad"><div class="pt">Stopped: a gate failed four times</div><div class="pc">Nothing reached main. Open the failed gate below for the last output.</div></div>`;
   return h}
 function stalledOthers(J,ci){return J.filter((t,i)=>i!==ci&&t.state.stalled)}
@@ -174,6 +177,7 @@ async function render(s){
   const h=items.map(x=>x.html).join('');
   if(h!==lastHtml){const c=$('chat'),stick=c.scrollTop+c.clientHeight>=c.scrollHeight-80;c.innerHTML=h;lastHtml=h;if(stick)c.scrollTop=c.scrollHeight;
     for(const d of c.querySelectorAll('details.revs[open]'))loadReviews(d.dataset.job,d.dataset.gate,d)}
+  S_LANDED=!!s.landed;
   let ph=await pinCard(cur,R);
   for(const o of stalledOthers(J,ci))ph+=`<div class="pincard warn slim"><span><b>Stalled</b> · ${esc(o.job.prompt)}</span><button class="btn ghost sm" onclick="act('${o.job._id}','cancel')">Discard</button></div>`;
   if(ph!==lastPin){$('pin').innerHTML=ph;lastPin=ph}

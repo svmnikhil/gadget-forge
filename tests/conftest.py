@@ -30,7 +30,7 @@ def _choices_already_made(request, monkeypatch):
 
     def start(db, idea, user="demo", slug=None, **kw):
         r = real(db, idea, user, slug, **kw)
-        if r["gates"] and r["gates"][0] == "design_choices":
+        if r["gates"] and r["gates"][0] == "design_choices" and "carried_on" not in r:      # a design carried on keeps its picks
             assert session.submit(db, r["jobId"], "design_choices", CHOICES)["passed"]
             power = "cells" if request.node.get_closest_marker("battery") else "usb"
             assert session.choose(db, r["jobId"], {"place": "desk", "power": power})["chosen"]

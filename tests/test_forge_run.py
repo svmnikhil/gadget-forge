@@ -208,15 +208,14 @@ def test_a_rerun_of_a_project_is_its_next_version_on_the_same_card(db):
     assert [e["slug"] for e in views.overview(db, U)] == [PROJECT["id"]]
 
 
-def test_a_crew_that_starts_a_change_on_the_forges_own_idea_has_it_closed(db):
-    """Told the idea but not the job, the crew once started a change on it and the forge followed that instead."""
+def test_a_crew_that_starts_a_change_on_the_forges_own_idea_gets_the_same_job(db):
+    """Told the idea but not the job, the crew once started a change on it and the forge followed that instead. A
+    project with no version has one open first design: naming it again returns that job, and makes no other."""
     def start_a_change(d, state, slug, msgs):
-        if "extra" not in state:
-            state["extra"] = session.start(d, "the same again", U, slug=slug)["jobId"]
+        if "again" not in state:
+            state["again"] = session.start(d, "the same again", U, slug=slug)["jobId"]
     turn, state = crew(db, [start_a_change])
     rec = forge_run.run(db, PROJECT, turn=turn, ask_user=lambda p: None, max_turns=3)
-    from bson import ObjectId
-    extra = db.jobs.find_one({"_id": ObjectId(state["extra"])})
-    assert extra["status"] == "cancelled" and rec["jobId"] != state["extra"]
+    assert state["again"] == rec["jobId"]
+    assert db.jobs.count_documents({"createdBy": U, "ideaSlug": rec["slug"]}) == 1
     assert [g["gate"] for g in rec["gates"]][0] == "design_choices" and "merge_review" not in [g["gate"] for g in rec["gates"]]
-    assert any(q["asked"] == "the crew started another design" for q in rec["questions"])

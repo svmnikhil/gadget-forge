@@ -504,8 +504,46 @@ def _current(db, job):
 
 
 def _attempt(db, job, gate):
-    return 1 + db.actions.count_documents({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "gate",
-                                           "status": {"$in": ["verified", "failed"]}})
+    """This gate's attempt number, counted since the job was last carried on after stopping."""
+    q = {"jobId": job["_id"], "gateId": gate["gateId"], "kind": "gate", "status": {"$in": ["verified", "failed"]}}
+    last = db.actions.find_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "carried_on"}, sort=[("ts", -1)])
+    if last:
+        q["ts"] = {"$gt": last["ts"]}
+    return 1 + db.actions.count_documents(q)
+
+
+def first_design(db, user, slug):
+    """The job that makes a project's first version, while the project has none: what carrying on means for it."""
+    idea = db.ideas.find_one({"userId": user, "slug": slug}) or {}
+    if idea.get("mainSha"):
+        return None
+    return db.jobs.find_one({"createdBy": user, "ideaSlug": slug, "kind": {"$in": ["new", "version"]}}, sort=[("createdAt", -1)])
+
+
+def carry_on(db, job_id, by="user"):
+    """Reopen a project's first design where it stopped: the same job, branch, choices and passed stages, and the
+    stage it stopped at gets a fresh set of attempts. Any other open job on the project is closed: there is only
+    one first design."""
+    job = _job(db, job_id)
+    if job.get("kind") not in ("new", "version") or first_design(db, job["createdBy"], job["ideaSlug"]) is None:
+        return {"carried_on": False, "reason": "only a project's first design, before it has a version, is carried on this way"}
+    others = db.jobs.update_many({"createdBy": job["createdBy"], "ideaSlug": job["ideaSlug"], "_id": {"$ne": job["_id"]},
+                                  "status": {"$nin": ["done", "failed", "cancelled"]}}, {"$set": {"status": "cancelled"}})
+    if job["status"] not in ("failed", "cancelled"):
+        return {"carried_on": False, "jobId": str(job["_id"]), "reason": f"it is {job['status']}, not stopped",
+                "closed_other_jobs": others.modified_count}
+    _on_branch(job)
+    _i, gate, _h = _current(db, job)
+    if gate is not None:
+        db.actions.insert_one({"jobId": job["_id"], "gateId": gate["gateId"], "kind": "carried_on", "label": f"carried on by {by}",
+                               "status": "verified", "attempt": 0, "planned": False, "ts": ledger.now()})
+        ledger.set_gate_status(db, job["_id"], gate["gateId"], "pending")
+    ledger.set_job(db, job["_id"], status="running", runnerId=OWNER)
+    return {"carried_on": True, "jobId": str(job["_id"]), "slug": job["ideaSlug"], "gate": gate and gate["gateId"],
+            "kind": job["kind"], "gates": [g["gateId"] for g in job["gates"]],
+            "attempts": MAX_ATTEMPTS, "closed_other_jobs": others.modified_count,
+            "next": f"Call forge_brief('{job['_id']}') and work from {gate and gate['gateId']}: the user's choices and every "
+                    "stage that passed are kept."}
 
 
 def _land(db, job, note):
@@ -550,6 +588,14 @@ def start(db, idea, user="demo", slug=None, fresh=False):
                                "commitSha": sha, "attempt": 1, "planned": False, "ts": ledger.now()})
         ledger.set_job(db, job_id, status="running", runnerId=OWNER)
         return {"jobId": str(job_id), "slug": slug, "kind": job["kind"], "gates": [g["gateId"] for g in job["gates"]]}
+    first = first_design(db, user, slug) if slug else None
+    if first is not None:
+        # a project with no version yet is not changed, it is carried on: same job, same choices, same passed stages
+        if first["status"] in ("failed", "cancelled"):
+            return carry_on(db, first["_id"], by="crew")
+        return {"jobId": str(first["_id"]), "slug": slug, "kind": first["kind"], "carried_on": False,
+                "note": "This project's first design is still open: work that job (forge_brief).",
+                "gates": [g["gateId"] for g in first["gates"]]}
     if slug and db.jobs.find_one({"createdBy": user, "ideaSlug": slug}):
         evolve = True
     else:
