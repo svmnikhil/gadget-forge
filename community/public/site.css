@@ -97,3 +97,60 @@ footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;paddin
   .versions .what{margin-top:6px;min-width:0}
   .versions .v,.versions .when{white-space:normal}
 }
+
+/* ---- the waitlist: one render of a real design, its checked numbers beside it, and the form ---- */
+.wl{max-width:1120px;margin:0 auto;padding:clamp(28px,6vw,72px) 22px 56px}
+.wl-hero{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:clamp(28px,5vw,64px);align-items:start}
+.wl h1{font-size:clamp(34px,4.6vw,56px);line-height:1.04;letter-spacing:-.028em;max-width:16ch}
+.wl-lede{font-size:18px;line-height:1.55;color:var(--pencil);max-width:56ch;margin:18px 0 0}
+.wl-lede+.wl-lede{margin-top:10px}
+.wl-form{margin-top:28px;display:grid;gap:18px}
+.wl-form label,.wl-label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
+.wl-row{display:flex;gap:10px}
+.wl-form input[type=email],.wl-form textarea,.wl-form select{width:100%;min-width:0;border:1.5px solid var(--ink);border-radius:14px;padding:12px 15px;font:inherit;font-size:17px;background:var(--surface);color:var(--ink)}
+.wl-form textarea{resize:vertical;min-height:58px;font-size:16px}
+.wl-form select{appearance:none;font-size:16px;padding-right:38px;background:var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2316211F' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 15px center}
+.wl-form input:focus,.wl-form textarea:focus,.wl-form select:focus{outline:none;border-color:var(--ember);box-shadow:0 0 0 4px var(--ember-soft)}
+.wl-form [aria-invalid=true]{border-color:var(--red)}
+.wl-go{flex:none;border:0;border-radius:14px;background:var(--ember);color:#fff;font:600 17px var(--body);padding:0 22px;min-height:50px;cursor:pointer}
+.wl-go:hover{background:#B03E16}
+.wl-error{margin:0;padding:10px 14px;border-radius:10px;background:#F7DED9;color:#7E2418;font-weight:600}
+.wl-more{border:0;border-top:1px solid var(--rule);padding:16px 0 0;margin:0;display:grid;gap:12px}
+.wl-more legend{padding:0 0 4px;font:600 16px var(--display)}.wl-more legend span{font:400 15px var(--body);color:var(--pencil)}
+.wl-pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:end}
+.wl-chips{min-height:50px;align-items:center}
+.wl-chips{display:flex;gap:8px;flex-wrap:wrap}
+.wl-chip{margin:0!important;font-weight:500!important;cursor:pointer}
+.wl-chip input{position:absolute;opacity:0;pointer-events:none}
+.wl-chip span{display:inline-flex;align-items:center;min-height:46px;padding:0 16px;border:1.5px solid var(--rule);border-radius:999px;background:var(--surface)}
+.wl-chip input:checked+span{border-color:var(--ink);background:var(--ink);color:var(--paper)}
+.wl-chip input:focus-visible+span{outline:2px solid var(--ember);outline-offset:2px}
+.wl-check{display:flex!important;gap:10px;align-items:flex-start;font-weight:400!important;cursor:pointer;min-height:44px;padding-top:4px}
+.wl-check input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--bench);flex:none}
+.wl-trap{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.wl-fine{margin:0;color:var(--pencil);font-size:14.5px}
+.wl-shot{margin:6px 0 0;position:sticky;top:84px}
+.wl-shot img{display:block;width:100%;height:auto;border-radius:18px;border:1px solid var(--rule)}
+.wl-shot figcaption{margin-top:14px;display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:4px 10px}
+.wl-name{font:600 20px var(--display)}.wl-by{color:var(--pencil);font-size:15px}
+.wl-specs{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,auto);justify-content:start;gap:4px 28px;margin:10px 0 0}
+.wl-specs div{display:flex;flex-direction:column-reverse}
+.wl-specs dt{color:var(--pencil);font-size:13.5px}
+.wl-specs dd{margin:0;font:600 22px var(--display);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.wl-points{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:clamp(48px,8vw,96px);padding-top:28px;border-top:1px solid var(--rule)}
+.wl-points h2{font-size:21px;margin-bottom:6px}.wl-points p{margin:0;color:var(--pencil)}
+.wl-needs{margin:36px 0 0;color:var(--pencil);font-size:15px;max-width:70ch}
+.wl-done{max-width:640px}.wl-done h1{max-width:none}
+.wl-place{font:600 22px var(--display);margin:14px 0 0}.wl-place strong{color:var(--ember)}
+.wl-copy-link{border:1.5px solid var(--ink);background:transparent;color:var(--ink);border-radius:999px;font:600 16px var(--body);min-height:46px;padding:0 20px;cursor:pointer;margin-top:10px}
+footer{display:flex;flex-wrap:wrap;gap:6px 18px}
+@media (max-width:860px){
+  .wl-hero{grid-template-columns:1fr}
+  .wl-shot{position:static;max-width:520px}
+  .wl-points{grid-template-columns:1fr;gap:20px}
+}
+@media (max-width:520px){
+  .wl-row{flex-direction:column}.wl-go{width:100%}
+  .wl-pair{grid-template-columns:1fr}
+  .wl-specs{grid-template-columns:repeat(2,auto)}
+}

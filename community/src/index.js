@@ -17,7 +17,7 @@
 //   GET  /api/releases/<version>[.txt]
 //   GET  /dl/<version>/<file>             the archive;  GET /install.sh  sets up the newest release ahead of time
 
-import { esc, homePage, projectPage, makerPage, getPage, keyPage, signinPage, messagePage } from "./html.js";
+import { esc, projectPage, makerPage, getPage, keyPage, signinPage, messagePage, waitlistPage, thanksPage, leavePage } from "./html.js";
 import { safeName, videoSeconds, tooLong, MAX_PHOTO_BYTES, MAX_VIDEO_BYTES, MAX_VIDEO_S, NEED_PHOTOS, NEED_VIDEOS } from "./media.js";
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -302,6 +302,115 @@ NEXT
 `;
 }
 
+// ---------------------------------------------------------------- the waitlist and invites
+//
+// The front page is a waitlist. Nothing about downloading GadgetForge is in any public page: the download page,
+// the install script and the list of releases open only with an invite. Admin calls use the release token.
+//   POST /waitlist                         the form (no script needed); 303 to /waitlist/thanks?t=<their token>
+//   GET  /waitlist/leave?t=  POST          their own "remove me" link
+//   GET  /api/waitlist[.csv]  /api/waitlist/stats       admin: everyone on the list, and counts
+//   POST /api/waitlist/invite {email?, note?}           admin: an invite link for /get
+
+const BOARDS = ["Arduino Uno", "Arduino Nano", "ESP32", "Raspberry Pi Pico", "Something else", "Not sure yet"];
+const PRINTERS = { yes: "Yes", "not-yet": "Not yet", no: "No" };
+const EMAIL_RE = /^[^\s@<>()",;:]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,24}$/i;
+const INVITE_DAYS = 90;
+
+const adminAllowed = (req, env) => releaseAllowed(req, env);
+
+async function ipHash(req, env) {
+  const ip = req.headers.get("cf-connecting-ip") || "local";
+  return (await sha256(`${env.SESSION_SECRET || env.RELEASE_TOKEN || "gf"}:ip:${ip}`)).slice(0, 32);
+}
+
+function sourceOf(req, form) {
+  const ref = String(form.get("ref") || "").trim().slice(0, 60);
+  if (ref) return ref;
+  try {
+    const r = new URL(req.headers.get("referer") || "");
+    return r.host && r.host !== new URL(req.url).host ? r.host.slice(0, 60) : null;
+  } catch { return null; }
+}
+
+async function joinWaitlist(req, env) {
+  if (!sameOrigin(req)) return { error: "Please sign up from gadgetforge.app." };
+  const f = await req.formData();
+  if (String(f.get("website") || "")) return { ok: true, fake: true };          // the field only bots fill in
+  const email = String(f.get("email") || "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return { error: "That email address doesn't look right. Check it and try again.", form: f };
+  const board = BOARDS.includes(String(f.get("board"))) ? String(f.get("board")) : null;
+  const printer = PRINTERS[String(f.get("printer"))] ? String(f.get("printer")) : null;
+  const build = String(f.get("build") || "").trim().slice(0, 600) || null;
+  const updates = f.get("updates") ? 1 : 0;
+  const ip = await ipHash(req, env);
+  const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM waitlist WHERE ip_hash = ? AND created > ?").bind(ip, now() - 3600).first();
+  if (recent.n >= 8) return { error: "Too many sign-ups from this connection in the last hour. Try again later.", form: f };
+  const have = await env.DB.prepare("SELECT id FROM waitlist WHERE email = ?").bind(email).first();
+  if (have) return { ok: true, already: true };                                  // same answer, nothing revealed
+  const token = b64url(crypto.getRandomValues(new Uint8Array(18)));
+  const row = await env.DB.prepare(`INSERT INTO waitlist (email, build, board, printer, updates, source, token_hash, ip_hash, created)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(email, build, board, printer, updates, sourceOf(req, f), await sha256(token), ip, now()).first();
+  return { ok: true, token, place: row.id };
+}
+
+async function waitlistCount(env) {
+  return (await env.DB.prepare("SELECT COUNT(*) AS n FROM waitlist").first()).n;
+}
+
+async function byToken(env, token) {
+  if (!token || token.length > 64) return null;
+  return env.DB.prepare("SELECT id, email, created FROM waitlist WHERE token_hash = ?").bind(await sha256(token)).first();
+}
+
+function csvCell(v) {
+  const t = v == null ? "" : String(v);
+  return /[",\n\r]/.test(t) || /^[=+\-@]/.test(t) ? `"${(/^[=+\-@]/.test(t) ? "'" : "") + t.replace(/"/g, '""')}"` : t;
+}
+
+async function waitlistAdmin(req, env, p) {
+  if (!(await adminAllowed(req, env))) return fail("Admin only.", 401);
+  if (p === "/api/waitlist/stats") {
+    const one = (sql, ...b) => env.DB.prepare(sql).bind(...b).first();
+    const all = async (sql) => (await env.DB.prepare(sql).all()).results;
+    return json({
+      total: (await one("SELECT COUNT(*) AS n FROM waitlist")).n,
+      lastWeek: (await one("SELECT COUNT(*) AS n FROM waitlist WHERE created > ?", now() - 7 * DAY)).n,
+      wantUpdates: (await one("SELECT COUNT(*) AS n FROM waitlist WHERE updates = 1")).n,
+      invited: (await one("SELECT COUNT(*) AS n FROM waitlist WHERE invited IS NOT NULL")).n,
+      boards: await all("SELECT COALESCE(board, 'not said') AS board, COUNT(*) AS n FROM waitlist GROUP BY 1 ORDER BY n DESC"),
+      printers: await all("SELECT COALESCE(printer, 'not said') AS printer, COUNT(*) AS n FROM waitlist GROUP BY 1 ORDER BY n DESC"),
+      sources: await all("SELECT COALESCE(source, 'direct') AS source, COUNT(*) AS n FROM waitlist GROUP BY 1 ORDER BY n DESC LIMIT 20"),
+    });
+  }
+  const rows = (await env.DB.prepare("SELECT id, email, build, board, printer, updates, source, created, invited FROM waitlist ORDER BY id").all()).results;
+  if (p === "/api/waitlist.csv") {
+    const cols = ["id", "email", "build", "board", "printer", "updates", "source", "created", "invited"];
+    const lines = [cols.join(",")].concat(rows.map((r) => cols.map((c) => csvCell(c === "created" || c === "invited" ? (r[c] ? new Date(r[c] * 1000).toISOString() : "") : r[c])).join(",")));
+    return new Response(lines.join("\n") + "\n", { headers: { "content-type": "text/csv; charset=utf-8", "cache-control": "no-store" } });
+  }
+  return json({ waitlist: rows });
+}
+
+async function makeInvite(req, env) {
+  if (!(await adminAllowed(req, env))) return fail("Admin only.", 401);
+  const b = await req.json().catch(() => ({}));
+  const email = b.email ? String(b.email).trim().toLowerCase() : null;
+  const code = b64url(crypto.getRandomValues(new Uint8Array(15)));
+  await env.DB.prepare("INSERT INTO invites (code_hash, email, note, created) VALUES (?, ?, ?, ?)").bind(await sha256(code), email, b.note ? String(b.note).slice(0, 200) : null, now()).run();
+  if (email) await env.DB.prepare("UPDATE waitlist SET invited = ? WHERE email = ? AND invited IS NULL").bind(now(), email).run();
+  return json({ link: `${env.__origin}/get?invite=${code}`, email, expiresInDays: INVITE_DAYS }, 201);
+}
+
+// The invite in the link or the cookie, if it is real and not too old.
+async function inviteOf(req, env, url) {
+  const code = url.searchParams.get("invite") || cookie(req, "gf_inv");
+  if (!code || code.length > 64) return null;
+  const row = await env.DB.prepare("SELECT code_hash, created, first_used FROM invites WHERE code_hash = ?").bind(await sha256(code)).first();
+  if (!row || row.created < now() - INVITE_DAYS * DAY) return null;
+  if (!row.first_used) await env.DB.prepare("UPDATE invites SET first_used = ? WHERE code_hash = ?").bind(now(), row.code_hash).run();
+  return code;
+}
+
 // ---------------------------------------------------------------- sign in with GitHub
 
 async function githubStart(req, env, url) {
@@ -346,7 +455,12 @@ export default {
       if (p.startsWith("/api/")) {
         if (p === "/api/listings" && m === "GET") return json({ listings: await search(env, url.searchParams.get("q"), 60) });
         let rel;
-        if (p === "/api/releases" && m === "GET") return json({ releases: (await listReleases(env)).map((r) => releaseOut(url.origin, r)) });
+        if (p === "/api/releases" && m === "GET") {
+          if (!(await adminAllowed(req, env))) return fail("Admin only.", 401);
+          return json({ releases: (await listReleases(env)).map((r) => releaseOut(url.origin, r)) });
+        }
+        if (p === "/api/waitlist" || p === "/api/waitlist.csv" || p === "/api/waitlist/stats") return m === "GET" ? waitlistAdmin(req, env, p) : fail("", 405);
+        if (p === "/api/waitlist/invite") return m === "POST" ? makeInvite(req, env) : fail("", 405);
         if ((rel = p.match(/^\/api\/releases\/([0-9.]+|latest)(\.txt)?$/))) {
           if (m === "PUT" && !rel[2] && rel[1] !== "latest") {
             if (!(await releaseAllowed(req, env))) return fail("Releases are published by GadgetForge's build only.", 401);
@@ -385,21 +499,48 @@ export default {
         return row ? serveObject(req, env, `rel/${row.version}/${row.file}`, row.file) : new Response("Not found", { status: 404 });
       }
       if (p === "/install.sh") {
+        if (!(await inviteOf(req, env, url))) return new Response("echo 'GadgetForge is invite-only for now. Join the waitlist at https://gadgetforge.app' >&2; exit 1\n", { status: 403, headers: { "content-type": "text/plain" } });
         const row = await latestRelease(env);
         if (!row) return new Response("echo 'No GadgetForge release has been published yet.' >&2; exit 1\n", { status: 404, headers: { "content-type": "text/plain" } });
         return new Response(installScript(url.origin, releaseOut(url.origin, row), env.PLUGIN_SOURCE), { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
       }
-      if (p === "/robots.txt") return new Response(`User-agent: *\nAllow: /\nSitemap: ${url.origin}/sitemap.xml\n`);
+      if (p === "/robots.txt") return new Response(`User-agent: *\nAllow: /\nDisallow: /get\nDisallow: /install.sh\nDisallow: /api/\nDisallow: /dl/\nDisallow: /waitlist/\nSitemap: ${url.origin}/sitemap.xml\n`);
       if (p === "/sitemap.xml") {
         const rows = (await env.DB.prepare(`SELECT id, slug, updated FROM listings WHERE ${LISTED} ORDER BY updated DESC LIMIT 5000`).all()).results;
-        return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url.origin}/</loc></url><url><loc>${url.origin}/get</loc></url>${rows.map((r) => `<url><loc>${url.origin}/p/${r.id}-${esc(r.slug)}</loc><lastmod>${new Date(r.updated * 1000).toISOString().slice(0, 10)}</lastmod></url>`).join("")}</urlset>`, { headers: { "content-type": "application/xml" } });
+        return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${url.origin}/</loc></url>${rows.map((r) => `<url><loc>${url.origin}/p/${r.id}-${esc(r.slug)}</loc><lastmod>${new Date(r.updated * 1000).toISOString().slice(0, 10)}</lastmod></url>`).join("")}</urlset>`, { headers: { "content-type": "application/xml" } });
       }
 
       const you = await me(req, env);
-      if (p === "/" && m === "GET") return html(homePage({ listings: await search(env, url.searchParams.get("q")), q: url.searchParams.get("q"), me: you, origin: url.origin }));
+      const showFrom = Number(env.WAITLIST_SHOW_COUNT || 50);
+      if (p === "/" && m === "GET") {
+        const n = await waitlistCount(env);
+        return html(waitlistPage({ origin: url.origin, count: n >= showFrom ? n : null, ref: url.searchParams.get("ref") }), 200, { "cache-control": "no-store" });
+      }
+      if (p === "/waitlist" && m === "POST") {
+        const r = await joinWaitlist(req, env);
+        if (r.error) return html(waitlistPage({ origin: url.origin, error: r.error, form: r.form }), 400, { "cache-control": "no-store" });
+        return redirect(r.token ? `/waitlist/thanks?t=${r.token}` : "/waitlist/thanks");
+      }
+      if (p === "/waitlist/thanks") {
+        const row = await byToken(env, url.searchParams.get("t"));
+        return html(thanksPage({ origin: url.origin, place: row ? row.id : null, token: row ? url.searchParams.get("t") : null }), 200, { "cache-control": "no-store", "referrer-policy": "no-referrer" });
+      }
+      if (p === "/waitlist/leave") {
+        const t = url.searchParams.get("t"), row = await byToken(env, t);
+        if (m === "POST" && row && sameOrigin(req)) {
+          await env.DB.prepare("DELETE FROM waitlist WHERE id = ?").bind(row.id).run();
+          return html(leavePage({ done: true }), 200, { "cache-control": "no-store" });
+        }
+        return html(leavePage({ token: row ? t : null }), row ? 200 : 404, { "cache-control": "no-store", "referrer-policy": "no-referrer" });
+      }
       if (p === "/get") {
+        const code = await inviteOf(req, env, url);
+        if (!code) return redirect("/", { "set-cookie": "gf_inv=; Path=/; Max-Age=0" });
+        if (url.searchParams.get("invite"))           // keep the invite in a cookie and the code out of the address bar
+          return redirect("/get", { "set-cookie": `gf_inv=${code}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${INVITE_DAYS * DAY}` });
         const releases = (await listReleases(env, 200)).map((r) => releaseOut(url.origin, r));
-        return html(getPage({ me: you, source: env.PLUGIN_SOURCE, origin: url.origin, releases, latest: releases.find((r) => !r.withdrawn) }));
+        return html(getPage({ me: you, source: env.PLUGIN_SOURCE, origin: url.origin, releases, latest: releases.find((r) => !r.withdrawn), invite: code }),
+          200, { "cache-control": "no-store", "x-robots-tag": "noindex" });
       }
       if (p === "/signin" && m === "GET") return you ? redirect("/m/" + you.login) : html(signinPage({ dev, next: url.searchParams.get("next") }));
       if (p === "/signin" && m === "POST" && dev) {        // local testing only: no GitHub

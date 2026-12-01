@@ -25,3 +25,24 @@ for (const box of document.querySelectorAll(".media")) {
   const v = box.querySelector(".slide.on video");
   if (v) { if (still) v.controls = true; else v.play().catch(() => {}); }
 }
+
+// The thanks page's "Copy the link" button, and a check on the waitlist email before the round trip.
+for (const b of document.querySelectorAll("[data-copy]")) {
+  b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Link copied"; }
+    catch { b.textContent = b.dataset.copy; }
+  });
+}
+const wl = document.querySelector(".wl-form");
+if (wl) wl.addEventListener("submit", (e) => {
+  const em = wl.querySelector("#wl-e");
+  if (!em.value.trim() || !em.checkValidity()) {
+    e.preventDefault();
+    em.setAttribute("aria-invalid", "true");
+    let msg = wl.querySelector(".wl-error");
+    if (!msg) { msg = document.createElement("p"); msg.className = "wl-error"; msg.id = "wl-err"; msg.setAttribute("role", "alert"); wl.prepend(msg); }
+    msg.textContent = em.value.trim() ? "That email address doesn't look right. Check it and try again." : "Enter your email to join the waitlist.";
+    em.setAttribute("aria-describedby", "wl-err");
+    em.focus();
+  }
+});

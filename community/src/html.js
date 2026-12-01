@@ -5,7 +5,7 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 export const money = (v) => (v == null ? null : "$" + Number(v).toFixed(2));
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-export function page({ title, desc = "", body, me, url, image, jsonld, home = false, noindex = false }) {
+export function page({ title, desc = "", body, me, url, image, jsonld, home = false, noindex = false, bare = false }) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)}</title><meta name="description" content="${esc(desc)}">
 ${noindex ? '<meta name="robots" content="noindex">' : ""}
@@ -17,11 +17,11 @@ ${image ? `<meta property="og:image" content="${esc(image)}"><meta name="twitter
 <link rel="stylesheet" href="/site.css">
 ${jsonld ? `<script type="application/ld+json">${JSON.stringify(jsonld).replace(/</g, "\\u003c")}</script>` : ""}
 </head><body class="${home ? "at-home" : ""}">
-<header class="bar"><a class="brand" href="/"><i></i>GadgetForge</a><nav><a href="/">Projects</a><a href="/get">Get GadgetForge</a></nav><span class="grow"></span>
-${me ? `<a class="acct" href="/m/${esc(me.login)}" title="Your projects">${me.avatar ? `<img src="${esc(me.avatar)}" alt="">` : esc(me.login[0].toUpperCase())}</a>`
+<header class="bar"><a class="brand" href="/"><i></i>GadgetForge</a><span class="grow"></span>
+${bare ? "" : me ? `<a class="acct" href="/m/${esc(me.login)}" title="Your projects">${me.avatar ? `<img src="${esc(me.avatar)}" alt="">` : esc(me.login[0].toUpperCase())}</a>`
     : `<a class="btn ghost sm" href="/signin">Sign in</a>`}</header>
 <main>${body}</main>
-<footer><span>Projects are shared under ${esc(globalThis.__license || "CC BY-SA 4.0")}: build them, change them, credit the maker.</span><a href="/get">Get GadgetForge</a></footer>
+<footer><span>© ${new Date().getUTCFullYear()} GadgetForge</span><span>Projects shared here are ${esc(globalThis.__license || "CC BY-SA 4.0")}: build them, change them, credit the maker.</span></footer>
 <script src="/site.js" defer></script></body></html>`;
 }
 
@@ -82,7 +82,7 @@ export function projectPage({ l, me, origin, starred, remix, hasDesign }) {
   <section id="remix"><h2>Build or remix it</h2>
     ${hasDesign ? `<p><a class="btn ghost" href="/p/${l.id}/design.zip" download>Download the design</a></p><p class="dim">The design folder: wiring, firmware, the printable body and every check's record.</p>` : `<p class="dim">The maker has not shared the design files yet. The parts list above is everything you need to buy.</p>`}
     ${remix && hasDesign ? `<p>With GadgetForge in Claude, ask for it by its address. The crew starts from this design, on your bench, and you can change anything.</p><pre class="cmd"><code>${esc(remix)}</code></pre>` : ""}
-    <p class="dim">No GadgetForge yet? <a href="/get">Get it here</a>. It is free and runs on your own Claude plan.</p></section>
+    <p class="dim">Want to design your own? <a href="/">Join the GadgetForge waitlist</a>.</p></section>
   <form class="report" method="post" action="/p/${l.id}/report"><details><summary>Report this project</summary><textarea name="reason" required placeholder="What is wrong with it?"></textarea><button class="btn ghost sm">Send report</button></details></form>
   </article>`;
   const jsonld = { "@context": "https://schema.org", "@type": "HowTo", name: l.name, description: l.blurb || l.brief || "", url,
@@ -119,7 +119,7 @@ function versionRows(releases, source) {
     <td class="num">${esc(size(r.bytes))}</td></tr>`).join("");
 }
 
-export function getPage({ me, source, origin, latest, releases = [] }) {
+export function getPage({ me, source, origin, latest, releases = [], invite = "" }) {
   const body = `<section class="home narrow get"><h1 class="h2">Get GadgetForge</h1>
   <p class="lede">GadgetForge is a free plugin for Claude. Describe a gadget and a crew of AI engineers designs it for the dev board you own: wiring, firmware and a printable body, each checked before you build it.</p>
   <h2>What you need</h2><ul class="plain"><li>A Mac, Apple silicon or Intel. Windows and Linux are not supported yet.</li><li>A paid Claude plan (Pro or Max). GadgetForge's crews run on your plan's usage, never on an API key.</li><li>Claude Code, signed in: run <code>claude</code> once in Terminal.</li></ul>
@@ -127,13 +127,13 @@ export function getPage({ me, source, origin, latest, releases = [] }) {
   <pre class="cmd"><code>/plugin marketplace add ${esc(source)}
 /plugin install gadgetforge@gadgetforge</code></pre>
   <p>Then say “forge a desk lamp with a dimmer knob”. The first start downloads ${latest ? `GadgetForge <strong>${esc(latest.version)}</strong>` : "GadgetForge"}, checks it against the checksum below and sets up its tools, which takes a few minutes once. New versions install themselves the same way.</p>
-  ${latest ? `<p>To set up ahead of time instead, run this in Terminal:</p><pre class="cmd"><code>curl -fsSL ${esc(origin)}/install.sh | bash</code></pre>` : ""}
+  ${latest ? `<p>To set up ahead of time instead, run this in Terminal:</p><pre class="cmd"><code>curl -fsSL "${esc(origin)}/install.sh?invite=${esc(invite)}" | bash</code></pre>` : ""}
   <h2>Share what you build</h2><p>${me ? `<a class="btn" href="/key">Connect GadgetForge to your account</a>` : `<a class="btn" href="/signin">Sign in with GitHub</a>, then connect GadgetForge to your account.`} Your project is listed once it has a video of it working and three photos.</p>
   <h2 id="versions">Every version</h2>
   ${releases.length ? `<p>Each change to GadgetForge is published here as it is made, and every earlier version stays. To stay on one, put <code>GF_VERSION=&lt;version&gt;</code> in the plugin's environment.</p>
   <div class="versions-wrap"><table class="versions"><thead><tr><th>Version</th><th>Change</th><th>Published</th><th class="num">Size</th></tr></thead>
   <tbody>${versionRows(releases, source)}</tbody></table></div>` : `<p>No version has been published yet.</p>`}</section>`;
-  return page({ title: "Get GadgetForge", desc: "A free Claude plugin that designs gadgets for the dev board you own and checks them before you build.", body, me, url: origin + "/get" });
+  return page({ title: "Get GadgetForge", desc: "Your invite to GadgetForge.", body, me, noindex: true });
 }
 
 export function keyPage({ me, key }) {
@@ -153,4 +153,79 @@ export function signinPage({ dev, next }) {
 
 export function messagePage({ title, text, me, status = 200 }) {
   return { html: page({ title, body: `<section class="home narrow"><h1 class="h2">${esc(title)}</h1><p>${esc(text)}</p><p><a href="/">Back to projects</a></p></section>`, me, noindex: true }), status };
+}
+
+// ---------------------------------------------------------------- the waitlist
+
+const BOARDS = ["Arduino Uno", "Arduino Nano", "ESP32", "Raspberry Pi Pico", "Something else", "Not sure yet"];
+
+export function waitlistPage({ origin, count = null, error = null, form = null, ref = null }) {
+  const v = (k) => (form ? String(form.get(k) || "") : "");
+  const body = `<div class="wl">
+  <section class="wl-hero">
+    <div class="wl-copy">
+      <h1>Describe a gadget. A crew of AI engineers designs it for your bench.</h1>
+      <p class="wl-lede">GadgetForge wires your idea to the dev board you already own, writes its firmware and models a case your 3D printer can print. Every part is checked before you pick up a wire, and anything it couldn't check is marked.</p>
+      <p class="wl-lede">It's invite-only while I test it with a small group. Join the waitlist and I'll email you when there's a spot.</p>
+      <form class="wl-form" method="post" action="/waitlist" novalidate>
+        ${error ? `<p class="wl-error" role="alert" id="wl-err">${esc(error)}</p>` : ""}
+        <div class="wl-email">
+          <label for="wl-e">Email</label>
+          <div class="wl-row"><input id="wl-e" name="email" type="email" autocomplete="email" inputmode="email" required value="${esc(v("email"))}"${error ? ' aria-invalid="true" aria-describedby="wl-err"' : ""}>
+          <button class="wl-go" type="submit">Join the waitlist</button></div>
+        </div>
+        <fieldset class="wl-more"><legend>Help me make the right thing <span>(optional)</span></legend>
+          <label for="wl-b">What would you build first?</label>
+          <textarea id="wl-b" name="build" rows="2" maxlength="600" placeholder="A plant sensor that tells me when to water">${esc(v("build"))}</textarea>
+          <div class="wl-pair">
+            <div><label for="wl-d">Your dev board</label>
+              <select id="wl-d" name="board"><option value="">Choose one</option>${BOARDS.map((b) => `<option${v("board") === b ? " selected" : ""}>${esc(b)}</option>`).join("")}</select></div>
+            <div role="radiogroup" aria-labelledby="wl-p-l"><span class="wl-label" id="wl-p-l">Do you have a 3D printer?</span>
+              <div class="wl-chips">${[["yes", "Yes"], ["not-yet", "Not yet"], ["no", "No"]].map(([k, t]) => `<label class="wl-chip"><input type="radio" name="printer" value="${k}"${v("printer") === k ? " checked" : ""}><span>${t}</span></label>`).join("")}</div></div>
+          </div>
+          <label class="wl-check"><input type="checkbox" name="updates" value="1"${v("updates") ? " checked" : ""}><span>Also send me the occasional update on what's being built</span></label>
+        </fieldset>
+        <input class="wl-trap" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+        ${ref ? `<input type="hidden" name="ref" value="${esc(String(ref).slice(0, 60))}">` : ""}
+        <p class="wl-fine">${count ? `${count.toLocaleString("en-US")} makers are on the list. ` : ""}I'll email you when your spot opens, and never share your address.</p>
+      </form>
+    </div>
+    <figure class="wl-shot">
+      <picture><source srcset="/focus-timer.webp" type="image/webp"><img src="/focus-timer.jpg" width="800" height="533" alt="The 3D-printable case GadgetForge designed for a desk focus timer: a box with a screen window, a knob, a button and vents."></picture>
+      <figcaption>
+        <span class="wl-name">Focus Timer</span><span class="wl-by">designed by the crew</span>
+        <dl class="wl-specs"><div><dt>Draws</dt><dd>18 mA</dd></div><div><dt>Case</dt><dd>103 × 126 × 40 mm</dd></div><div><dt>Wires</dt><dd>19</dd></div><div><dt>Parts</dt><dd>$28.00</dd></div></dl>
+      </figcaption>
+    </figure>
+  </section>
+  <section class="wl-points" aria-label="What GadgetForge does">
+    <div><h2>Built for your bench</h2><p>Tell it your dev board, breadboard and printer once. Every design uses the pins and parts you have.</p></div>
+    <div><h2>Checked before you build</h2><p>Power, wiring, firmware and fit are each checked. If something couldn't be checked, it says so.</p></div>
+    <div><h2>Free to remix</h2><p>Share a finished build with photos and a short video. Shared projects are free for anyone to build and change.</p></div>
+  </section>
+  <p class="wl-needs">For now GadgetForge runs on a Mac with a paid Claude plan (Pro or Max). Its crews work inside Claude Code, on your own plan.</p>
+</div>`;
+  return page({ title: "GadgetForge: join the waitlist", desc: "Describe a gadget and a crew of AI engineers designs it for the dev board you own: wiring, firmware and a printable case, each checked before you build. Join the waitlist.",
+    body, url: origin + "/", image: origin + "/focus-timer.jpg", bare: true, home: false });
+}
+
+export function thanksPage({ origin, place, token }) {
+  const body = `<section class="wl wl-done">
+  <h1>You're on the list.</h1>
+  ${place ? `<p class="wl-place">You're number <strong>${place.toLocaleString("en-US")}</strong>.</p>` : ""}
+  <p class="wl-lede">I'll email you when your spot opens. If you know someone who'd build with GadgetForge, send them <strong>gadgetforge.app</strong>.</p>
+  <p><button class="wl-copy-link" type="button" data-copy="${esc(origin)}/?ref=friend">Copy the link</button></p>
+  ${token ? `<p class="wl-fine">Changed your mind? <a href="/waitlist/leave?t=${esc(token)}">Take me off the list</a>. Keep this page if you might want that later.</p>` : ""}
+  </section>`;
+  return page({ title: "You're on the GadgetForge waitlist", body, bare: true, noindex: true });
+}
+
+export function leavePage({ token = null, done = false }) {
+  const body = `<section class="wl wl-done">${done
+    ? `<h1>You're off the list.</h1><p class="wl-lede">Your email and answers are deleted.</p>`
+    : token
+      ? `<h1>Leave the waitlist?</h1><p class="wl-lede">This deletes your email and your answers.</p>
+         <form method="post" action="/waitlist/leave?t=${esc(token)}"><button class="wl-go" type="submit">Take me off the list</button></form>`
+      : `<h1>That link doesn't work.</h1><p class="wl-lede">It may have been used already. <a href="/">Back to GadgetForge</a></p>`}</section>`;
+  return page({ title: "Leave the GadgetForge waitlist", body, bare: true, noindex: true });
 }

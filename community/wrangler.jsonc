@@ -17,7 +17,8 @@
     "DATA_LICENSE": "CC BY-SA 4.0",
     "ADMIN_LOGIN": "svmnikhil",
     "PLUGIN_SOURCE": "svmnikhil/gadget-forge",
-    "REMIX_READY": "0"
+    "REMIX_READY": "0",
+    "WAITLIST_SHOW_COUNT": "50"     // the front page says how many are waiting once at least this many are
   }
   // Secrets (SESSION_SECRET, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, RELEASE_TOKEN) are set by
   // scripts/cloudflare-setup.sh from the GitHub repository's secrets on every deploy.

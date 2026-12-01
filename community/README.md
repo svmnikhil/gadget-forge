@@ -55,6 +55,23 @@ on its workers.dev address, and releases are published there.
 
 Never set `DEV_LOGIN` on the deployed site: it lets anyone sign in as anyone.
 
+## The waitlist
+
+The front page is a waitlist: an email, and optionally what they'd build first, their dev board and whether they
+have a 3D printer. Nothing about downloading GadgetForge is in any public page; the download page, the install
+script and the list of releases open only with an invite. (The launcher's own `latest.txt` and the archives stay
+reachable, since installed copies update through them.)
+
+- `bash scripts/waitlist.sh stats`: counts, boards, printers and where people came from (`?ref=` on the link you
+  post, e.g. `https://gadgetforge.app/?ref=reddit`, or the referring site)
+- `bash scripts/waitlist.sh csv > list.csv`: everyone
+- `bash scripts/waitlist.sh invite someone@example.com`: an invite link; send it yourself. It opens the download
+  page for 90 days.
+- The front page shows how many are waiting once there are at least `WAITLIST_SHOW_COUNT` (50).
+- Everyone gets a private "take me off the list" link on the thanks page; it deletes their row.
+
+`test/waitlist.py` runs the whole flow against `npm run dev`.
+
 ## Releases of the plugin
 
 Every push to `main` runs `.github/workflows/release.yml`: it deploys this site, runs the tests, builds the code at
