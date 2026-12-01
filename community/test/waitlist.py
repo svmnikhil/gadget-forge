@@ -34,7 +34,7 @@ def check(label, ok):
 
 admin = {"authorization": f"Bearer {TOKEN}"}
 s, home, _ = call("GET", "/")
-check("the front page is the waitlist", s == 200 and "Join the waitlist" in home)
+check("the front page is the waitlist", s == 200 and "Join the waitlist" in home and "Invite-only" in home)
 check("nothing about downloads, install or source in the public page",
       not re.search(r"open.source|source-available|github|/get|install\.sh|/dl/|marketplace", home, re.I))
 

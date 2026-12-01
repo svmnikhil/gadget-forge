@@ -195,9 +195,8 @@ export function waitlistPage({ origin, count = null, error = null, form = null, 
   const body = `<div class="wl">
   <section class="wl-hero">
     <div class="wl-copy">
-      <h1>Describe a gadget. A crew of AI engineers designs it for your bench.</h1>
-      <p class="wl-lede">GadgetForge wires your idea to the dev board you already own, writes its firmware and models a case your 3D printer can print. Every part is checked before you pick up a wire, and anything it couldn't check is marked.</p>
-      <p class="wl-lede">It's invite-only while I test it with a small group. Join the waitlist and I'll email you when there's a spot.</p>
+      <h1>Describe a gadget. Get one you can build.</h1>
+      <p class="wl-lede">Wiring, firmware and a printable case, designed for the board on your desk and checked before you build.</p>
       <form class="wl-form" method="post" action="/waitlist" novalidate>
         ${error ? `<p class="wl-error" role="alert" id="wl-err">${esc(error)}</p>` : ""}
         <div class="wl-email">
@@ -218,7 +217,7 @@ export function waitlistPage({ origin, count = null, error = null, form = null, 
         </fieldset>
         <input class="wl-trap" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
         ${ref ? `<input type="hidden" name="ref" value="${esc(String(ref).slice(0, 60))}">` : ""}
-        <p class="wl-fine">${count ? `${count.toLocaleString("en-US")} makers are on the list. ` : ""}I'll email you when your spot opens, and never share your address.</p>
+        <p class="wl-fine">${count ? `${count.toLocaleString("en-US")} makers are on the list. ` : ""}Invite-only for now. I'll email you when your spot opens, and never share your address.</p>
       </form>
     </div>
     ${gadgetCarousel()}

@@ -101,7 +101,7 @@ footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;paddin
 /* ---- the waitlist: one render of a real design, its checked numbers beside it, and the form ---- */
 .wl{max-width:1120px;margin:0 auto;padding:clamp(28px,6vw,72px) 22px 56px}
 .wl-hero{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:clamp(28px,5vw,64px);align-items:start}
-.wl h1{font-size:clamp(34px,4.6vw,56px);line-height:1.04;letter-spacing:-.028em;max-width:16ch}
+.wl h1{font-size:clamp(36px,5vw,62px);line-height:1.02;letter-spacing:-.03em;max-width:13ch}
 .wl-lede{font-size:18px;line-height:1.55;color:var(--pencil);max-width:56ch;margin:18px 0 0}
 .wl-lede+.wl-lede{margin-top:10px}
 .wl-form{margin-top:28px;display:grid;gap:18px}
