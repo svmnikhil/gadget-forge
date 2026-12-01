@@ -164,7 +164,7 @@ function trailRow(it,ci){if(it.j)return `<div class="trow job">${jobCard(it.j,it
   const txt=m.role==='user'?cleanNote(m.text):m.text,who=m.role==='assistant'?'Crew':m.source==='system'?'GadgetForge':'';
   return `<div class="trow ${m.role==='event'&&m.source==='system'?'sys':''}"><span class="tt">${esc(when(m.ts).split(', ').pop())}</span><span>${who?`<b>${who}</b> `:''}${esc(txt).replace(/\n/g,'<br>')}</span></div>`}
 function askHtml(m,live){const O=m.options||[];
-  return `<div class="msg assistant ask"><div class="who">${esc(SRC[m.source]||'Claude')}</div><div>${esc(m.text).replace(/\n/g,'<br>')}</div>
+  return `<div class="msg assistant qcard"><div class="who">${esc(SRC[m.source]||'Claude')}</div><div>${esc(m.text).replace(/\n/g,'<br>')}</div>
     <div class="opts">${O.map(o=>`<button class="chip" ${live?'':'disabled'} onclick="answer(this.dataset.o)" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>
     ${live?'<div class="meta">Tap an answer, or type your own below</div>':''}</div>`}
 function changeHtml(m,live){const c=m.change;if(!c)return msgHtml(m);const open=c.status==='proposed';
