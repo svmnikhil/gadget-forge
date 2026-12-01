@@ -20,7 +20,18 @@ def ensure_repo():
     repo().mkdir(parents=True, exist_ok=True)
     if not (repo() / ".git").exists():
         git("init", "-q", "-b", "main")
+    _sign_commits()
+    if subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"], cwd=repo(), capture_output=True).returncode:
         git("commit", "-q", "--allow-empty", "-m", "init")
+
+
+def _sign_commits():
+    """git will not commit without a name and email. A Mac where git was never set up has none, so the designs
+    repo gets its own (its folder only); a person's own git settings, where they exist, are left as they are."""
+    if subprocess.run(["git", "config", "user.email"], cwd=repo(), capture_output=True, text=True).stdout.strip():
+        return
+    git("config", "user.name", "GadgetForge")
+    git("config", "user.email", "gadgetforge@localhost")
 
 
 def tidy(why="set aside"):
