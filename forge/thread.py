@@ -65,7 +65,10 @@ def queued(db, by=None):
 def take_for_run(db, user, slug, run_id):
     """People's messages for this idea that arrived while a crew session works on it: handed to that session now,
     and marked so the runner does not start another turn for them. Returns their texts, oldest first."""
-    got = list(db.messages.find({"userId": user, "slug": slug, "role": "user", "status": "queued", "by": {"$ne": "swarm"}}).sort("ts", 1))
+    # Gadget Forge's own notes (the review is due, a part was found) are for the next session the runner starts, never
+    # for the one at work: the review must be done by a session that did not design the gadget
+    got = list(db.messages.find({"userId": user, "slug": slug, "role": "user", "status": "queued", "by": {"$ne": "swarm"},
+                                 "source": {"$ne": "system"}}).sort("ts", 1))
     if got:
         db.messages.update_many({"_id": {"$in": [m["_id"] for m in got]}},
                                 {"$set": {"status": "sent", "runId": run_id, "midRun": True}})

@@ -77,3 +77,18 @@ def test_a_blocking_finding_sends_the_design_back_to_the_gate_that_owns_it(env):
 def test_stevens_review_skill_is_given_only_at_the_review():
     names = lambda at: [n for n, _ in skills.for_member("Steve", {"always"}, at)]
     assert names("acceptance") == ["acceptance-review"] and "acceptance-review" not in names("spec")
+
+
+def test_the_review_note_waits_for_a_fresh_session_and_is_not_handed_to_the_designers(env):
+    """The focus timer: the body passed while the designers' session was still at work; the note that wakes the
+    reviewer was handed to that session as if the user had typed it, it refused, and nothing started the review."""
+    from forge import thread
+    db = env
+    jid = _to_review(db)
+    slug = session.status(db, jid)["slug"]
+    thread.queue(db, "nikhil", slug, "make the lid blue")                         # the person typed while the crew worked
+    got = thread.take_for_run(db, "nikhil", slug, "run-of-the-designers")
+    assert got == ["make the lid blue"]                                           # their words reach the running session
+    still = [m["text"] for m in db.messages.find({"slug": slug, "status": "queued"})]
+    assert still == [session.REVIEW_WAKE]                                          # the review note waits for the runner
+    assert runner.reviewing(db, "nikhil", slug)                                    # which starts a session that did not design it

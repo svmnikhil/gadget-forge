@@ -18,6 +18,8 @@ The project: a desk focus timer. Low wedge, rechargeable 5 V pack, 830-point bre
 | 5 | After that error, the page offered no way forward at all | The "Stopped" card looked only at the newest job, which was the stray change. | `d077916`: a stopped first design always shows Carry on. |
 | 6 | The body failed four times on "the top is 78% open" while the crew changed the grid and nothing moved | Our layout code stood the 95 x 45 x 25 mm battery pack on the end of the breadboard, as if it plugged in. The checks looked at it there; Archie drew a bay elsewhere and was never told. | `bce7332`: every power part (pack, AA and AAA holders, 5 V feed) hangs on its own leads and takes no place on the breadboard. |
 
+| 6b | With every design stage passed, the page said "The forge is paused at Review" and waited for the user | The note that wakes Steve's fresh review session was handed to the designers' session, still at work, as if the user had typed it. It rightly refused to review its own work, and nothing was left to start Steve. | This commit: GadgetForge's own notes wait for the next session the runner starts; only what a person types reaches a running one. |
+
 ## Major: wrong or misleading, but the user could go on
 
 | # | What the user met | Why | State |
