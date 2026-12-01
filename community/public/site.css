@@ -164,3 +164,16 @@ footer{display:flex;flex-wrap:wrap;gap:6px 18px}
 .wl-dot::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--rule);transition:background .2s,width .2s}
 .wl-dot[aria-current=true]::before{background:var(--ink);width:22px;border-radius:5px}
 @media (prefers-reduced-motion:reduce){.wl-dot::before{transition:none}}
+
+/* safety and community, under the hero */
+.wl-more-about{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);gap:clamp(28px,5vw,64px);margin-top:clamp(48px,8vw,96px);padding-top:32px;border-top:1px solid var(--rule)}
+.wl-more-about h2{font-size:24px;letter-spacing:-.015em;margin-bottom:14px}
+.wl-checks{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.wl-checks li{display:grid;grid-template-columns:28px 96px 1fr;align-items:baseline;padding:10px 0;border-bottom:1px solid var(--rule);color:var(--pencil)}
+.wl-checks strong{color:var(--ink);font-weight:600}
+.wl-tick{width:18px;height:18px;border-radius:50%;background:var(--bench);position:relative;top:3px}
+.wl-tick::after{content:"";position:absolute;left:6px;top:3px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.wl-small{margin:12px 0 0;color:var(--pencil);font-size:15px}
+.wl-share p{margin:0;color:var(--pencil);font-size:17px;max-width:40ch}
+@media (max-width:860px){.wl-more-about{grid-template-columns:1fr}}
+@media (max-width:420px){.wl-checks li{grid-template-columns:28px 1fr;row-gap:2px}.wl-checks li span:last-child{grid-column:2}}

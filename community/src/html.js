@@ -222,12 +222,22 @@ export function waitlistPage({ origin, count = null, error = null, form = null, 
     </div>
     ${gadgetCarousel()}
   </section>
-  <section class="wl-points" aria-label="What GadgetForge does">
-    <div><h2>Built for your bench</h2><p>Tell it your dev board, breadboard and printer once. Every design uses the pins and parts you have.</p></div>
-    <div><h2>Checked before you build</h2><p>Power, wiring, firmware and fit are each checked. If something couldn't be checked, it says so.</p></div>
-    <div><h2>Free to remix</h2><p>Share a finished build with photos and a short video. Shared projects are free for anyone to build and change.</p></div>
+  <section class="wl-more-about" aria-label="Why GadgetForge">
+    <div class="wl-safe">
+      <h2>Checked before you plug it in</h2>
+      <ul class="wl-checks">
+        <li><span class="wl-tick" aria-hidden="true"></span><strong>Power</strong><span>never more than your board can supply</span></li>
+        <li><span class="wl-tick" aria-hidden="true"></span><strong>Wiring</strong><span>every connection traced, pin to pin</span></li>
+        <li><span class="wl-tick" aria-hidden="true"></span><strong>Firmware</strong><span>compiled and run in a simulator</span></li>
+        <li><span class="wl-tick" aria-hidden="true"></span><strong>Fit</strong><span>every part fits the case before you print</span></li>
+      </ul>
+      <p class="wl-small">Anything it can't check is flagged, never hidden.</p>
+    </div>
+    <div class="wl-share">
+      <h2>Made to be shared</h2>
+      <p>Post your build with photos and a short video. Anyone can build it, change it and credit you.</p>
+    </div>
   </section>
-  <p class="wl-needs">For now GadgetForge runs on a Mac with a paid Claude plan (Pro or Max). Its crews work inside Claude Code, on your own plan.</p>
 </div>`;
   return page({ title: "GadgetForge: join the waitlist", desc: "Describe a gadget and a crew of AI engineers designs it for the dev board you own: wiring, firmware and a printable case, each checked before you build. Join the waitlist.",
     body, url: origin + "/", image: origin + "/pocket-pong-poster.jpg", bare: true, home: false });
