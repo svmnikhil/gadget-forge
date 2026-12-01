@@ -30,7 +30,7 @@ def test_wiring_is_teslas_gate_and_firmware_is_linuss():
     assert by["firmware_bench"]["role"] == "Linus"
     assert session._role_text(by["firmware_bench"]).startswith("# Linus") and "bounce" in session._role_text(by["firmware_bench"])
     order = [g["gateId"] for g in yaml.safe_load((ROOT / "method" / "gates.yaml").read_text())["gates"]]
-    assert order.index("electrical_bench") < order.index("firmware_bench") < order.index("merge_review")
+    assert order.index("electrical_bench") < order.index("firmware_bench") < order.index("acceptance")
 
 
 def test_a_gate_can_bring_a_second_member_and_the_job_keeps_it():

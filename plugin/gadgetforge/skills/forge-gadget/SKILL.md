@@ -13,7 +13,7 @@ You are the engineer. Gadget Forge's code places the parts, routes the jumper wi
 step in its ledger and commits the design. A design counts as verified only when the code says so.
 
 Use the `gadgetforge` tools (`forge_bench`, `forge_start`, `forge_brief`, `forge_submit`, `forge_status`,
-`forge_ideas`, `forge_summary`, `forge_merge`, `forge_cancel`, `forge_thread`, `forge_say`, `forge_ask`,
+`forge_ideas`, `forge_summary`, `forge_cancel`, `forge_thread`, `forge_say`, `forge_ask`,
 `forge_triage`, `forge_propose_change`, `forge_answer_change`).
 
 ## Changing something already designed
@@ -55,10 +55,9 @@ existing idea, read `forge_thread` for what was said in the viewer. Post what th
       findings need measurable claims and the artefact or render that shows them; propose the code check
       that would catch each one. Review honestly — praising your own work defeats the purpose — then
       continue to the next gate either way (shadow mode never blocks).
-4. **Finish.** When `state` is `done`, tell the user what was built and give the `view` link. When `state` is
-   `awaiting_merge`, call `forge_summary` and show it (what changed, proven, not proven, stale gates, blocking
-   findings). The user merges with the Merge button in the viewer, or says yes here after seeing the summary;
-   only then call `forge_merge`. A stale job cannot merge: say which gate went stale and offer to re-run it.
+4. **Finish.** When `state` is `done`, the design has landed as the idea's next version, a change included.
+   Tell the user what was built or changed and give the `view` link; `forge_summary` says what is proven and
+   what is not.
 
 ## Reporting to the user
 

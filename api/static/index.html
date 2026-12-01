@@ -88,7 +88,7 @@ const $=id=>document.getElementById(id), SWARM_USER='test-user', USER=new URLSea
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const GATE={design_choices:['Choices','Your choices','You picked how it is made'],goal_spec:['Spec','Goal spec','Testable requirements, interfaces and acceptance before any design'],physics_calcs:['Physics','Physics','Calculations pass their tests'],
   electrical_bench:['Electrical','Electrical','Dev board wiring passes the pre-power checks'],firmware_bench:['Firmware','Firmware','The sketch compiles and behaves as specified in simulation'],body_bench:['Body','Body','The printed body is a closed, printable shell with an opening for everything you meet'],acceptance:['Review','Review','The finished gadget does what the goal spec says, judged by someone who did not design it'],mechanical_bench:['Mech','Mechanical','Mechanical checks pass'],
-  merge_review:['Merge','Merge review','You approve the change onto main'],electrical_drc:['KiCad','Electrical','KiCad rule check'],mechanical_fit:['3D','3D model','Enclosure fits the parts']};
+electrical_drc:['KiCad','Electrical','KiCad rule check'],mechanical_fit:['3D','3D model','Enclosure fits the parts']};
 const gname=g=>(GATE[g]||[g,g])[1], gshort=g=>(GATE[g]||[g])[0];
 const SRC={viewer:'You',desktop:'Claude · desktop app',headless:'Claude · viewer',system:'GadgetForge'};
 const DRAWERS=['build','proof','parts','code'];
@@ -129,8 +129,8 @@ async function loadReviews(job,gate,el){if(!revCache[job])revCache[job]=await (a
   box.innerHTML=R.length?R.map(r=>`<div class="revhead">Shadow review: <b>${esc(r.verdict)}</b> · ${when(r.ts)}</div>`+r.findings.map(f=>`<div class="fnd"><span class="tag ${f.severity==='blocking'?'failed':'pending'}">${esc(f.severity)}</span><div><b>${esc(f.claim)}</b><br><span class="dim">${esc(f.category)} · evidence: ${esc(f.evidence)}${f.proposed_check?` · proposed check: ${esc(f.proposed_check)}`:''}</span></div></div>`).join('')).join(''):'<span class="dim">No review recorded.</span>'}
 const ev=a=>a.commitSha?('commit '+a.commitSha.slice(0,10)):(a.output||a.result||'');
 function gateRows(t){const j=t.job,A=t.actions,id=j._id,st=t.state,staleG=new Set((st.stale||[]).map(s=>s.gate));
-  return j.gates.map(g=>{const s=(g.gateId==='merge_review'&&j.status==='awaiting_merge')?'running':g.status,k=id+g.gateId,rows=A.filter(a=>a.gateId===g.gateId),n=attempts(A,g.gateId);
-    const label=s==='running'?(g.gateId==='merge_review'?(st.canMerge?'waiting for you':'blocked: see above'):(st.stalled?'stalled':'working…')):gateLine(g,A);
+  return j.gates.map(g=>{const s=g.status,k=id+g.gateId,rows=A.filter(a=>a.gateId===g.gateId),n=attempts(A,g.gateId);
+    const label=s==='running'?((st.stalled?'stalled':'working…')):gateLine(g,A);
     return `<details class="gate ${mark(s)} ${staleG.has(g.gateId)?'stale':''}" ${open.has(k)?'open':''} ontoggle="tog('${k}',this)"><summary><i class="m"></i><b>${esc(gname(g.gateId))}</b><span class="gl">${esc(label)}</span>${staleG.has(g.gateId)?'<span class="tag warn">stale</span>':''}${n>1?`<span class="tag pending">${n} tries</span>`:''}${revDot(t,g.gateId)}<svg class="i chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></summary><div class="trace">`+
       rows.filter(a=>a.kind!=='review').map(a=>{const d=a.superseded&&a.status==='sent';return `<div class="tr ${d?'dead':''}"><span class="k">${esc(a.kind)}</span><span class="l">${esc(a.label)}</span><span class="tag ${d?'warn':esc(a.status)}">${d?'sent · never verified':esc(a.status)}</span><span class="e" title="${esc(ev(a))}">${esc(ev(a))}</span></div>`}).join('')+
       ((t.reviews||[]).some(r=>r.gateId===g.gateId)?`<details class="revs" data-job="${id}" data-gate="${g.gateId}" ontoggle="tog('${k}rev',this)" ${open.has(k+'rev')?'open':''}><summary>Shadow review findings</summary><div class="revbody dim">Loading…</div></details>`:'')+`</div></details>`}).join('')}
@@ -210,15 +210,7 @@ function currentIdx(J){for(let i=J.length-1;i>=0;i--){if(J[i].state.open)return 
 async function pinCard(t,R){let h='';
   if(R&&R.signedOut)h+=`<div class="pincard bad"><b>Claude Code is signed out.</b> Open Terminal and run <code>claude</code> once to sign in; queued messages then go through.</div>`;
   if(!t)return h;const j=t.job,st=t.state,id=j._id;
-  if(j.status==='awaiting_merge'&&!st.stalled){const key=id+':'+st.label;if(!sumCache[key])sumCache[key]=await (await fetch(`/jobs/${id}/summary`)).json();const S=sumCache[key];
-    h+=`<div class="pincard ${S.canMerge?'ready':'warn'}"><div class="pt">${S.canMerge?'Ready for your merge review':'Not ready to merge'}</div><div class="pc">${esc(S.change)}</div>
-      ${S.stale.length?`<div class="pl warn"><b>Stale.</b> ${S.stale.map(s=>`${esc(gname(s.gate))}: ${esc(s.why)}`).join('; ')}. Re-run before merging.</div>`:''}
-      <details class="pl"><summary><b>Proven</b> <span class="dim">${S.proven.length} check${S.proven.length===1?'':'s'} passed</span></summary><ul>${S.proven.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></details>
-      <div class="pl"><b>Not proven</b><ul>${S.notProven.map(p=>`<li>${esc(p)}</li>`).join('')}</ul></div>
-      ${S.blockingFindings.length?`<div class="pl warn"><b>${S.blockingFindings.length} blocking review finding${S.blockingFindings.length>1?'s':''}</b> <span class="dim">(shadow reviews: shown, not blocking)</span><ul>${S.blockingFindings.map(f=>`<li>${esc(gname(f.gate))}: ${esc(f.claim)}</li>`).join('')}</ul></div>`:''}
-      <div class="row">${S.canMerge?`<button class="btn go2" onclick="act('${id}','merge')">Merge to main</button>`:`<button class="btn" disabled title="A gate went stale: re-run it first">Merge to main</button>`}
-      ${S.stale.length?`<button class="btn ghost" onclick="quick('Re-run the stale gates of this change against the current catalogue and rules.')">Ask Claude to re-run</button>`:''}<button class="btn ghost" onclick="act('${id}','cancel')">Discard</button></div></div>`}
-  else if(st.stalled)h+=`<div class="pincard warn"><div class="pt">Stalled</div><div class="pc">${esc(j.prompt)}: ${esc(st.label)}. The conversation that was working on it ended.</div><div class="row"><button class="btn ghost" onclick="quick('Continue the stalled job on this idea where it stopped.')">Ask Claude to continue</button><button class="btn ghost" onclick="act('${id}','cancel')">Discard</button></div></div>`;
+  if(st.stalled)h+=`<div class="pincard warn"><div class="pt">Stalled</div><div class="pc">${esc(j.prompt)}: ${esc(st.label)}. The conversation that was working on it ended.</div><div class="row"><button class="btn ghost" onclick="quick('Continue the stalled job on this idea where it stopped.')">Ask Claude to continue</button><button class="btn ghost" onclick="act('${id}','cancel')">Discard</button></div></div>`;
   else if(['failed','cancelled'].includes(j.status)&&['new','version'].includes(j.kind)&&!S_LANDED)h+=stoppedCard(j);
   else if(j.status==='failed')h+=`<div class="pincard bad"><div class="pt">Stopped: a gate failed four times</div><div class="pc">Nothing reached main. Open the failed gate below for the last output.</div></div>`;
   return h}
@@ -233,7 +225,7 @@ async function render(s){
   const J=s.jobs||[],R=s.runner||{};
   const ci=J.length?currentIdx(J):-1,cur=ci>=0?J[ci]:null;
   if(J.length){const full=(J.find(t=>t.job.kind==='new')||J[0]).job.prompt;$('title').textContent=s.name||full;$('title').title=full;document.title=(s.name||'Gadget')+' · GadgetForge';const cj=cur.job;
-    $('rail').innerHTML=cj.gates.map(g=>{const st=(g.gateId==='merge_review'&&cj.status==='awaiting_merge')?'running':g.status,stl=(cur.state.stale||[]).some(x=>x.gate===g.gateId);
+    $('rail').innerHTML=cj.gates.map(g=>{const st=g.status,stl=(cur.state.stale||[]).some(x=>x.gate===g.gateId);
       return `<button class="${mark(st)} ${stl?'stale':''}" title="${esc(gname(g.gateId))}: ${esc(stl?'stale':g.status)}">${esc(gshort(g.gateId))}</button>`}).join('')}
   else $('title').textContent=s.name||slug;
   const h=chatHtml(s,ci);
@@ -243,7 +235,7 @@ async function render(s){
   let ph=await pinCard(cur,R);const sf=stoppedFirst(s);if(sf&&!ph.includes(`carryOnJob('${sf._id}')`))ph+=stoppedCard(sf);
   for(const o of stalledOthers(J,ci))ph+=`<div class="pincard warn slim"><span><b>Stalled</b> · ${esc(o.job.prompt)}</span><button class="btn ghost sm" onclick="act('${o.job._id}','cancel')">Discard</button></div>`;
   if(ph!==lastPin){$('pin').innerHTML=ph;lastPin=ph}
-  const queued=(s.messages||[]).some(m=>m.status==='queued'),cj=cur&&cur.job,waitsForYou=cj&&['awaiting_choices','awaiting_merge'].includes(cj.status);
+  const queued=(s.messages||[]).some(m=>m.status==='queued'),cj=cur&&cur.job,waitsForYou=cj&&['awaiting_choices'].includes(cj.status);
   const paused=!s.run&&!queued&&cj&&!['done','failed','cancelled'].includes(cj.status)&&!waitsForYou;
   const wb=$('workingbar');let wh='';
   if(s.run)wh=`<span class="working"><i></i>The crew is working${s.run.doing?` · ${esc(doingWords(s.run.doing))}`:''}</span><button class="btn ghost sm" onclick="stopRun()">Stop</button>`;

@@ -1,9 +1,9 @@
 """Read models shared by the viewer and the plugin, so both say the same thing about a job or an idea.
 
 - stale_gates: a verified gate whose dependencies (catalogue, method) changed since it was verified.
-- job_state:   what a job really is now: running, stalled, waiting for merge, stale, landed, discarded.
+- job_state:   what a job really is now: running, stalled, waiting for choices, stale, landed, discarded.
 - overview:    per idea: what is on main and what change is pending.
-- summary:     the change summary shown above Merge and returned by forge_merge.
+- summary:     what a job changed: proven, not proven, stale gates, blocking review findings.
 """
 import json
 import re
@@ -74,13 +74,10 @@ def job_state(db, job, cur=None, active_run=False):
         label = "stalled: no progress since " + last.strftime("%b %d %H:%M UTC")
     elif st == "awaiting_choices":
         label = "waiting for your choices"
-    elif st == "awaiting_merge":
-        label = "stale: re-run before merging" if stale else "waiting for your merge review"
     else:
         label = "working" if st == "running" else st.replace("_", " ")
     return {"status": st, "stale": stale, "stalled": stalled, "lastActivity": last.isoformat(), "label": label,
-            "open": st in OPEN and not stalled,
-            "canMerge": st == "awaiting_merge" and not stale and not stalled}
+            "open": st in OPEN and not stalled}
 
 
 NAME_MAX = 24
@@ -152,7 +149,7 @@ def _branch_file(job, rel):
 
 
 def summary(db, job):
-    """What a merge would land: what changed, what is proven, what is not, what is stale, what reviewers flagged."""
+    """What a job changed: what is proven, what is not, what is stale, what reviewers flagged."""
     s = job_state(db, job)
     gates = []
     for g in job["gates"]:
@@ -180,6 +177,6 @@ def summary(db, job):
             if f.get("severity") == "blocking":
                 findings.append({"gate": r["gateId"], "claim": f.get("claim"), "evidence": f.get("evidence")})
     return {"jobId": str(job["_id"]), "slug": job["ideaSlug"], "kind": job.get("kind"), "change": job["prompt"],
-            "intent": intent, "state": s["label"], "canMerge": s["canMerge"], "stale": s["stale"], "stalled": s["stalled"],
+            "intent": intent, "state": s["label"], "stale": s["stale"], "stalled": s["stalled"],
             "gates": gates, "proven": proven, "notProven": not_proven, "blockingFindings": findings,
             "reviewMode": "shadow: findings are shown, they do not block"}

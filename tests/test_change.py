@@ -61,7 +61,7 @@ def test_a_request_the_stage_cannot_do_is_priced_by_code_and_changes_only_what_i
     r = session.submit(db, a["jobId"], "body_bench", body_submission())
     assert r["passed"] and r["state"] == "review_pending"
     assert "change_order" in session.brief(db, a["jobId"], reviewer=True)                # the reviewer judges the change too
-    assert session.submit(db, a["jobId"], "acceptance", acceptance(db, a["jobId"]))["state"] == "awaiting_merge"
+    assert session.submit(db, a["jobId"], "acceptance", acceptance(db, a["jobId"]))["state"] == "done"
 
 
 def test_a_power_change_reruns_from_the_goal_spec_and_an_offer_is_checked(env):

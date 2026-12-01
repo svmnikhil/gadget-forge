@@ -256,7 +256,7 @@ def _keep(db, job, gate_ids, note):
 
 
 def accept(db, change_id, by="the person"):
-    """Make the change. On a gadget with a version this is a change on a branch, ending in the merge review; on a
+    """Make the change. On a gadget with a version this is a change on a branch, landing as the next version; on a
     first design that is still being made, or a change still open, it is made in that job, which carries on."""
     from . import session
     d = db.changes.find_one({"_id": ObjectId(str(change_id))})

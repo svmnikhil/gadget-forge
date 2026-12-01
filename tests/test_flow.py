@@ -215,25 +215,40 @@ def run_to_electrical(db, jid):
     session.submit(db, jid, "physics_calcs", PHYSICS)
 
 
-def test_change_to_an_existing_idea_ends_in_a_merge_review(env):
+def test_a_change_to_an_existing_idea_lands_as_its_next_version(env):
     db = env
     first = session.start(db, PROMPT, "nikhil")
     run_to_electrical(db, first["jobId"])
     wire_then_code(db, first["jobId"], bench_submission())
     change = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])
-    assert change["kind"] == "evolve" and change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "body_bench", "acceptance", "merge_review"]
+    assert change["kind"] == "evolve" and change["gates"] == ["goal_spec", "physics_calcs", "electrical_bench", "firmware_bench", "body_bench", "acceptance"]
     jid = change["jobId"]
-    assert db.actions.count_documents({"jobId": ledger_id(jid), "status": "pending"}) == 25      # the merge review adds one
+    assert db.actions.count_documents({"jobId": ledger_id(jid), "status": "pending"}) == 24
+    main_before = db.ideas.find_one({"slug": first["slug"]})["mainSha"]
     run_to_electrical(db, jid)
     r = wire_then_code(db, jid, bench_submission("330"))
-    assert r["passed"] and r["state"] == "awaiting_merge"
-    assert session.status(db, jid)["status"] == "awaiting_merge"
-    main_before = db.ideas.find_one({"slug": first["slug"]})["mainSha"]
-    assert session.merge(db, first["jobId"])["merged"] is False                         # only a waiting change can merge
-    m = session.merge(db, jid)
-    assert m["merged"] and m["commit"] != main_before
+    assert r["passed"] and r["state"] == "done" and r["commit"] != main_before
+    idea = db.ideas.find_one({"slug": first["slug"]})
+    assert idea["version"] == 2 and idea["versions"][1]["kind"] == "evolve"
     design = json.loads((gitops.repo() / "ideas" / "nikhil" / first["slug"] / "phase-5" / "design.json").read_text())
     assert design["parts"][0]["value"] == "330"
+
+
+def test_a_change_left_waiting_for_the_retired_merge_review_lands(env):
+    db = env
+    first = session.start(db, PROMPT, "nikhil")
+    run_to_electrical(db, first["jobId"])
+    wire_then_code(db, first["jobId"], bench_submission())
+    change = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])
+    jid = ledger_id(change["jobId"])
+    run_to_electrical(db, change["jobId"])
+    wire_then_code(db, change["jobId"], bench_submission("330"))
+    # as it was planned before: a human gate at the end, and the job parked waiting for it
+    db.jobs.update_one({"_id": jid}, {"$push": {"gates": {"gateId": "merge_review", "check": "human", "status": "pending", "dependsOn": []}},
+                                      "$set": {"status": "awaiting_merge"}})
+    db.ideas.update_one({"slug": first["slug"]}, {"$set": {"version": 1}, "$pop": {"versions": 1}})
+    assert len(session.land_waiting(db)) == 1
+    assert db.jobs.find_one({"_id": jid})["status"] == "done" and db.ideas.find_one({"slug": first["slug"]})["version"] == 2
 
 
 def test_a_stopped_session_picks_up_where_it_left_off(env):

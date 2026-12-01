@@ -30,7 +30,7 @@ def landed(db):
     return first
 
 
-def change_waiting(db, first):
+def change_landed(db, first):
     jid = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])["jobId"]
     run_to_electrical(db, jid)
     test_flow.wire_then_code(db, jid, bench_submission("330"))
@@ -38,23 +38,19 @@ def change_waiting(db, first):
     return jid
 
 
-def test_a_catalogue_change_marks_verified_work_stale_and_blocks_its_merge(env, monkeypatch):
+def test_a_catalogue_change_marks_verified_work_stale(env, monkeypatch):
     db = env
     first = landed(db)
-    jid = change_waiting(db, first)
+    jid = change_landed(db, first)
     job = session._job(db, jid)
-    assert views.job_state(db, job)["canMerge"] and not views.job_state(db, job)["stale"]
+    assert job["status"] == "done" and not views.job_state(db, job)["stale"]
     from forge import hashes
     monkeypatch.setattr(hashes, "catalogue_hash", lambda: "the-3w-module-was-corrected")
     st = views.job_state(db, job)
     want = {"electrical_bench", "firmware_bench", "body_bench"} | ({"mechanical_bench"} if has_mechanical(db, jid) else set())
     assert {s["gate"] for s in st["stale"]} == want                                       # goal spec and physics do not depend on it
-    assert not st["canMerge"] and st["label"].startswith("stale")
-    r = session.merge(db, jid)
-    assert r["merged"] is False and r["reason"].startswith("stale") and r["summary"]["stale"]
-    ov = views.overview(db, "nikhil")[0]
-    assert ov["main"]["stale"] and ov["pending"]["stale"]
-    assert session.status(db, jid)["stale"]
+    assert st["label"].endswith("stale")
+    assert views.overview(db, "nikhil")[0]["main"]["stale"]
 
 
 def test_an_abandoned_job_shows_as_stalled_not_running(env, monkeypatch):
@@ -69,27 +65,28 @@ def test_an_abandoned_job_shows_as_stalled_not_running(env, monkeypatch):
     assert views.overview(db, "nikhil")[0]["stalled"] == 1
 
 
-def test_home_overview_shows_main_and_the_pending_change(env):
+def test_home_overview_shows_main_and_the_change_in_progress(env):
     db = env
     first = landed(db)
-    jid = change_waiting(db, first)
+    jid = session.start(db, "Use a 330 ohm resistor", "nikhil", slug=first["slug"])["jobId"]
+    run_to_electrical(db, jid)
     e = views.overview(db, "nikhil")[0]
     assert e["onMain"] and e["main"]["label"] == "landed on main"
-    assert e["pending"]["jobId"] == jid and e["pending"]["label"] == "waiting for your merge review"
+    assert e["pending"]["jobId"] == jid and e["pending"]["label"] == "working"
 
 
 def test_change_summary_lists_proven_unproven_and_blocking_findings(env):
     db = env
     first = landed(db)
-    jid = change_waiting(db, first)
+    jid = change_landed(db, first)
     session.review(db, jid, "electrical_bench", "concerns",
                    [{"severity": "blocking", "category": "function", "claim": "LED is under 10 lm", "evidence": "checks.json"}])
     s = views.summary(db, session._job(db, jid))
-    assert s["canMerge"] and s["change"].startswith("Use a 330") and s["intent"]
+    assert s["change"].startswith("Use a 330") and s["intent"] and "canMerge" not in s
     assert any("current-limited" in p or "LED" in p for p in s["proven"])
     assert "the real circuit on your bench (Bring-up measurements)" in s["notProven"]
     assert s["blockingFindings"][0]["claim"] == "LED is under 10 lm"
-    assert [g["name"] for g in s["gates"]][-1] == "Merge review"
+    assert "Merge review" not in [g["name"] for g in s["gates"]]
 
 
 def test_the_thread_queues_viewer_messages_and_adopts_a_new_idea(env):
@@ -109,7 +106,7 @@ def test_the_headless_command_can_never_merge_edit_or_use_a_shell(tmp_path):
     cmd = runner.command("hello", tmp_path / "mcp.json", session_id="abc", claude="claude")
     allowed = cmd[cmd.index("--allowedTools") + 1].split(",")
     denied = cmd[cmd.index("--disallowedTools") + 1].split(",")
-    assert "mcp__gadgetforge__forge_merge" not in allowed and "mcp__gadgetforge__forge_merge" in denied
+    assert not any("forge_merge" in t for t in allowed + denied)          # there is no merge any more
     assert all(a.startswith(("mcp__gadgetforge__forge_", "mcp__solidcraft__")) for a in allowed)
     assert {"Bash", "Edit", "Write"} <= set(denied)
     assert cmd[cmd.index("--resume") + 1] == "abc" and "--strict-mcp-config" in cmd

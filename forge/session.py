@@ -580,7 +580,7 @@ def _land(db, job, note):
 
 def start(db, idea, user="demo", slug=None, fresh=False):
     """A new idea gets its own folder and lands on main when its gates pass. Naming the slug of an existing idea
-    starts a change on a branch of it, which ends in a merge review. With `fresh`, naming a slug designs that idea
+    starts a change on a branch of it, which lands as its next version. With `fresh`, naming a slug designs that idea
     again from nothing, as its next version, in the same folder: no new idea and no new card."""
     if fresh and slug:
         job_id = ledger.create_job(db, slug, idea, user, fresh=True)
@@ -641,11 +641,9 @@ def brief(db, job_id, reviewer=True):
         return {**out, "state": "ready_to_land"}
     if gate["check"] == "gate_acceptance" and not reviewer:
         return {**out, "state": "review_pending", "next": REVIEW_PENDING}
-    if gate["check"] == "human":
-        ledger.set_job(db, job["_id"], status="awaiting_merge")
-        return {**out, "state": "awaiting_merge",
-                "next": "Every gate passed. This is a change to an existing idea, so the user must approve the merge. "
-                        "Ask them, and call forge_merge only after they say yes."}
+    if gate["check"] == "human":                          # a job planned when changes waited for a merge review
+        ledger.record_gate(db, job["_id"], gate["gateId"], "human", 1, True, "retired", {}, "no merge review any more")
+        return brief(db, job_id, reviewer)
     attempt = _attempt(db, job, gate)
     if attempt > MAX_ATTEMPTS:
         ledger.set_job(db, job["_id"], status="failed")
@@ -1054,26 +1052,12 @@ def submit(db, job_id, gate_id, design, lesson=None, reviewer=True):
         result.update({"state": "review_pending", "next_gate": "acceptance", "next": REVIEW_PENDING})
         return result
     if nxt["state"] == "ready_to_land":
-        result.update({"state": "done", "commit": _land(db, job, "new version on main" if job.get("kind") == "version" else "new idea created on main")})
+        note = {"version": "new version on main", "evolve": "change landed on main as the next version"}.get(job.get("kind"), "new idea created on main")
+        result.update({"state": "done", "commit": _land(db, job, note)})
     else:
         result.update({"state": nxt["state"], "next_gate": nxt.get("gate"), "next": nxt.get("next") or "Call forge_brief for the next gate."})
     return result
 
-
-def merge(db, job_id):
-    """Land a verified change. Refused, with the reason, when a gate went stale or the job is not ready."""
-    from . import views
-    job = _job(db, job_id)
-    st = views.job_state(db, job)
-    if st["stale"]:
-        names = ", ".join(f"{s['gate']} ({s['why']})" for s in st["stale"])
-        return {"merged": False, "reason": f"stale: re-run before merging. {names}", "summary": views.summary(db, job)}
-    idx, gate, _ = _current(db, job)
-    if gate is None or gate["check"] != "human":
-        return {"merged": False, "reason": "this job is not waiting for a merge review"}
-    summary = views.summary(db, job)
-    ledger.record_gate(db, job["_id"], "merge_review", "human", 1, True, "approved", {}, "merged by user")
-    return {"merged": True, "commit": _land(db, job, "merged into the idea on main"), "summary": summary}
 
 
 def cancel(db, job_id):
@@ -1215,3 +1199,21 @@ def evidence(db, job_id, gate_id):
     gate_row = db.actions.find_one({"jobId": job["_id"], "gateId": gate_id, "kind": "gate", "passed": True}, sort=[("ts", -1)])
     out["gate_output"] = (gate_row or {}).get("output")
     return out
+
+
+def land_waiting(db):
+    """Changes left waiting for the retired merge review land as their idea's next version."""
+    landed = []
+    for job in db.jobs.find({"status": {"$in": ["awaiting_merge", "merge_approved", "merging"]}}):
+        idx, gate, _ = _current(db, job)
+        if gate is not None and gate["check"] != "human":
+            continue
+        for g in job["gates"]:
+            if g["check"] == "human" and g["status"] != "verified":
+                ledger.record_gate(db, job["_id"], g["gateId"], "human", 1, True, "retired", {}, "no merge review any more")
+        try:
+            landed.append(_land(db, _job(db, job["_id"]), "change landed on main as the next version"))
+        except Exception as e:                            # a branch that no longer merges stays as it was, and says why
+            db.actions.insert_one({"jobId": job["_id"], "gateId": None, "kind": "commit", "label": f"could not land: {e}"[:300],
+                                   "status": "failed", "attempt": 1, "planned": False, "ts": ledger.now()})
+    return landed
