@@ -161,12 +161,12 @@ const BOARDS = ["Arduino Uno", "Arduino Nano", "ESP32", "Raspberry Pi Pico", "So
 
 // Real designs from the crew, each a recording of the app's own 3D view.
 const GADGETS = [
-  { name: "Focus Timer", video: "/focus-timer.mp4", poster: "/focus-timer-poster.jpg",
-    alt: "The Focus Timer as GadgetForge designed it: the 3D view turns all the way round its printed case, with the board, screen, knob, buzzer and wires inside, then hides the case to show the electronics and puts it back.",
-    specs: [["Draws", "18 mA"], ["Case", "103 × 126 × 40 mm"], ["Wires", "19"], ["Parts", "$28.00"]] },
   { name: "Pocket Pong", video: "/pocket-pong.mp4", poster: "/pocket-pong-poster.jpg",
     alt: "The Pocket Pong console as GadgetForge designed it: the 3D view turns round its case, moves in on the screen, and the simulated firmware shows the paddles centred, moved up and moved down as each button test runs.",
     specs: [["Draws", "80 mA"], ["Case", "91 × 75 × 35 mm"], ["Wires", "19"], ["Parts", "$15.85"]] },
+  { name: "Focus Timer", video: "/focus-timer.mp4", poster: "/focus-timer-poster.jpg",
+    alt: "The Focus Timer as GadgetForge designed it: the 3D view turns all the way round its printed case, with the board, screen, knob, buzzer and wires inside, then hides the case to show the electronics and puts it back.",
+    specs: [["Draws", "18 mA"], ["Case", "103 × 126 × 40 mm"], ["Wires", "19"], ["Parts", "$28.00"]] },
 ];
 
 const CHEVRON = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -231,7 +231,7 @@ export function waitlistPage({ origin, count = null, error = null, form = null, 
   <p class="wl-needs">For now GadgetForge runs on a Mac with a paid Claude plan (Pro or Max). Its crews work inside Claude Code, on your own plan.</p>
 </div>`;
   return page({ title: "GadgetForge: join the waitlist", desc: "Describe a gadget and a crew of AI engineers designs it for the dev board you own: wiring, firmware and a printable case, each checked before you build. Join the waitlist.",
-    body, url: origin + "/", image: origin + "/focus-timer-poster.jpg", bare: true, home: false });
+    body, url: origin + "/", image: origin + "/pocket-pong-poster.jpg", bare: true, home: false });
 }
 
 export function thanksPage({ origin, place, token }) {
