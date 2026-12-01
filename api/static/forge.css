@@ -380,3 +380,6 @@ body.forming-on .bar .title,body.forming-on .bar .rail{visibility:hidden}
 .orbwrap.reveal p,.orbwrap.reveal .orbask{transition:opacity .3s;opacity:0}
 @keyframes orbOut{to{transform:scale(9);opacity:0}}
 @media (prefers-reduced-motion: reduce){.leaf.flip,.leaf.unflip,.binder.closing,.orb i,.orb,.reading .pen{animation:none!important}}
+/* the conversation never scrolls sideways: a long line (a path, a command) wraps instead of widening every bubble */
+.log{overflow-x:hidden}.log>*{min-width:0;max-width:100%}
+.msg pre,.msg code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
