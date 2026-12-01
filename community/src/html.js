@@ -159,6 +159,37 @@ export function messagePage({ title, text, me, status = 200 }) {
 
 const BOARDS = ["Arduino Uno", "Arduino Nano", "ESP32", "Raspberry Pi Pico", "Something else", "Not sure yet"];
 
+// Real designs from the crew, each a recording of the app's own 3D view.
+const GADGETS = [
+  { name: "Focus Timer", video: "/focus-timer.mp4", poster: "/focus-timer-poster.jpg",
+    alt: "The Focus Timer as GadgetForge designed it: the 3D view turns all the way round its printed case, with the board, screen, knob, buzzer and wires inside, then hides the case to show the electronics and puts it back.",
+    specs: [["Draws", "18 mA"], ["Case", "103 × 126 × 40 mm"], ["Wires", "19"], ["Parts", "$28.00"]] },
+  { name: "Pocket Pong", video: "/pocket-pong.mp4", poster: "/pocket-pong-poster.jpg",
+    alt: "The Pocket Pong console as GadgetForge designed it: the 3D view turns round its case, moves in on the screen, and the simulated firmware shows the paddles centred, moved up and moved down as each button test runs.",
+    specs: [["Draws", "80 mA"], ["Case", "91 × 75 × 35 mm"], ["Wires", "19"], ["Parts", "$15.85"]] },
+];
+
+const CHEVRON = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+function gadgetCarousel() {
+  const n = GADGETS.length;
+  return `<section class="wl-shot wl-carousel" aria-roledescription="carousel" aria-label="Gadgets the crew designed">
+      ${GADGETS.map((g, i) => `<figure class="wl-slide${i ? "" : " on"}" aria-roledescription="slide" aria-label="${i + 1} of ${n}: ${esc(g.name)}"${i ? " hidden" : ""}>
+        <video class="wl-video" muted playsinline${i ? ' preload="none"' : ' autoplay loop preload="auto"'} poster="${g.poster}" width="800" height="532" aria-label="${esc(g.alt)}">
+          <source src="${g.video}" type="video/mp4"></video>
+        <figcaption>
+          <span class="wl-name">${esc(g.name)}</span><span class="wl-by">designed by the crew</span>
+          <dl class="wl-specs">${g.specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>
+        </figcaption>
+      </figure>`).join("")}
+      <div class="wl-nav">
+        <button class="wl-arrow" type="button" data-step="-1" aria-label="Previous gadget">${CHEVRON("M15 5l-7 7 7 7")}</button>
+        <span class="wl-dots">${GADGETS.map((g, i) => `<button class="wl-dot" type="button" data-to="${i}" aria-label="Show ${esc(g.name)}" aria-current="${i ? "false" : "true"}"></button>`).join("")}</span>
+        <button class="wl-arrow" type="button" data-step="1" aria-label="Next gadget">${CHEVRON("M9 5l7 7-7 7")}</button>
+      </div>
+    </section>`;
+}
+
 export function waitlistPage({ origin, count = null, error = null, form = null, ref = null }) {
   const v = (k) => (form ? String(form.get(k) || "") : "");
   const body = `<div class="wl">
@@ -190,15 +221,7 @@ export function waitlistPage({ origin, count = null, error = null, form = null, 
         <p class="wl-fine">${count ? `${count.toLocaleString("en-US")} makers are on the list. ` : ""}I'll email you when your spot opens, and never share your address.</p>
       </form>
     </div>
-    <figure class="wl-shot">
-      <video class="wl-video" autoplay muted loop playsinline preload="auto" poster="/hero-poster.jpg" width="800" height="532"
-        aria-label="The Focus Timer as GadgetForge designed it: the 3D view turns all the way round its printed case, with the board, screen, knob, buzzer and wires inside, then hides the case to show the electronics and puts it back.">
-        <source src="/hero.mp4" type="video/mp4"></video>
-      <figcaption>
-        <span class="wl-name">Focus Timer</span><span class="wl-by">designed by the crew</span>
-        <dl class="wl-specs"><div><dt>Draws</dt><dd>18 mA</dd></div><div><dt>Case</dt><dd>103 × 126 × 40 mm</dd></div><div><dt>Wires</dt><dd>19</dd></div><div><dt>Parts</dt><dd>$28.00</dd></div></dl>
-      </figcaption>
-    </figure>
+    ${gadgetCarousel()}
   </section>
   <section class="wl-points" aria-label="What GadgetForge does">
     <div><h2>Built for your bench</h2><p>Tell it your dev board, breadboard and printer once. Every design uses the pins and parts you have.</p></div>
@@ -208,7 +231,7 @@ export function waitlistPage({ origin, count = null, error = null, form = null, 
   <p class="wl-needs">For now GadgetForge runs on a Mac with a paid Claude plan (Pro or Max). Its crews work inside Claude Code, on your own plan.</p>
 </div>`;
   return page({ title: "GadgetForge: join the waitlist", desc: "Describe a gadget and a crew of AI engineers designs it for the dev board you own: wiring, firmware and a printable case, each checked before you build. Join the waitlist.",
-    body, url: origin + "/", image: origin + "/hero-poster.jpg", bare: true, home: false });
+    body, url: origin + "/", image: origin + "/focus-timer-poster.jpg", bare: true, home: false });
 }
 
 export function thanksPage({ origin, place, token }) {

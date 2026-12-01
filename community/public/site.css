@@ -130,6 +130,7 @@ footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;paddin
 .wl-trap{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
 .wl-fine{margin:0;color:var(--pencil);font-size:14.5px}
 .wl-shot{margin:6px 0 0;position:sticky;top:84px}
+.wl-slide{margin:0}.wl-slide[hidden]{display:none}
 .wl-video{display:block;width:100%;height:auto;aspect-ratio:800/532;background:var(--paper)}
 .wl-shot figcaption{margin-top:14px;display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:4px 10px}
 .wl-name{font:600 20px var(--display)}.wl-by{color:var(--pencil);font-size:15px}
@@ -153,3 +154,13 @@ footer{display:flex;flex-wrap:wrap;gap:6px 18px}
   .wl-pair{grid-template-columns:1fr}
   .wl-specs{grid-template-columns:repeat(2,auto)}
 }
+
+/* the gadget carousel under the hero video */
+.wl-nav{display:flex;align-items:center;gap:6px;margin-top:16px}
+.wl-arrow{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--rule);background:var(--surface);color:var(--ink);display:grid;place-items:center;cursor:pointer;padding:0}
+.wl-arrow:hover{border-color:var(--ink)}
+.wl-dots{display:flex}
+.wl-dot{width:28px;height:44px;border:0;background:none;padding:0;cursor:pointer;display:grid;place-items:center}
+.wl-dot::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--rule);transition:background .2s,width .2s}
+.wl-dot[aria-current=true]::before{background:var(--ink);width:22px;border-radius:5px}
+@media (prefers-reduced-motion:reduce){.wl-dot::before{transition:none}}

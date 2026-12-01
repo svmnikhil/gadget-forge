@@ -47,7 +47,35 @@ if (wl) wl.addEventListener("submit", (e) => {
   }
 });
 
-// The front page's turning Focus Timer holds still for anyone who has asked for less motion.
-for (const v of document.querySelectorAll(".wl-video")) {
-  if (still) { v.removeAttribute("autoplay"); v.pause(); v.controls = true; }
+// The front page's gadget carousel: each recording plays once, then the next one starts. Choosing one (arrows, dots,
+// arrow keys, a swipe) stops the turning and loops the one chosen. Anyone who asked for less motion gets still
+// pictures with play buttons and no turning.
+const car = document.querySelector(".wl-carousel");
+if (car) {
+  const slides = [...car.querySelectorAll(".wl-slide")], dots = [...car.querySelectorAll(".wl-dot")];
+  let at = 0, chosen = still;
+  const show = (n, byHand) => {
+    if (byHand) chosen = true;
+    at = (n + slides.length) % slides.length;
+    slides.forEach((s, k) => {
+      const on = k === at, v = s.querySelector("video");
+      s.hidden = !on; s.classList.toggle("on", on);
+      if (on) { v.loop = chosen; if (!still) { v.currentTime = 0; v.play().catch(() => {}); } }
+      else v.pause();
+    });
+    dots.forEach((d, k) => d.setAttribute("aria-current", k === at ? "true" : "false"));
+  };
+  for (const s of slides) {
+    const v = s.querySelector("video");
+    v.removeAttribute("autoplay"); v.loop = false;
+    if (still) { v.pause(); v.controls = true; }
+    v.addEventListener("ended", () => { if (!chosen) show(at + 1); });
+  }
+  car.querySelectorAll("[data-step]").forEach((b) => b.addEventListener("click", () => show(at + Number(b.dataset.step), true)));
+  dots.forEach((d) => d.addEventListener("click", () => show(Number(d.dataset.to), true)));
+  car.addEventListener("keydown", (e) => { if (e.key === "ArrowRight") show(at + 1, true); if (e.key === "ArrowLeft") show(at - 1, true); });
+  let x0 = null;
+  car.addEventListener("pointerdown", (e) => { if (e.target.closest("video")) x0 = e.clientX; });
+  car.addEventListener("pointerup", (e) => { if (x0 != null && Math.abs(e.clientX - x0) > 40) show(at + (e.clientX < x0 ? 1 : -1), true); x0 = null; });
+  show(0);
 }
